@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { setSearch } from "@/lib/trail";
 import Link from "next/link";
 import clsx from "clsx";
 import { ChevronRight, Loader2, ShieldAlert } from "lucide-react";
@@ -27,7 +29,7 @@ export function WikiHome() {
   const sources = useSources();
   const dueCautions = useCautions().filter(isDue).length;
   // 목차 칸이 없는 폭에서만 보이는 검색
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(useSearchParams().get("q") ?? "");
   const q = query.trim().toLowerCase();
   const chapters = wikiChapters(wikiPages)
     .map((c) => ({ ...c, pages: q ? c.pages.filter((p) => p.title.toLowerCase().includes(q)) : c.pages }))
@@ -47,7 +49,11 @@ export function WikiHome() {
   const recentSources = [...attention, ...newest.filter((s) => !attention.includes(s)).slice(0, Math.max(0, 6 - attention.length))];
 
   return (
-    <div className="flex flex-col gap-7">
+    <div
+      className="flex flex-col gap-7"
+      // 찾던 말을 주소에 남겨 두면, 문서를 보고 돌아왔을 때 그대로 있다
+      onClickCapture={(e) => (e.target as Element).closest("a") && setSearch(new URLSearchParams(q ? { q: query.trim() } : {}))}
+    >
       <WikiSearch value={query} onChange={setQuery} className="xl:hidden" />
       <PendingPanel />
 

@@ -1,9 +1,10 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { deleteItem, updateItem, useItem, useTags } from "@/lib/itemStore";
+import { isPlainClick, setSearch, useTrail } from "@/lib/trail";
 import { toast } from "@/components/Toast";
 import { DetailPanel } from "./DetailPanel";
 
@@ -23,7 +24,16 @@ export function ItemLink({
 }) {
   const pathname = usePathname();
   return (
-    <Link href={`${pathname}?${PARAM}=${encodeURIComponent(id)}`} scroll={false} className={className} style={style}>
+    <Link
+      href={`${pathname}?${PARAM}=${encodeURIComponent(id)}`} scroll={false}
+      onClick={(e) => {
+        if (!isPlainClick(e)) return;
+        e.preventDefault();
+        openItem(id);
+      }}
+      className={className}
+      style={style}
+    >
       {children}
     </Link>
   );
@@ -31,11 +41,11 @@ export function ItemLink({
 
 /** 지금 화면 위에 항목 패널을 연다. 주소만 바꾸므로 서버에 묻지 않고, 뒤로 가기로 닫힌다 */
 export function openItem(id: string) {
-  const { pathname, search } = window.location;
-  const params = new URLSearchParams(search);
+  const params = new URLSearchParams(window.location.search);
+  // 이미 다른 항목이 열려 있으면 그 자리에서 바꾼다 (닫으면 항목이 아니라 화면으로)
   const opened = params.has(PARAM);
   params.set(PARAM, id);
-  window.history[opened ? "replaceState" : "pushState"](null, "", `${pathname}?${params}`);
+  setSearch(params, !opened);
 }
 
 /** 주소의 ?item=… (열려 있는 항목) */
@@ -58,13 +68,18 @@ function Peek({ id }: { id: string }) {
   const item = useItem(id);
   const tags = useTags();
   const pathname = usePathname();
-  const params = useSearchParams();
+  const { from } = useTrail();
+  const closing = useRef(false);
 
+  /** 이 화면에서 열었으면 한 칸 뒤로, 주소로 바로 열었으면 주소에서 항목만 뺀다 */
   const close = () => {
-    const next = new URLSearchParams(params.toString());
-    next.delete(PARAM);
-    const qs = next.toString();
-    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    if (closing.current) return;
+    closing.current = true;
+    const [before, search] = from?.split("?") ?? [];
+    if (before === pathname && !new URLSearchParams(search).has(PARAM)) return window.history.back();
+    const params = new URLSearchParams(window.location.search);
+    params.delete(PARAM);
+    setSearch(params);
   };
 
   if (!item) return null;

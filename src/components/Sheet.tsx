@@ -3,15 +3,17 @@
 import clsx from "clsx";
 import { X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { isPlainClick, useBackCloses } from "@/lib/trail";
 import { IconButton } from "./ui";
 
 /**
  * 화면을 덮는 창의 공통 동작 (Sheet와 Dropdown이 쓴다). 그려지면 열리고, 없어지면 닫힌다.
- * Esc나 바깥을 누르면 onClose. 초점은 창 안에 갇히고, 닫히면 열었던 자리로 돌아간다.
+ * Esc나 바깥, 뒤로 가기를 누르면 onClose. 초점은 창 안에 갇히고, 닫히면 열었던 자리로 돌아간다.
  */
 export function Modal({
   onClose,
   returnTo,
+  ownsHistory = true,
   className,
   children,
   ...rest
@@ -19,12 +21,15 @@ export function Modal({
   onClose: () => void;
   /** 닫힌 뒤 초점이 돌아갈 자리. 없으면 열 때 초점이 있던 곳 (Safari는 눌린 버튼에 초점을 주지 않는다) */
   returnTo?: RefObject<HTMLElement | null>;
+  /** 뒤로 가기가 이 창을 닫게 할지. 주소로 열리는 창(항목 상세)은 주소가 이미 그 일을 하므로 끈다 */
+  ownsHistory?: boolean;
   className?: string;
   children: ReactNode;
 } & Pick<React.AriaAttributes, "aria-label" | "aria-labelledby">) {
   const box = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const pressedOutside = useRef(false);
+  const leave = useBackCloses(() => box.current?.close(), ownsHistory);
 
   useLayoutEffect(() => {
     const dialog = box.current!;
@@ -52,6 +57,10 @@ export function Modal({
       onClose={(e) => e.target === e.currentTarget && onClose()}
       onPointerDown={(e) => {
         pressedOutside.current = outside(e);
+      }}
+      onClickCapture={(e) => {
+        const link = (e.target as Element).closest("a");
+        if (link && isPlainClick(e) && link.href !== window.location.href) leave();
       }}
       onClick={(e) => {
         // 표의 줄이나 카드 안에서 연 창을 눌러도 그 줄을 누른 것이 되지 않게

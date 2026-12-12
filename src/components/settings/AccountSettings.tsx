@@ -4,7 +4,7 @@ import { ExportWikiButton } from "./ExportWikiButton";
 import { Row, SettingsSection } from "./Section";
 import { PasskeyControls, type PasskeyRow } from "./PasskeyControls";
 
-/** 등록한 Passkey 목록·기기 추가·로그아웃 */
+/** 등록한 Passkey 목록·기기 추가와 삭제 */
 export function AccountSettings({ passkeys, onChange }: Pick<SettingsDetails, "passkeys"> & { onChange: () => void }) {
   const rows: PasskeyRow[] = passkeys.map((p) => ({
     id: p.id,

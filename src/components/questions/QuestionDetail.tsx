@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
+import { ChevronRight, ListPlus } from "lucide-react";
+import { BackLink } from "@/components/BackLink";
 import { Button, buttonClass, Card, EmptyState, Group, listClass, PageBody, PageHeader, rowClass, smallClass, VerdictBadge } from "@/components/ui";
 import { useQuestion, useWikiPages } from "@/components/workspace/hooks";
 import { useItems } from "@/lib/itemStore";
@@ -40,9 +41,7 @@ export function QuestionDetail({ id }: { id: string }) {
   return (
     <PageBody className="pt-1 md:pt-6 lg:pt-8">
       <div className="mb-4 flex min-h-11 items-center text-[15px] text-muted">
-        <Link href="/questions" className="-ml-1.5 inline-flex min-h-11 items-center gap-1 rounded-[10px] px-1.5 hover:bg-sunken">
-          <ChevronLeft aria-hidden className="size-[18px]" strokeWidth={1.6} /> 질문 기록
-        </Link>
+        <BackLink href="/questions" />
       </div>
 
       <div className="grid gap-x-9 gap-y-7 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">

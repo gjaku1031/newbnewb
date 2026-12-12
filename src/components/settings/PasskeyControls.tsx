@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import clsx from "clsx";
-import { KeyRound, LogOut, Trash2 } from "lucide-react";
+import { KeyRound, Trash2 } from "lucide-react";
 import { Button, IconButton, Pill, smallClass } from "@/components/ui";
-import { logout, registerPasskey } from "@/components/auth/passkeyClient";
+import { registerPasskey } from "@/components/auth/passkeyClient";
 import { removePasskey } from "@/lib/api";
 import type { Role } from "@/lib/role";
 
@@ -22,12 +22,12 @@ export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChan
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const act = (task: () => Promise<string | null>, after: () => void = onChange) =>
+  const act = (task: () => Promise<string | null>) =>
     start(async () => {
       setError(null);
       const failed = await task().catch(() => "처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
       if (failed) setError(failed);
-      else after();
+      else onChange();
     });
 
   /** 주인 Passkey가 하나 남으면 지울 수 없다 (공부용은 언제든) */
@@ -74,16 +74,6 @@ export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChan
       <div className="flex flex-wrap items-center gap-2.5 px-5 py-3.5">
         <Button size="sm" disabled={pending} onClick={() => act(() => registerPasskey())}>
           <KeyRound />이 기기에 Passkey 추가
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={pending}
-          // 화면 전체를 다시 불러와 메모리에 남은 작업공간까지 비운다
-          onClick={() => act(logout, () => window.location.reload())}
-        >
-          <LogOut />
-          로그아웃
         </Button>
         {error && (
           <p role="alert" className="w-full text-danger">

@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { Caution } from "@/lib/types";
 import { dayLabel } from "@/lib/date";
 import { useTags } from "@/lib/itemStore";
 import { useWikiPages } from "@/components/workspace/hooks";
 import { MultiDropdown } from "@/components/Dropdown";
 import { Sheet } from "@/components/Sheet";
+import { BackLink } from "@/components/BackLink";
 import { Button, EmptyState, fieldClass, Group, IconButton, ItemTagChip, PageBody, PageHeader, smallClass } from "@/components/ui";
 import { tagOptions, wikiOptions } from "@/components/item/options";
 import { addCaution, deleteCaution, isDue, reviewCaution, updateCaution, useCautions } from "@/lib/cautionStore";
@@ -71,10 +72,7 @@ export function CautionBoard() {
     <>
       <PageHeader
         eyebrow={
-          <Link href="/wiki" className="-ml-1.5 inline-flex min-h-11 items-center gap-1 rounded-[10px] px-1.5 hover:bg-sunken xl:hidden">
-            <ChevronLeft aria-hidden className="size-[18px]" strokeWidth={1.6} />
-            위키
-          </Link>
+          <BackLink href="/wiki" className="xl:hidden" />
         }
         title="주의할 점"
         actions={

@@ -133,7 +133,7 @@ npm run dev          # http://localhost:3000
 ```
 
 - 로그인: Passkey 세션 쿠키(HttpOnly, 운영은 `__Host-` + Secure, 30일) → DB `auth_sessions`(해시만 저장)로 확인 (`src/lib/auth.ts`, `src/server/services/auth.ts`).
-  - 첫 Passkey는 서버에서 만든 1회용 초대 링크로만 등록합니다(공개 주소라 아무나 먼저 등록하지 못하게). 그 뒤 기기 추가·삭제·로그아웃은 설정에서.
+  - 첫 Passkey는 서버에서 만든 1회용 초대 링크로만 등록합니다(공개 주소라 아무나 먼저 등록하지 못하게). 그 뒤 기기 추가·삭제는 설정에서.
   - `next dev`는 기본으로 로그인된 상태입니다. 실제 로그인을 보려면 `.env.local`에 `NEWB_DEV_LOGIN=off`, `APP_ORIGIN=http://localhost:3000`을 넣고 `npm run auth:invite`로 링크를 만듭니다(Passkey는 https나 localhost에서만 동작).
   - e2e는 운영과 같은 빌드(`next build` → `next start`)를 띄우고 실제 Passkey 로그인으로 돕니다 — Chrome 가상 인증기로 등록해 그 세션을 모든 테스트가 씁니다. Claude 호출은 가짜 Claude 서버(`test/fakeClaude.ts`)로 갑니다.
 - "오늘"은 한국 시간 기준이며, 서버가 스냅샷에 담아 보낸 시각으로 맞춥니다 (`src/lib/today.ts`).
@@ -222,7 +222,7 @@ docs/PLAN.md               기획·결정 기록
 - [x] QA 반영: 항목 통합 모델, 캘린더/데이터베이스 보기, 위키 주석 반영 흐름, 빠른 메모
 - [x] 인프라: 로컬 Docker(MySQL·S3), Drizzle 마이그레이션, 앱 이미지
 - [x] 백엔드: MySQL 스키마, 서버 액션·Route Handlers, 서버 저장, 원본 업로드(Object Storage)
-- [x] Passkey 로그인 (1인용, 초대 링크로 첫 등록, 설정에서 기기 추가·삭제·로그아웃)
+- [x] Passkey 로그인 (1인용, 초대 링크로 첫 등록, 설정에서 기기 추가·삭제)
 - [x] MCP 서버 + Claude Desktop 커스텀 커넥터 (`ask_newb`, `get_task_brief`, `get_guidelines`, `add_to_wiki`) — OAuth(동적 등록·PKCE) + Passkey 승인
 - [x] 원본 글자 읽기(docx·xlsx·pptx·hwp·hwpx) → Claude가 위키로 정리
 - [x] 아침 브리핑·지난 정리·재배치 제안 자동 생성(설정한 요일·시각), 위키 내보내기

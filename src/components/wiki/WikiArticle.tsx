@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { Check, ChevronLeft, ChevronRight, Loader2, MessageSquarePlus, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronRight, Loader2, MessageSquarePlus, TriangleAlert, X } from "lucide-react";
+import { BackLink } from "@/components/BackLink";
 import { CautionBox } from "@/components/caution/CautionBox";
 import { Button, Group, IconButton, listClass, Note, Pill, rowClass, smallClass } from "@/components/ui";
 import { useClaudeEnabled, useSources, useTitleOf } from "@/components/workspace/hooks";
@@ -206,8 +207,9 @@ export function WikiArticle({
 
       <div className="mb-5 flex min-h-11 items-center gap-1.5 text-[15px] text-muted md:pr-[150px]">
         <nav aria-label="위치" className="flex min-w-0 flex-1 items-center gap-1.5">
-          <Link href="/wiki" className="-ml-1.5 inline-flex min-h-11 items-center gap-1 rounded-[10px] px-1.5 hover:bg-sunken">
-            <ChevronLeft aria-hidden className="size-[18px] md:hidden" strokeWidth={1.6} />
+          {/* 폰에는 들어온 곳으로 가는 버튼, 넓은 화면에는 어느 장의 문서인지 */}
+          <BackLink href="/wiki" className="md:hidden" />
+          <Link href="/wiki" className="-ml-1.5 inline-flex min-h-11 items-center rounded-[10px] px-1.5 hover:bg-sunken max-md:hidden">
             위키
           </Link>
           <ChevronRight aria-hidden className="size-[18px] max-md:hidden" strokeWidth={1.6} />

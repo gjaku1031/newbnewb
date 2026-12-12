@@ -116,7 +116,7 @@ export function DetailPanel({
 
   if (phone)
     return (
-      <Modal aria-label={item.title} onClose={onClose} className="fixed inset-0 h-dvh max-h-none w-full overflow-y-auto overscroll-contain bg-bg">
+      <Modal aria-label={item.title} onClose={onClose} ownsHistory={false} className="fixed inset-0 h-dvh max-h-none w-full overflow-y-auto overscroll-contain bg-bg">
         {body}
       </Modal>
     );
