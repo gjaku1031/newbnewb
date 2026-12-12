@@ -5,6 +5,7 @@ import { connect } from "./db/client";
 import type { Env } from "./env";
 import { assertSameOrigin, HttpError, json, readSession } from "./http";
 import { runnerRoute } from "./jobs/runnerApi";
+import { describeError } from "./logError";
 import { page } from "./pages";
 import { callRoute } from "./routes";
 import { sessionUser } from "./services/auth";
@@ -53,7 +54,7 @@ const worker = {
     } catch (error) {
       if (error instanceof HttpError) return json({ error: error.message }, { status: error.status });
       if (error instanceof z.ZodError) return json({ error: "요청 형식이 올바르지 않아요" }, { status: 400 });
-      console.error("[api] 처리 실패", pathname, error);
+      console.error("[api] 처리 실패", pathname, describeError(error));
       return json({ error: "처리하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
     }
   },

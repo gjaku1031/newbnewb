@@ -6,7 +6,7 @@ import { AUTH_PATHS } from "@/worker/authRoutes";
 import { ROUTES } from "@/worker/routes";
 import { RPC_NAMES } from "@/worker/rpc";
 import { softAuthenticator } from "./authenticator";
-import { client, startServer, type Server } from "./server";
+import { client, FRESH, startServer, type Server } from "./server";
 
 /** 로그인 권한: study로 로그인한 사람은 공부 모듈 말고는 어떤 요청으로도 newb 데이터에 닿지 못한다 */
 
@@ -32,7 +32,7 @@ async function signIn(role: Role, { c = client(server.origin), invite = server.i
 const send = (c: Client, method: string, path: string, body = "[]") =>
   fetch(`${server.origin}/api/${path}`, {
     method,
-    headers: { Cookie: c.cookie, Origin: server.origin, "Content-Type": "application/json" },
+    headers: { ...FRESH, Cookie: c.cookie, Origin: server.origin, "Content-Type": "application/json" },
     body: method === "GET" || method === "HEAD" ? undefined : body,
     redirect: "manual",
   }).then(async (res) => ({ status: res.status, text: await res.text() }));
