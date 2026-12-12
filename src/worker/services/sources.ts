@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { and, lt, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { z } from "zod";
 import { MAX_TEXT_CHARS } from "@/lib/extract";
 import { seoulToday } from "@/lib/today";
@@ -37,8 +37,10 @@ export async function addSource(db: Db, { total, parts, ...meta }: z.infer<typeo
           wikiResult: note ? { created: [], updated: [], note } : null,
         })
         .onConflictDoNothing(),
-      // 올리다 만 조각 치우기
-      db.delete(sourceTexts).where(and(lt(sourceTexts.createdAt, inSeconds(-86_400)), sql`not exists (select 1 from sources s where s.id = ${sourceTexts.sourceId})`)),
+      // 하루 넘게 문서가 안 생긴 조각 치우기. 주인 없는 조각을 색인으로 먼저 찾는다 — 날짜부터 보면 저장된 글자를 모두 훑는다 (날짜가 긴 글자 뒤에 있음)
+      db.delete(sourceTexts).where(
+        sql`source_id in (select t.source_id from source_texts t where not exists (select 1 from sources s where s.id = t.source_id)) and created_at < ${inSeconds(-86_400)}`,
+      ),
     ]);
   } catch (error) {
     if (isGuardFailure(error)) throw new HttpError(409, "글자가 다 오지 않았어요");

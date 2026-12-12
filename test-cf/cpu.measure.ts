@@ -95,11 +95,15 @@ describe("요청별 CPU", () => {
       });
       return mid;
     };
-    const run = async (name: string, fn: (i: number) => Promise<{ status: number; data: unknown }>, sqlite?: number) => {
-      for (let i = 0; i < 50; i++) await fn(i);
+    const run = async (name: string, fn: (i: number) => Promise<{ status: number; data: unknown }>, sqlite?: number, before?: (i: number) => Promise<void>) => {
+      for (let i = 0; i < 50; i++) {
+        await before?.(i);
+        await fn(i);
+      }
       const list: number[] = [];
       let size = 0;
       for (let i = 0; i < N; i++) {
+        await before?.(1000 + i);
         const { value, ms } = await timed(() => fn(1000 + i));
         if (value.status >= 500) throw new Error(`${name}: ${value.status}`);
         list.push(ms);
@@ -133,10 +137,11 @@ describe("요청별 CPU", () => {
     const send = (kind: string, chars: number) => (i: number) => c.call("/api/rpc/addSourceText", [`${kind}${i}`, 0, text(chars)]);
     await run("올리기: 조각 (2천 자)", send("s", 2_000));
     await run("올리기: 조각 (4만 자, 가장 큰 조각)", send("l", 40_000));
-    // 30만 자(거의 1MB) 문서: 조각 8개를 미리 넣어 두고 마무리 요청만 잰다
-    for (const i of [...Array(50).keys(), ...Array.from({ length: N }, (_, n) => 1000 + n)])
+    // 30만 자(거의 1MB) 문서: 조각 8개를 보낸 바로 뒤의 마무리 요청만 잰다
+    const pieces = async (i: number) => {
       for (let part = 0; part < 8; part++) await c.call("/api/rpc/addSourceText", [`f${i}`, part, "가".repeat(part < 7 ? 40_000 : 20_000)]);
-    await run("올리기: 마무리 (30만 자, 879KB)", (i) => c.call("/api/rpc/addSource", [{ id: `f${i}`, title: "측정용", type: "note", fileType: "docx", total: 300_000, parts: 8 }]));
+    };
+    await run("올리기: 마무리 (30만 자, 879KB)", (i) => c.call("/api/rpc/addSource", [{ id: `f${i}`, title: "측정용", type: "note", fileType: "docx", total: 300_000, parts: 8 }]), undefined, pieces);
     await run("글자 내려받기 (30만 자)", () => c.call("/api/sources/f1000/text"));
     await run("workspace (그런 문서 150개가 쌓인 뒤)", () => c.call("/api/workspace"), sqliteMs(server.state));
     await run("work (그런 문서 150개가 쌓인 뒤)", () => c.call("/api/work"));
