@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Slug } from "@/server/validation";
 import { authRoute } from "./authRoutes";
 import type { Ctx } from "./context";
 import { connect } from "./db/client";
@@ -8,7 +9,7 @@ import { page } from "./pages";
 import { callRpc } from "./rpc";
 import { sessionPasskey } from "./services/auth";
 import { settingsDetails } from "./services/settings";
-import { loadWorkspace } from "./services/workspace";
+import { loadHistory, loadWork, loadWorkspace } from "./services/workspace";
 
 /**
  * newb 서버 — 데이터만 다룬다. 화면은 정적 파일(out/)이고 여기서 그리지 않는다.
@@ -28,6 +29,9 @@ async function api(c: Ctx, path: string): Promise<Response> {
 
   if (method === "GET") {
     if (path === "workspace") return rawJson(await loadWorkspace(c.env.DB, !!c.env.ANTHROPIC_API_KEY));
+    if (path === "work") return rawJson(await loadWork(c.env.DB));
+    const history = /^wiki\/([^/]+)\/revisions$/.exec(path);
+    if (history) return rawJson(await loadHistory(c.env.DB, Slug.parse(history[1])));
     if (path === "settings") return json(await settingsDetails(c.db, c.env, user));
     if (path === "auth/me") return json({ user: { id: "owner", name: "나" } });
   }

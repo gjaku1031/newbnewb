@@ -1,4 +1,3 @@
-import "server-only";
 import { randomBytes } from "node:crypto";
 
 /** 화면에서 만든 id도 이 규칙만 받는다 */

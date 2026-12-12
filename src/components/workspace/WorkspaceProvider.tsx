@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
-import { SnapshotContext, clearSaveError, getWorkspace, hasServerWork, refresh, seed, useSaveError } from "./store";
+import { SnapshotContext, checkServerWork, clearSaveError, refresh, seed, useSaveError } from "./store";
 
 const POLL_MS = 1500;
 const FOCUS_REFRESH_MS = 5000;
@@ -16,7 +16,7 @@ export function WorkspaceProvider({ initial, children }: { initial: WorkspaceSna
   useEffect(() => {
     // 숨겨진 탭에서는 폴링하지 않는다 (돌아오면 포커스 때 다시 불러옴)
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && hasServerWork(getWorkspace())) void refresh();
+      if (document.visibilityState === "visible") void checkServerWork();
     }, POLL_MS);
     // 다른 기기·Claude Desktop에서 바뀐 내용은 창으로 돌아올 때 가져온다
     let last = Date.now();

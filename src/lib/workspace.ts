@@ -9,7 +9,7 @@ import type {
   Source,
   WikiPage,
 } from "@/lib/types";
-import type { Revision, WikiComment } from "@/lib/wikiTypes";
+import type { RevisionSummary, WikiComment } from "@/lib/wikiTypes";
 import type { Memo } from "@/lib/memoTypes";
 
 /**
@@ -38,8 +38,10 @@ export interface WorkspaceSnapshot {
 }
 
 export interface WikiData {
-  pages: WikiPage[];
+  /** historyAt: 이 문서의 변경 이력이 마지막으로 바뀐 때 (화면이 이력을 다시 받을지 정하는 데만 쓴다) */
+  pages: (WikiPage & { historyAt?: string })[];
   sources: (Source & { hasFile: boolean })[];
-  revisions: Revision[];
+  /** 검토 중·확인 대기인 변경과, 메모가 가리키는 변경만 */
+  revisions: RevisionSummary[];
   comments: WikiComment[];
 }

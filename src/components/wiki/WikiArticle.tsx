@@ -8,7 +8,7 @@ import type { Source, WikiPage } from "@/lib/types";
 import { FileIcon, SourceTypeBadge, fileLabel } from "./badges";
 import { CautionBox } from "@/components/caution/CautionBox";
 import { cautionsForWiki, useCautions } from "@/lib/cautionStore";
-import type { Revision, RevisionStatus, WikiComment } from "@/lib/wikiTypes";
+import type { Revision, RevisionStatus, RevisionSummary, WikiComment } from "@/lib/wikiTypes";
 import { fmt } from "@/lib/date";
 import { diffLines, diffStats } from "@/lib/diff";
 import { Markdown, extractHeadings } from "@/lib/markdown";
@@ -24,10 +24,11 @@ import {
   commentsOf,
   effectivePage,
   openComments,
+  pendingRevisions,
   requestClaudeEdit,
-  revisionsOf,
   useWiki,
 } from "./store";
+import { loadHistory, useHistory } from "./history";
 
 const STATUS: Record<RevisionStatus, { label: string; cls: string }> = {
   applied: { label: "반영됨", cls: "bg-ok-soft text-ok" },
@@ -113,10 +114,11 @@ export function WikiArticle({
   const cautions = cautionsForWiki(useCautions(), base.slug);
   const wide = useWide();
   const page = effectivePage(s, base);
-  const revs = revisionsOf(s, base.slug);
+  const history = useHistory(base.slug, s.pages.find((p) => p.slug === base.slug)?.historyAt);
+  const revs = history.revisions ?? [];
   const comments = commentsOf(s, base.slug);
   const open = openComments(s, base.slug);
-  const inFlight = revs.filter((r) => r.status === "reviewing" || r.status === "pending");
+  const inFlight = pendingRevisions(s).filter((r) => r.slug === base.slug);
   const latestApplied = revs.find((r) => r.status === "applied");
 
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -282,6 +284,7 @@ export function WikiArticle({
           <ReviewCard
             key={r.id}
             r={r}
+            full={revs.find((x) => x.id === r.id)}
             comments={s.comments}
             onApply={() => {
               applyRevision(r.id);
@@ -350,7 +353,7 @@ export function WikiArticle({
 
         {!wide && <div className="mt-10">{panel}</div>}
 
-        <History revs={revs} comments={s.comments} />
+        <History revs={history.revisions} failed={history.failed} onRetry={() => loadHistory(base.slug)} comments={s.comments} />
 
         {after}
       </article>
@@ -445,11 +448,14 @@ function EditNotes({ r, comments }: { r: Revision; comments: WikiComment[] }) {
 
 function ReviewCard({
   r,
+  full,
   comments,
   onApply,
   onCancel,
 }: {
-  r: Revision;
+  r: RevisionSummary;
+  /** 전문은 문서를 연 뒤 따로 온다 */
+  full?: Revision;
   comments: WikiComment[];
   onApply: () => void;
   onCancel: () => void;
@@ -500,7 +506,7 @@ function ReviewCard({
       </ul>
 
       <div className="space-y-2 border-t border-line px-4 py-3">
-        <EditNotes r={r} comments={comments} />
+        {full && <EditNotes r={full} comments={comments} />}
         <button
           type="button"
           onClick={() => setShowDiff((v) => !v)}
@@ -509,7 +515,7 @@ function ReviewCard({
           {showDiff ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           변경 내용
         </button>
-        {showDiff && <DiffView before={r.before} after={r.after} />}
+        {showDiff && full && <DiffView before={full.before} after={full.after} />}
       </div>
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-sunken/40 px-4 py-3">
@@ -524,15 +530,34 @@ function ReviewCard({
   );
 }
 
-function History({ revs, comments }: { revs: Revision[]; comments: WikiComment[] }) {
+function History({
+  revs,
+  failed,
+  onRetry,
+  comments,
+}: {
+  /** 아직 받는 중이면 없음 */
+  revs?: Revision[];
+  failed?: boolean;
+  onRetry: () => void;
+  comments: WikiComment[];
+}) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <section className="mt-12">
       <h2 className="flex items-center gap-2 text-[15px] font-semibold">
-        변경 이력 <span className="text-[13px] font-normal text-faint tabular">{revs.length}</span>
+        변경 이력 {revs && <span className="text-[13px] font-normal text-faint tabular">{revs.length}</span>}
       </h2>
-      <ol className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
-        {revs.map((r) => {
+      {failed && (
+        <p role="alert" className="mt-3 flex items-center gap-2 text-[13px] text-danger">
+          변경 이력을 불러오지 못했어요.
+          <Button size="sm" onClick={onRetry}>
+            다시 불러오기
+          </Button>
+        </p>
+      )}
+      <ol className={clsx("mt-3 overflow-hidden rounded-xl border border-line bg-surface", !revs?.length && "hidden")}>
+        {(revs ?? []).map((r) => {
           const isOpen = open === r.id;
           const st = diffStats(diffLines(r.before.body, r.after.body));
           return (

@@ -3,6 +3,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { syncClock } from "@/lib/today";
+import { get } from "@/lib/api";
 
 /**
  * 작업공간 클라이언트 스토어.
@@ -10,7 +11,7 @@ import { syncClock } from "@/lib/today";
  * - 처음 값은 서버가 렌더할 때 내려준 스냅샷 (WorkspaceProvider가 seed)
  * - 바꿀 때는 화면을 먼저 바꾸고(낙관적 업데이트) 서버 액션으로 저장한다
  * - 저장이 실패하면 서버 값으로 다시 불러와 되돌리고 오류를 띄운다
- * - 서버에서 처리 중인 일(위키 검토·메모 처리)이 있으면 끝날 때까지 주기적으로 다시 불러온다
+ * - 서버에서 처리 중인 일(위키 검토·메모 처리)이 있으면 끝났는지 주기적으로 묻고, 달라졌을 때만 다시 불러온다
  */
 
 export const SnapshotContext = createContext<WorkspaceSnapshot | null>(null);
@@ -132,13 +133,27 @@ async function load(): Promise<boolean> {
   }
 }
 
-/** 서버에서 아직 처리 중인 일이 있는지 */
-export function hasServerWork(s: WorkspaceSnapshot) {
-  return (
-    s.wiki.revisions.some((r) => r.status === "reviewing") ||
-    s.memos.some((m) => m.status === "processing") ||
-    s.wiki.sources.some((src) => src.wiki?.status === "processing")
-  );
+/** 서버에서 아직 처리 중인 일의 id */
+const serverWork = (s: WorkspaceSnapshot) => [
+  ...s.wiki.revisions.filter((r) => r.status === "reviewing").map((r) => r.id),
+  ...s.memos.filter((m) => m.status === "processing").map((m) => m.id),
+  ...s.wiki.sources.filter((src) => src.wiki?.status === "processing").map((src) => src.id),
+];
+
+let asking = false;
+
+/** 처리 중인 일이 있으면 목록만 가볍게 묻고, 화면이 아는 것과 다를 때만 작업공간을 다시 받는다 */
+export async function checkServerWork() {
+  if (asking || !state || serverWork(state).length === 0) return;
+  asking = true;
+  try {
+    const now = await get<string[]>("work");
+    if (now.sort().join() !== serverWork(state).sort().join()) await refresh();
+  } catch (error) {
+    console.error("[workspace] 처리 상태 묻기 실패", error);
+  } finally {
+    asking = false;
+  }
 }
 
 /* ───────── 저장 오류 표시 ───────── */

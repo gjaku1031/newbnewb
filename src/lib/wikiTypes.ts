@@ -46,6 +46,9 @@ export interface WikiComment {
   note?: string;
 }
 
+/** 작업공간에 함께 오는 변경의 요약 — 전문(before·after)과 끝난 변경은 문서를 열 때 따로 받는다 */
+export type RevisionSummary = Pick<Revision, "id" | "slug" | "version" | "at" | "status" | "message" | "conflicts"> & { after: Pick<PageContent, "title"> };
+
 /** 주석 하나가 문서에 어떻게 반영됐는지 */
 export interface EditNote {
   commentId: string;

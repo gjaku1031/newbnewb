@@ -10,6 +10,7 @@ import { seoulNow } from "@/lib/today";
  * 목록 전체가 아니라 줄마다 만드는 것은 D1의 값 하나가 2MB를 넘을 수 없어서다.
  *
  * 모든 문장을 한 batch로 읽어 왕복이 한 번이고, 모든 표가 같은 순간의 값이다.
+ * 변경 이력의 전문은 크기가 계속 늘어 여기에 넣지 않는다 (loadHistory).
  * 사람 이름·내부 메모·자료 제공자·원본 글자는 여기서 고르지 않는다 (서버 전용).
  */
 
@@ -23,6 +24,8 @@ const object = (fields: Record<string, string>) =>
   `json_patch('{}', json_object(${Object.entries(fields).map(([k, v]) => `'${k}', ${v}`).join(", ")}))`;
 
 const rows = (fields: Record<string, string>, from: string) => `select ${object(fields)} as j from ${from}`;
+
+const REVISION = { id: "id", slug: "slug", version: "version", at: dt("at"), status: "status", message: "message", conflicts: "json(conflicts)" };
 
 const LISTS = {
   items: rows(
@@ -46,6 +49,7 @@ const LISTS = {
       updatedAt: "updated_on", createdAt: "created_on",
       review: "json_object('nextReview', next_review, 'intervalDays', interval_days, 'reviewCount', review_count)",
       issues: "iif(json_array_length(issues) > 0, json(issues), null)",
+      historyAt: "(select max(updated_at) from wiki_revisions r where r.slug = wiki_pages.slug)",
     },
     "wiki_pages order by created_on, slug",
   ),
@@ -58,10 +62,11 @@ const LISTS = {
   ),
   revisions: rows(
     {
-      id: "id", slug: "slug", version: "version", at: dt("at"), author: "author", status: "status", message: "message",
-      before: "json(before)", after: "json(after)", conflicts: "json(conflicts)", commentIds: "json(comment_ids)", edits: "json(edits)",
+      ...REVISION, after: "json_object('title', after ->> 'title')",
     },
-    "wiki_revisions order by slug, version",
+    `wiki_revisions where status in ('reviewing', 'pending')
+      or id in (select a.value ->> 'revisionId' from memos, json_each(memos.result, '$.actions') a)
+    order by slug, version`,
   ),
   // anchor는 null(문서 전체에 단 주석)도 뜻이 있어 빼지 않는다
   comments: `select json_set(${object({ id: "id", slug: "slug", text: "text", at: dt("at"), status: "status", revisionId: "revision_id", note: "note" })}, '$.anchor', json(coalesce(anchor, 'null'))) as j
@@ -129,3 +134,22 @@ export async function loadWorkspace(d1: D1Database, claude: boolean): Promise<st
   };
   return `{${Object.entries(parts).map(([k, v]) => `"${k}":${v}`).join(",")}}`;
 }
+
+const HISTORY = rows(
+  { ...REVISION, author: "author", before: "json(before)", after: "json(after)", commentIds: "json(comment_ids)", edits: "json(edits)" },
+  "wiki_revisions where slug = ? order by version",
+);
+
+/** 문서 하나의 변경 이력 전문 (GET /api/wiki/<slug>/revisions) — Revision[] 모양의 JSON 글자 */
+export async function loadHistory(d1: D1Database, slug: string): Promise<string> {
+  const { results } = await d1.prepare(HISTORY).bind(slug).all<{ j: string }>();
+  return `[${results.map((r) => r.j).join(",")}]`;
+}
+
+const WORK = `select json_group_array(id) as j from (
+  select id from wiki_revisions where status = 'reviewing' union all
+  select id from memos where status = 'processing' union all
+  select id from sources where wiki_status = 'processing')`;
+
+/** 처리 중인 일의 id 목록 (GET /api/work) — 화면이 1.5초마다 묻고, 달라졌을 때만 작업공간을 다시 받는다 */
+export const loadWork = async (d1: D1Database) => (await d1.prepare(WORK).first<string>("j"))!;

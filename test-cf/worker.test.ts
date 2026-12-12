@@ -30,8 +30,8 @@ const item: Item = {
 
 describe("로그인 전", () => {
   it.each([
-    ["GET", "/api/workspace"], ["GET", "/api/settings"], ["GET", "/api/auth/me"], ["GET", "/api/health"], ["GET", "/api/sources/x/file"], ["GET", "/api/wiki/export"], ["GET", "/api/없는주소"],
-    ["POST", "/api/rpc/saveItem"], ["POST", "/api/rpc/deleteItem"], ["POST", "/api/rpc/removePasskey"], ["POST", "/api/rpc/없는기능"], ["POST", "/api/sources"], ["POST", "/api/mcp"],
+    ["GET", "/api/workspace"], ["GET", "/api/settings"], ["GET", "/api/work"], ["GET", "/api/wiki/weekly-report/revisions"], ["GET", "/api/auth/me"], ["GET", "/api/health"], ["GET", "/api/sources/x/file"], ["GET", "/api/wiki/export"], ["GET", "/api/없는주소"],
+    ["POST", "/api/rpc/saveItem"], ["POST", "/api/rpc/deleteItem"], ["POST", "/api/rpc/applyRevision"], ["POST", "/api/rpc/addComment"], ["POST", "/api/rpc/applyReschedule"], ["POST", "/api/rpc/removePasskey"], ["POST", "/api/rpc/없는기능"], ["POST", "/api/sources"], ["POST", "/api/mcp"],
   ])("%s %s → 401", async (method, path) => {
     const res = await client(server.origin).call(path, method === "POST" ? [] : undefined);
     expect(res.status).toBe(401);
@@ -105,6 +105,35 @@ describe("로그인 → 저장 → 다시 읽기", () => {
     expect((await c.call("/api/rpc/saveItem", [{ ...item, due: "2026-02-31" }])).status).toBe(400);
     expect((await c.call("/api/rpc/addMemo", [{ id: "m1", text: "x" }])).status).toBe(501);
     expect((await c.call("/api/rpc/constructor", [])).status).toBe(501);
+  });
+});
+
+describe("단순 저장과 위키", () => {
+  it("주의할 점·설정을 저장하고, 변경 이력과 처리 중 목록을 받는다", async () => {
+    const { c } = await signedIn();
+    const caution = { id: "c1", point: "결론부터", source: { kind: "manual" }, wikiRefs: [], tags: [], createdAt: "2026-12-12", review: { nextReview: "2026-12-13", intervalDays: 1 } };
+    expect((await c.call("/api/rpc/saveCaution", [caution])).status).toBe(200);
+    expect((await c.call("/api/rpc/reviewCaution", ["c1"])).data.intervalDays).toBe(2);
+    expect((await c.call("/api/rpc/saveDashboardSettings", [{ morningTime: "07:30", days: [1] }])).status).toBe(200);
+    const ws = (await c.call("/api/workspace")).data;
+    expect(ws.cautions[0]).toMatchObject({ id: "c1", review: { intervalDays: 2 } });
+    expect(ws.settings).toEqual({ morningTime: "07:30", days: [1] });
+    expect((await c.call("/api/work")).data).toEqual([]);
+    expect((await c.call("/api/wiki/weekly-report/revisions")).data).toEqual([]);
+  });
+
+  it.each([
+    ["saveCaution", [{ id: "c1" }]], ["applyRevision", ["a b"]], ["addComment", [{ id: "x", slug: "../etc", anchor: null, text: "t" }]], ["updateComment", ["x", "  "]],
+    ["setReview", ["a", { nextReview: "2026-02-31", intervalDays: 1, reviewCount: 0 }]], ["setQuestionFeedback", ["q", "maybe"]], ["answerMissing", ["q", -1, "답"]], ["answerMissing", ["q", "0].x", "답"]],
+    ["applyReschedule", ["r", "i1"]], ["setCautionArchived", ["c", 1]], ["saveDashboardSettings", [{ morningTime: "25:00", days: [] }]],
+  ])("%s: 잘못된 값 %j → 400", async (name, args) => {
+    const { c } = await signedIn();
+    expect((await c.call(`/api/rpc/${name}`, args)).status).toBe(400);
+  });
+
+  it("이상한 문서 주소의 이력은 400", async () => {
+    const { c } = await signedIn();
+    expect((await c.call("/api/wiki/A_B/revisions")).status).toBe(400);
   });
 });
 

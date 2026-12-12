@@ -8,6 +8,7 @@ import * as cautions from "./services/cautions";
 import * as items from "./services/items";
 import * as records from "./services/records";
 import { saveSettings } from "./services/settings";
+import * as wiki from "./services/wiki";
 
 /**
  * 화면의 저장·삭제 (POST /api/rpc/<이름>, 본문은 인자 배열).
@@ -21,6 +22,13 @@ const handlers: Record<string, Handler> = {
   addTag: (c, [tag]) => items.addTag(c.db, v.TagInput.parse(tag)),
   removeTag: (c, [id]) => items.removeTag(c.db, v.Id.parse(id)),
 
+  applyRevision: (c, [id]) => wiki.applyRevision(c.db, v.RevisionId.parse(id)),
+  cancelRevision: (c, [id]) => wiki.cancelRevision(c.db, v.RevisionId.parse(id)),
+  addComment: (c, [comment]) => wiki.addComment(c.db, v.CommentInput.parse(comment)),
+  updateComment: (c, [id, text]) => wiki.updateComment(c.db, v.Id.parse(id), v.CommentText.parse(text)),
+  deleteComment: (c, [id]) => wiki.deleteComment(c.db, v.Id.parse(id)),
+  markReviewed: (c, [slug]) => wiki.markReviewed(c.db, v.Slug.parse(slug)),
+  setReview: (c, [slug, review]) => wiki.setReview(c.db, v.Slug.parse(slug), v.ReviewInput.parse(review)),
 
   setQuestionFeedback: (c, [id, feedback]) => records.setQuestionFeedback(c.db, v.Id.parse(id), v.Feedback.parse(feedback)),
   answerMissing: (c, [id, index, answer]) => records.answerMissing(c.db, v.Id.parse(id), v.MissingIndex.parse(index), v.AnswerText.parse(answer)),

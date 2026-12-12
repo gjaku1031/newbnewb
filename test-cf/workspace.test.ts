@@ -11,7 +11,6 @@ import { memos } from "../test/fixtures/mocks/memos";
 import { questions } from "../test/fixtures/mocks/questions";
 import { rescheduleProposal } from "../test/fixtures/mocks/reschedule";
 import { sources, wikiPages } from "../test/fixtures/mocks/wiki";
-import { seedRevisions } from "../test/fixtures/mocks/wikiRevisions";
 import { testDb } from "./d1";
 import { seedDemo } from "./seed";
 
@@ -48,9 +47,10 @@ it("넣은 데이터가 화면 모양 그대로 나온다", async () => {
   const slugs = new Set(wikiPages.map((p) => p.slug));
   const tagIds = new Set(ws.tags.map((t) => t.id));
   expect(byId(ws.items)).toEqual(byId(plain(items.map((i) => ({ ...i, allDay: i.allDay || undefined, tags: i.tags.filter((t) => tagIds.has(t)), wikiRefs: i.wikiRefs.filter((w) => slugs.has(w)) })))));
-  expect([...ws.wiki.pages].sort((a, b) => a.slug.localeCompare(b.slug))).toEqual(plain([...wikiPages].sort((a, b) => a.slug.localeCompare(b.slug))));
+  expect(ws.wiki.pages.map(({ historyAt, ...p }) => (expect(historyAt).toBeTruthy(), p)).sort((a, b) => a.slug.localeCompare(b.slug))).toEqual(plain([...wikiPages].sort((a, b) => a.slug.localeCompare(b.slug))));
   expect(byId(ws.wiki.sources)).toEqual(byId(sources.map((x) => ({ ...plain(x), hasFile: false }))));
-  expect(byId(ws.wiki.revisions)).toEqual(byId(plain(seedRevisions())));
+  // 시드의 변경은 모두 끝난 것이라 오지 않는다 (이력은 wiki.test.ts에서)
+  expect(ws.wiki.revisions).toEqual([]);
   expect(byId(ws.memos)).toEqual(byId(plain(memos)));
   expect(byId(ws.questions)).toEqual(byId(plain(questions)));
   // 시드는 주의할 점의 위키·태그 연결을 넣지 않는다 (아래에서 따로)

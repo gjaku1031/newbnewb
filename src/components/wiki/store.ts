@@ -4,12 +4,14 @@ import type { WikiPage } from "@/lib/types";
 import type { Revision, WikiComment } from "@/lib/wikiTypes";
 import type { WikiData, WorkspaceSnapshot } from "@/lib/workspace";
 import { NOW } from "@/lib/today";
+import { historyOf } from "./history";
 import { applyLocal, getWorkspace, mutate, newClientId, refresh, useWorkspace } from "@/components/workspace/store";
 import * as actions from "@/lib/api";
 
 /**
  * 위키 스토어 — 작업공간 스토어 위의 얇은 층.
- * 페이지·원본·변경 이력·주석은 서버(DB)에 있고, 검토(모순 찾기)는 서버가 돌린다.
+ * 페이지·원본·진행 중인 변경·주석은 작업공간에, 변경 이력 전문은 history.ts에.
+ * 검토(모순 찾기)는 서버가 돌린다.
  */
 export type WikiState = WikiData;
 
@@ -28,30 +30,30 @@ export function effectivePage(s: WikiState, base: WikiPage): WikiPage {
   return findPage(s, base.slug) ?? base;
 }
 
-export const revisionsOf = (s: WikiState, slug: string) =>
-  s.revisions.filter((r) => r.slug === slug).sort((a, b) => b.version - a.version);
-
 export const commentsOf = (s: WikiState, slug: string) =>
   s.comments.filter((c) => c.slug === slug).sort((a, b) => a.at.localeCompare(b.at));
 
 export const openComments = (s: WikiState, slug: string) => commentsOf(s, slug).filter((c) => c.status === "open");
 
+/** 검토 중이거나 확인을 기다리는 변경 (나중 버전부터) */
 export const pendingRevisions = (s: WikiState) =>
-  s.revisions.filter((r) => r.status === "pending" || r.status === "reviewing");
+  s.revisions.filter((r) => r.status === "pending" || r.status === "reviewing").sort((a, b) => b.version - a.version);
 
 /* ───────── 변경 ───────── */
 
 const withWiki = (fn: (w: WikiState) => WikiState) => (s: WorkspaceSnapshot) => ({ ...s, wiki: fn(s.wiki) });
 
-/** 반영. 그 사이 문서가 바뀌었으면 서버가 확인 대기로 돌리므로 다시 불러와 보여준다 */
+/** 반영. 링크·이력도 함께 바뀌고, 그 사이 문서가 바뀌었으면 서버가 확인 대기로 돌리므로 끝나면 다시 불러온다 */
 export async function applyRevision(id: string) {
-  const applied = await mutate(
+  await mutate(
     withWiki((w) => {
       const r = w.revisions.find((x) => x.id === id);
       if (!r) return w;
+      const after = historyOf(r.slug).revisions?.find((x) => x.id === id)?.after;
       return {
         ...w,
-        pages: w.pages.map((p) => (p.slug === r.slug ? { ...p, ...r.after, updatedAt: NOW.slice(0, 10) } : p)),
+        // 바뀔 내용은 이력에 있다 (아직 못 받았으면 서버 값이 올 때 바뀐다)
+        pages: w.pages.map((p) => (p.slug === r.slug && after ? { ...p, ...after, updatedAt: NOW.slice(0, 10) } : p)),
         revisions: w.revisions.map((x) => (x.id === id ? { ...x, status: "applied" } : x)),
         // 반영되면 주석은 닫힘
         comments: w.comments.map((c) => (c.revisionId === id ? { ...c, status: "applied" } : c)),
@@ -59,11 +61,11 @@ export async function applyRevision(id: string) {
     }),
     () => actions.applyRevision(id),
   );
-  if (applied === false) await refresh();
+  await refresh();
 }
 
-export function cancelRevision(id: string) {
-  void mutate(
+export async function cancelRevision(id: string) {
+  await mutate(
     withWiki((w) => ({
       ...w,
       revisions: w.revisions.map((r) => (r.id === id ? { ...r, status: "cancelled" } : r)),
@@ -72,6 +74,7 @@ export function cancelRevision(id: string) {
     })),
     () => actions.cancelRevision(id),
   );
+  await refresh();
 }
 
 /* ───────── 주석 ───────── */
