@@ -1,14 +1,77 @@
+import { z } from "zod";
+import { ROLES } from "@/lib/role";
 import type { Ctx, SessionUser } from "../context";
-import { HttpError } from "../http";
+import { HttpError, json, readJson } from "../http";
+import { favorites, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startSession } from "./service";
 
 /**
- * 공부 모듈의 API (/api/study/*) — 여기부터 공부 모듈이 채운다.
- *
- * 부르기 전에 로그인, 권한(owner 또는 study), 바꾸는 요청의 출처 확인이 끝나 있다.
- * path는 "study/" 뒤의 글자이고(예: "sessions/abc"), user.role로 누구인지 알 수 있다.
- * 돌려줄 값은 ../http의 json(), 거절은 HttpError, 입력 검증은 zod(틀리면 저절로 400).
+ * 공부 모듈의 API (/api/study/*).
+ * 부르기 전에 로그인, 권한(owner 또는 study), 바꾸는 요청의 출처 확인이 끝나 있다. path는 "study/" 뒤의 글자.
  */
+
+const QuestionId = z.string().regex(/^\d{2}-\d{2}-\d{2}$/);
+const Subject = z.number().int().min(1).max(8);
+const Chapter = z.number().int().min(1).max(30);
+const Scope = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }),
+  z.object({ kind: z.literal("subject"), subject: Subject }),
+  z.object({ kind: z.literal("chapter"), subject: Subject, chapter: Chapter }),
+]);
+const MAX_QUESTIONS = 2000;
+const Start = z.discriminatedUnion("from", [
+  z.object({ from: z.literal("pick"), scope: Scope, freq: z.union([z.literal(0), z.literal(3), z.literal(4)]), first: z.enum(["new", "wrong", "mix"]), count: z.number().int().min(1).max(MAX_QUESTIONS) }),
+  z.object({ from: z.literal("due") }),
+  z.object({ from: z.literal("ids"), ids: z.array(QuestionId).min(1).max(MAX_QUESTIONS) }),
+]);
+const SaveAnswer = z.object({
+  who: z.enum(ROLES),
+  id: z.uuid(),
+  sessionId: z.uuid(),
+  pos: z.number().int().min(0).max(MAX_QUESTIONS),
+  questionId: QuestionId,
+  picked: z.number().int().min(0).max(9),
+  unsure: z.boolean(),
+  ms: z.number().int().min(0).max(86_400_000),
+});
+const Memo = z.object({ subject: Subject, chapter: Chapter, line: z.string().min(1).max(40), text: z.string().trim().max(2000) });
+const Toggle = z.object({ questionId: QuestionId, on: z.boolean() });
+/** 한 번에 받는 문제 수. 화면은 푸는 만큼 나눠 받는다 */
+const Batch = z.array(QuestionId).min(1).max(20);
+
 export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise<Response> {
-  void [c, path, user];
+  const db = c.env.DB;
+  const who = user.role;
+  const body = () => readJson(c.request, 100_000);
+
+  switch (`${c.request.method} ${path}`) {
+    case "GET overview":
+      return json(await overview(db, who));
+    case "GET favorites":
+      return json(await favorites(db, who));
+    case "GET questions":
+      return json(await loadQuestions(db, who, Batch.parse(new URL(c.request.url).searchParams.get("ids")?.split(","))));
+    case "POST sessions":
+      return json(await startSession(db, who, Start.parse(await body())));
+    case "POST answers": {
+      const answer = SaveAnswer.parse(await body());
+      // 한 사람이 풀고 아직 못 보낸 답이 다른 사람의 로그인으로 온 것. 화면은 이 답을 버리지 않고 남겨 둔다
+      if (answer.who !== who) throw new HttpError(403, "다른 사람이 푼 답이에요");
+      return json(await saveAnswer(db, who, answer));
+    }
+    case "POST memos":
+      return json(await saveMemo(db, who, Memo.parse(await body())));
+    case "POST favorites": {
+      const { questionId, on } = Toggle.parse(await body());
+      return json(await setFavorite(db, who, questionId, on));
+    }
+    case "POST reports": {
+      const { questionId, on } = Toggle.parse(await body());
+      return json(await setReported(db, who, questionId, on));
+    }
+  }
+  const note = c.request.method === "GET" && /^notes\/(\d)-(\d{1,2})$/.exec(path);
+  if (note) return json(await loadNote(db, who, Number(note[1]), Number(note[2])));
+  const session = c.request.method === "GET" && /^sessions\/([0-9a-f-]{36})$/.exec(path);
+  if (session) return json(await loadSession(db, who, session[1]));
   throw new HttpError(404, "없는 주소예요");
 }

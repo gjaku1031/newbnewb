@@ -1,0 +1,292 @@
+import clsx from "clsx";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { buttonClass } from "@/components/ui";
+import { api, reason } from "../client";
+import { roundOf } from "../logic";
+import { useStudy } from "../StudyApp";
+import type { Chapter, NotePage, NoteQuiz } from "../types";
+import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
+
+let last = 0;
+
+/** 과목을 고르면 나오는 단원 목록. 노트가 있는 단원만 열린다 */
+function Chapters({ current }: { current?: Chapter }) {
+  const { overview } = useStudy();
+  const [subject, setSubject] = useState(() => (last = current?.subject ?? (last || overview.chapters.find((c) => c.hasNote)?.subject || 1)));
+  return (
+    <>
+      <Dropdown label="과목" options={overview.subjects.map((s) => [s.id, s.title])} value={subject} onChange={(id) => setSubject((last = id))} />
+      <ul className="list">
+        {overview.chapters
+          .filter((c) => c.subject === subject)
+          .map((c) => (
+            <li key={c.no}>
+              {c.hasNote ? (
+                <a href={`#note-${c.subject}-${c.no}`} aria-current={c.no === current?.no && c.subject === current.subject ? "page" : undefined}>
+                  <span className="g">
+                    {c.no}. {c.title}
+                  </span>
+                  <Icon as={ChevronRight} size={20} />
+                </a>
+              ) : (
+                <div className="it off">
+                  <span className="g">
+                    {c.no}. {c.title}
+                  </span>
+                  <small>준비 중</small>
+                </div>
+              )}
+            </li>
+          ))}
+      </ul>
+    </>
+  );
+}
+
+export function NoteList() {
+  return (
+    <main>
+      <Head title="정리 노트" />
+      <div className="fit grp">
+        <Chapters />
+      </div>
+    </main>
+  );
+}
+
+export function NoteView({ chapter }: { chapter: Chapter }) {
+  const { start, starting } = useStudy();
+  const { subject, no } = chapter;
+  const [page, setPage] = useState<NotePage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState<"note" | "summary" | "quiz">("note");
+  /** 주석을 달고 있는 줄 */
+  const [line, setLine] = useState<string | null>(null);
+  useEffect(() => {
+    let stale = false;
+    api.note(subject, no).then(
+      (found) => !stale && (setPage(found), setError(null)),
+      (e: unknown) => !stale && setError(reason(e)),
+    );
+    return () => void (stale = true);
+  }, [subject, no, attempt]);
+
+  const save = async (text: string) => {
+    const memo = { subject, chapter: no, line: line!, text: text.trim() };
+    const failed = await api.memo(memo).then(() => null, reason);
+    if (failed) return failed;
+    const memos = { ...page!.memos, [memo.line]: memo.text };
+    if (!memo.text) delete memos[memo.line];
+    setPage({ ...page!, memos });
+    setLine(null);
+    return null;
+  };
+  const solveOne = (id: string) => start({ from: "ids", ids: [id] });
+  const related = (ids?: string[]) =>
+    ids && (
+      <span className="qs">
+        {ids.map((id) => (
+          <button key={id} type="button" className="qb" disabled={starting} onClick={() => solveOne(id)}>
+            {roundOf(id)}
+          </button>
+        ))}
+      </span>
+    );
+
+  const note = page?.note;
+  const noted = note ? citesIn(note.lines.map((l) => ("text" in l ? l.text : ""))) : [];
+  return (
+    <div className="split">
+      <aside className="wide">
+        <Chapters current={chapter} />
+      </aside>
+      <div className="note">
+        <main>
+          <Head
+            back={
+              <a className="ic back narrow" href="#notes" aria-label="노트 목록">
+                <Icon as={ChevronLeft} />
+              </a>
+            }
+            title={chapter.title}
+          />
+          {error && !page && <Failed message={error} onRetry={() => setAttempt(attempt + 1)} />}
+          {note && (
+            <>
+              <Seg
+                label="보기"
+                options={[
+                  ["note", "노트"],
+                  ["summary", "요약"],
+                  ["quiz", "퀴즈"],
+                ]}
+                value={tab}
+                onChange={(t) => {
+                  setTab(t);
+                  setLine(null);
+                }}
+              />
+              {tab === "note" && (
+                <WithCites cites={note.cites} order={noted}>
+                  <div className="nt">
+                    {note.lines.map((l, i) => {
+                      if (l.kind === "title") return <h2 key={i}>{l.text}</h2>;
+                      if (l.kind === "cite")
+                        return (
+                          <figure key={i}>
+                            <Quote cite={note.cites[l.cite]} />
+                            <figcaption>
+                              <small>{source(note.cites[l.cite])}</small>
+                            </figcaption>
+                          </figure>
+                        );
+                      if (l.kind === "error")
+                        return (
+                          <Warn key={i} title="책 오류 주의">
+                            <p>
+                              <Rich text={l.text} />
+                            </p>
+                            {related(l.questions)}
+                          </Warn>
+                        );
+                      return <Line key={i} text={l.text} memo={page.memos[l.id]} open={line === l.id} onOpen={() => setLine(line === l.id ? null : l.id)} related={related(l.questions)} />;
+                    })}
+                  </div>
+                  <CiteList cites={note.cites} order={noted} />
+                </WithCites>
+              )}
+              {tab === "summary" && (
+                <ul className="list">
+                  {note.summary.map((s) => (
+                    <li key={s}>
+                      <div className="it">{s}</div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {tab === "quiz" && <Quiz quiz={note.quiz} onSolve={solveOne} />}
+              {!line && (
+                <button type="button" className={secondary} disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject, chapter: no }, freq: 0, first: "new", count: 10 })}>
+                  이 단원 문제 풀기
+                </button>
+              )}
+            </>
+          )}
+        </main>
+        {line && <MemoForm key={line} before={page!.memos[line] ?? ""} onSave={save} onClose={() => setLine(null)} />}
+      </div>
+    </div>
+  );
+}
+
+/** 줄 글을 누르면 주석을 단다. 각주와 관련 기출은 따로 눌린다 */
+function Line({ text, memo, open, onOpen, related }: { text: string; memo?: string; open: boolean; onOpen: () => void; related: React.ReactNode }) {
+  const body = text.replace(/\[\[\w+\]\]/g, "");
+  return (
+    <div className="ln" data-open={open}>
+      <span
+        className="lt"
+        role="button"
+        tabIndex={0}
+        aria-pressed={open}
+        title="눌러서 주석 달기"
+        onClick={onOpen}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          onOpen();
+        }}
+      >
+        <Rich text={body} />
+      </span>
+      <Rich text={(text.match(/\[\[\w+\]\]/g) ?? []).join("")} />
+      {related}
+      {memo && <q>내 주석: {memo}</q>}
+    </div>
+  );
+}
+
+function MemoForm({ before, onSave, onClose }: { before: string; onSave: (text: string) => Promise<string | null>; onClose: () => void }) {
+  const [text, setText] = useState(before);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  return (
+    <form
+      className="foot"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        const failed = await onSave(text);
+        if (!failed) return;
+        setSaving(false);
+        setError(failed);
+      }}
+    >
+      <label htmlFor="memo">고른 줄에 주석 달기</label>
+      <textarea id="memo" autoFocus maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} placeholder="강의에서 들은 내용, 헷갈리는 점" />
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        <button type="button" className={secondary} onClick={onClose}>
+          닫기
+        </button>
+        <button type="submit" className={primary} disabled={saving || text.trim() === before}>
+          {before && !text.trim() ? "지우기" : "저장"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const ox = clsx(buttonClass(), "min-h-30! flex-1 text-[44px]");
+
+function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => void }) {
+  const [at, setAt] = useState(0);
+  const [said, setSaid] = useState<boolean | null>(null);
+  const q = quiz[at];
+  if (!q) return <p className="tag">퀴즈가 아직 없어요.</p>;
+  return (
+    <>
+      <p className="tag">
+        {at + 1} / {quiz.length}, {roundOf(q.questionId)} 선택지
+      </p>
+      <div>
+        <p className="tag">{q.about}</p>
+        <h2>{q.text}</h2>
+      </div>
+      {said === null ? (
+        <div className="row">
+          <button type="button" className={ox} aria-label="맞다" onClick={() => setSaid(true)}>
+            O
+          </button>
+          <button type="button" className={ox} aria-label="아니다" onClick={() => setSaid(false)}>
+            X
+          </button>
+        </div>
+      ) : (
+        <div className="card" role="status">
+          <p className={`verdict ${said === q.truth ? "ok" : "no"}`}>{said === q.truth ? "맞았어요" : "아쉬워요"}</p>
+          <p>
+            정답은 {q.truth ? "O" : "X"}. {q.why}
+          </p>
+          <div className="row">
+            <button type="button" className={secondary} onClick={() => onSolve(q.questionId)}>
+              이 문제 풀기
+            </button>
+            <button
+              type="button"
+              className={primary}
+              onClick={() => {
+                setAt((at + 1) % quiz.length);
+                setSaid(null);
+              }}
+            >
+              {at + 1 < quiz.length ? "다음" : "처음부터"}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

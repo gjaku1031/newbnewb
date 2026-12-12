@@ -19,11 +19,12 @@ function apiCalls(page: Page) {
   return calls;
 }
 
-async function expectOnlyStudy(page: Page) {
+/** links: 있어도 되는 링크의 이름 (주인에게만 보이는 일 / 공부 전환) */
+async function expectOnlyStudy(page: Page, links: string[] = []) {
   await expect(page).toHaveURL(`${server.origin}/study`);
   await expect(page.getByRole("heading", { name: "공부" })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
-  await expect(page.getByRole("link")).toHaveCount(0);
+  await expect(page.getByRole("link")).toHaveText(links);
   await expect(page.getByRole("button", { name: /메모/ })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(/법인카드|한빛물산|위키/);
 }
@@ -34,7 +35,7 @@ test("study 초대로 등록하면 공부 화면만 나오고, 어느 주소를 
   await page.goto(`${server.origin}/study?invite=${server.invite("study")}`);
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
   await expectOnlyStudy(page);
-  await page.screenshot({ path: `${SHOTS}/6-공부-빈-화면.png` });
+  await page.screenshot({ path: `${SHOTS}/6-공부-자료-없음.png` });
 
   for (const path of ["/", "/tasks", "/tasks?item=i1", "/wiki", "/wiki/corporate-card", "/memos", "/questions", "/questions/q1", "/reschedule", "/settings"]) {
     await page.goto(server.origin + path);
@@ -44,7 +45,7 @@ test("study 초대로 등록하면 공부 화면만 나오고, 어느 주소를 
   await page.getByRole("button", { name: "로그아웃" }).click();
   await page.getByRole("button", { name: "Passkey로 로그인" }).click();
   await expectOnlyStudy(page);
-  expect(calls.filter((c) => !c.startsWith("/api/auth/"))).toEqual([]);
+  expect(calls.filter((c) => !/^\/api\/(auth|study)\//.test(c))).toEqual([]);
 });
 
 test("주인은 공부 화면을 열 수 있고, newb로 돌아오면 작업공간이 나온다", async ({ page }) => {
@@ -52,8 +53,10 @@ test("주인은 공부 화면을 열 수 있고, newb로 돌아오면 작업공�
   await addVirtualAuthenticator(page);
   await page.goto(`${server.origin}/study?invite=${server.invite("owner")}`);
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
-  await expectOnlyStudy(page);
+  await expectOnlyStudy(page, ["일", "공부"]);
   expect(calls).not.toContain("/api/workspace");
+  await page.getByRole("link", { name: "일", exact: true }).click();
+  await expect(page).toHaveURL(`${server.origin}/`);
   await page.goto(`${server.origin}/wiki`);
   await expect(page.getByRole("link", { name: /법인카드 사용 규정/ }).first()).toBeVisible();
 
