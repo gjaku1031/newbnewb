@@ -6,6 +6,7 @@ import { HttpError } from "./http";
 import * as auth from "./services/auth";
 import * as cautions from "./services/cautions";
 import * as items from "./services/items";
+import * as memos from "./services/memos";
 import * as records from "./services/records";
 import { saveSettings } from "./services/settings";
 import * as sources from "./services/sources";
@@ -30,6 +31,10 @@ const handlers: Record<string, Handler> = {
   deleteComment: (c, [id]) => wiki.deleteComment(c.db, v.Id.parse(id)),
   markReviewed: (c, [slug]) => wiki.markReviewed(c.db, v.Slug.parse(slug)),
   setReview: (c, [slug, review]) => wiki.setReview(c.db, v.Slug.parse(slug), v.ReviewInput.parse(review)),
+
+  addMemo: (c, [memo]) => memos.addMemo(c.db, v.MemoInput.parse(memo)),
+  retryMemo: (c, [id]) => memos.retryMemo(c.db, v.Id.parse(id)),
+  deleteMemo: (c, [id]) => memos.deleteMemo(c.db, v.Id.parse(id)),
 
   addSourceText: (c, [id, part, text]) => sources.addSourceText(c.db, v.Id.parse(id), v.SourcePart.parse(part), v.SourceTextPart.parse(text)),
   addSource: (c, [source]) => sources.addSource(c.db, v.SourceInput.parse(source)),

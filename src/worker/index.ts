@@ -4,6 +4,7 @@ import type { Ctx } from "./context";
 import { connect } from "./db/client";
 import type { Env } from "./env";
 import { assertSameOrigin, HttpError, json, readSession } from "./http";
+import { runnerRoute } from "./jobs/runnerApi";
 import { page } from "./pages";
 import { callRoute } from "./routes";
 import { sessionUser } from "./services/auth";
@@ -13,9 +14,12 @@ void warmUpLogin();
 
 /**
  * newb 서버 — 데이터만 다룬다. 화면은 정적 파일(out/)이고 여기서 그리지 않는다.
- * 로그인(authRoutes.ts) 말고는 모두 로그인해야 하고(없는 경로도 로그인 전에는 401), 누가 쓸 수 있는지는 routes.ts의 표가 정한다.
+ * 로그인(authRoutes.ts)과 실행기(jobs/runnerApi.ts) 말고는 모두 로그인해야 하고(없는 경로도 로그인 전에는 401), 누가 쓸 수 있는지는 routes.ts의 표가 정한다.
  */
 async function api(c: Ctx, path: string): Promise<Response> {
+  // 실행기는 로그인 대신 자기 토큰을 쓴다 — 쿠키도 출처도 보지 않는 따로 난 길
+  if (path.startsWith("runner/")) return runnerRoute(c, path.slice("runner/".length));
+
   const { method } = c.request;
   if (method !== "GET" && method !== "HEAD") assertSameOrigin(c.request, c.env.APP_ORIGIN);
 

@@ -6,7 +6,9 @@ import { afterAll, describe, it } from "vitest";
 import type { Db } from "@/worker/db/client";
 import { wikiPages, wikiRevisions } from "@/worker/db/schema";
 import { WORKSPACE_QUERIES } from "@/worker/services/workspace";
+import { toPlan } from "@/runner/kinds/newb-memo";
 import { softAuthenticator } from "./authenticator";
+import { MEMO_ANSWER } from "./fake";
 import { client, startServer, type Server } from "./server";
 
 /**
@@ -17,6 +19,7 @@ import { client, startServer, type Server } from "./server";
  * 그래서 "추정"은 정적 화면 값과, 같은 조회를 SQLite만으로 돌린 시간을 뺀 값이다.
  * 실제 Cloudflare와는 CPU 종류·격리 방식이 달라 값이 다르다. 배포한 뒤 다시 재야 한다.
  */
+const RUNNER = "measure-runner-token-measure-runner-token";
 const servers: Server[] = [];
 afterAll(() => servers.forEach((s) => s.stop()));
 
@@ -73,7 +76,7 @@ describe("요청별 CPU", () => {
     ["목데이터 1벌", 1, 8810],
     ["목데이터 10벌", 10, 8820],
   ])("%s", { timeout: 300_000 }, async (label, seed, port) => {
-    const server = await startServer(port, { seed, prepare: manyRevisions });
+    const server = await startServer(port, { seed, prepare: manyRevisions, args: ["--var", `RUNNER_TOKEN:${RUNNER}`] });
     servers.push(server);
     const pid = workerdOf(server.state);
     const c = client(server.origin);
@@ -151,6 +154,25 @@ describe("요청별 CPU", () => {
           subItems: Array.from({ length: 10 }, (_, n) => ({ id: `s${n}`, title: `하위 ${n}`, done: false })) },
       ]),
     );
+    const runner = (path: string, body: unknown) => anonymous.call(`/api/runner/${path}`, body, { Authorization: `Bearer ${RUNNER}` });
+    const claim = () => runner("claim", { kinds: { "newb.memo": 240 }, state: "ok", loginExpiresAt: null });
+    await run("실행기: 묻기 (할 일 없음)", claim);
+    const memo = (i: number) => c.call("/api/rpc/addMemo", [{ id: `memo${i}`, text: line.repeat(10) }]).then(() => {});
+    let held: Awaited<ReturnType<typeof claim>>["data"];
+    await run("실행기: 가져가기 (위키 목록 포함)", async () => {
+      const res = await claim();
+      held = res.data;
+      return res;
+    }, undefined, memo);
+    await runner(`jobs/${held.id}`, { claim: held.claim, release: true });
+    // 목록마다 한도(20개)까지 찬 가장 큰 결과 → 항목 60개, 주의할 점 20개, 위키 변경
+    const full = Object.fromEntries(Object.entries(MEMO_ANSWER).map(([k, v]) => [k, Array.isArray(v) ? Array.from({ length: 20 }, (_, n) => v[n % v.length]) : v])) as typeof MEMO_ANSWER;
+    for (const [name, answer, offset] of [["보통", MEMO_ANSWER, 10_000], ["가장 큰 것", full, 20_000]] as const)
+      await run(`실행기: 메모 결과 저장 (${name})`, () => runner(`jobs/${held.id}`, { claim: held.claim, result: toPlan(answer, held.input) }), undefined, async (i) => {
+        // 앞에서 가져가기만 한 것들이 점유에서 풀려 섞이지 않게 먼저 치운다
+        await memo(i + offset);
+        held = (await claim()).data;
+      });
     const startLogin: number[] = [];
     const finishLogin: number[] = [];
     for (let i = 0; i < 60; i++) {

@@ -1,0 +1,23 @@
+# newb Claude 작업 실행기 — systemd 사용자 서비스. 넣는 법은 docs/JOBS.md
+[Unit]
+Description=newb Claude 작업 실행기
+# 서버가 오래 안 닿아도 다시 띄우기를 포기하지 않는다
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/node %h/.local/share/newb-runner/runner.mjs
+# NEWB_URL, RUNNER_TOKEN (권한 600)
+EnvironmentFile=%h/.config/newb-runner/env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LANG=C.UTF-8
+WorkingDirectory=%h/.local/share/newb-runner
+Restart=always
+RestartSec=5
+# 멈출 때 실행기에만 알린다 — 돌던 claude를 끝내고 작업을 되돌려 놓을 시간을 준다
+KillMode=mixed
+TimeoutStopSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
