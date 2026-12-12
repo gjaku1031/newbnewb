@@ -108,6 +108,12 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           await page.screenshot({ path: `${SHOTS}/공부-${name}-발췌.png` });
           await page.keyboard.press("Escape");
           await expect(page.getByRole("dialog")).toHaveCount(0);
+          // 뒤로 가기는 발췌만 닫고, 풀던 문제는 그대로다
+          await page.getByRole("button", { name: "각주 1, 과일의 색 발췌 보기" }).first().click();
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await page.goBack();
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(page.getByText(`${i} / 5`)).toBeVisible();
           await page.getByRole("button", { name: "즐겨찾기" }).click();
         } else {
           await expect(verdict).toHaveText("맞았어요");

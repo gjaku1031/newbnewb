@@ -226,3 +226,39 @@ test.describe("폰", () => {
     await title(page, "10월 30일 금요일");
   });
 });
+
+test.describe("공부와 함께 (폰)", () => {
+  test.use({ viewport: { width: 393, height: 759 }, hasTouch: true, isMobile: true });
+
+  test("일 / 공부를 오가도, 위키 문서와 항목의 뒤로는 들어온 곳이다", async ({ app: page }) => {
+    const to = (name: string) => page.getByRole("group", { name: "일과 공부 전환" }).getByRole("link", { name }).click();
+    for (let i = 0; i < 2; i++) {
+      await to("공부");
+      await at(page, "/study");
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await to("일");
+      await title(page, "10월 30일 금요일");
+    }
+    await main(page).getByRole("link", { name: ITEM }).first().click();
+    const panel = page.getByRole("dialog", { name: ITEM });
+    await panel.getByRole("button", { name: "닫기" }).click();
+    await expect(panel).toHaveCount(0);
+    await at(page, "/");
+    await main(page).getByRole("link", { name: /^주간 업무 보고 작성법/ }).first().click();
+    await main(page).getByRole("link", { name: "오늘", exact: true }).click();
+    await title(page, "10월 30일 금요일");
+    await at(page, "/");
+  });
+
+  test("시트가 떠 있는 동안 화면이 방문 기록에 적은 것은, 닫아도 남는다", async ({ app: page }) => {
+    await tab(page, "작업");
+    await title(page, "작업");
+    await page.getByRole("button", { name: /^보일 유형/ }).click();
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      window.history.replaceState({ ...window.history.state, kept: "고른 것" }, "");
+      document.querySelector("dialog")!.close();
+    });
+    await expect.poll(() => page.evaluate(() => [window.history.state.layer ?? null, window.history.state.kept])).toEqual([null, "고른 것"]);
+  });
+});

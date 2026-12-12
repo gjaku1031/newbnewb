@@ -83,6 +83,16 @@ export const isPlainClick = (e: React.MouseEvent) => e.button === 0 && !e.metaKe
 /** 떠 있는 것들, 아래부터 */
 const layers: { id: string; close: () => void }[] = [];
 
+/**
+ * 떠 있는 동안 화면이 '지금 칸'에 적은 것(공부 화면이 남기는 고른 조건)은 시트의 칸에 적힌다.
+ * 그 칸을 치우고 화면의 칸에 닿으면 옮겨 적는다. Next가 적은 것(__…)은 화면의 칸 것을 그대로 둔다.
+ */
+let carried: { href: string; state: object } | null = null;
+const carry = () => {
+  const state = Object.entries(window.history.state ?? {}).filter(([key]) => key !== "layer" && !key.startsWith("__"));
+  carried = { href: window.location.href, state: Object.fromEntries(state) };
+};
+
 /** 이미 닫힌 시트의 칸에 내려앉았으면 한 칸 더 간다 */
 const skipClosedLayer = () => {
   const id = mark()?.layer;
@@ -99,6 +109,8 @@ if (typeof window !== "undefined") {
     const keep = layers.findIndex((l) => l.id === id) + 1;
     for (const layer of layers.splice(keep).reverse()) layer.close();
     if (skipClosedLayer()) return;
+    if (carried?.href === window.location.href) stamp(carried.state);
+    carried = null;
     goingBack = false;
     for (const add of afterBack.splice(0)) add();
   });
@@ -139,7 +151,11 @@ export function useBackCloses(onBack: () => void, enabled = true) {
       layers.splice(i, 1);
       if (leaving.current) return;
       // 닫으면서 주소를 옮겼으면(새 항목 → 그 항목) 맨 위가 이 칸이 아니다
-      window.setTimeout(() => mark()?.layer === id && goBack());
+      window.setTimeout(() => {
+        if (mark()?.layer !== id) return;
+        carry();
+        goBack();
+      });
     };
   }, [enabled]);
   return () => void (leaving.current = true);
