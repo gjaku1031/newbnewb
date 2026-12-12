@@ -31,7 +31,7 @@ export interface Overview {
   chapters: Chapter[];
   /** 오늘 다시 낼 문제 수 */
   due: number;
-  /** 풀다 만 묶음 */
+  /** 이어서 풀 묶음. 하나라도 푼 것만이고, 노트에서 본 한 문제 같은 것은 풀던 묶음을 밀어내지 않는다 */
   current: { id: string; pos: number; size: number } | null;
 }
 

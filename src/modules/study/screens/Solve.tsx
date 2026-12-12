@@ -3,7 +3,8 @@ import { Bookmark, BookOpen, Check, Star, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, reason, saveAnswer } from "../client";
 import { bookLines, renumber, roundOf } from "../logic";
-import { chapterTitle, go, useStudy } from "../StudyApp";
+import { go, leave, under } from "../nav";
+import { chapterTitle, useStudy } from "../StudyApp";
 import { DONT_KNOW, type Answer, type Question, type Session, type SessionResult } from "../types";
 import { Bar, CiteList, citesIn, Failed, Icon, Rich, Table, Warn, WithCites, primary, secondary } from "../ui";
 
@@ -51,13 +52,18 @@ export function Solve({ session, sessionId, onChange }: { session: Session | nul
     return () => void (stale = true);
   }, [session, sessionId, wanted, onChange, attempt]);
 
+  // 링크로 바로 연 문제면 그 단원에서 들어온 것으로 친다
+  useEffect(() => {
+    if (question) under(["progress", `chapter-${question.subject}-${question.chapter}`]);
+  }, [question]);
+
   const size = session?.ids.length ?? 0;
   return (
     <>
       <div className="top">
-        <a className="ic" href="#home" aria-label="그만 풀기">
+        <button type="button" className="ic" aria-label="그만 풀기" onClick={leave}>
           <Icon as={X} />
-        </a>
+        </button>
         <Bar value={pos} max={size} />
         <small>{size > 0 && `${Math.min(pos + 1, size)} / ${size}`}</small>
       </div>
@@ -71,7 +77,7 @@ export function Solve({ session, sessionId, onChange }: { session: Session | nul
           onMark={(change) => setQuestions((all) => ({ ...all, [question.id]: { ...question, ...change } }))}
           onNext={(result) => {
             onChange({ ...session!, results: [...session!.results, { id: question.id, ...result }] });
-            if (pos + 1 === size) go("result");
+            if (pos + 1 === size) go(`result-${sessionId}`);
           }}
         />
       ) : (

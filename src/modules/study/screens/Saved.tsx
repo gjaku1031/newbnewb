@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, reason } from "../client";
+import { useKept } from "../nav";
 import { chapterTitle, useStudy } from "../StudyApp";
 import type { Favorite } from "../types";
 import { Dropdown, Failed, Head, Seg, primary } from "../ui";
@@ -16,9 +17,9 @@ export function Saved() {
   const [all, setAll] = useState<Favorite[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [subject, setSubject] = useState(0);
-  const [sort, setSort] = useState(0);
-  const [only, setOnly] = useState<"all" | "wrong">("all");
+  const [subject, setSubject] = useKept("subject", 0);
+  const [sort, setSort] = useKept("sort", 0);
+  const [only, setOnly] = useKept<"all" | "wrong">("only", "all");
   useEffect(() => {
     let stale = false;
     api.favorites().then(

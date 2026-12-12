@@ -1,7 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
-import { Logout } from "../Logout";
 import { ENOUGH, level, LEVELS, percent, score } from "../logic";
+import { leave } from "../nav";
 import { useStudy } from "../StudyApp";
 import type { Chapter } from "../types";
 import { Bar, Dropdown, Head, Icon, primary, secondary } from "../ui";
@@ -67,7 +67,6 @@ export function Progress() {
                 </a>
               ))}
           </div>
-          <Logout />
         </div>
       </div>
     </main>
@@ -81,9 +80,9 @@ export function ChapterView({ chapter: c }: { chapter: Chapter }) {
     <main>
       <Head
         back={
-          <a className="ic back" href="#progress" aria-label="성취도로">
+          <button type="button" className="ic back" aria-label="뒤로" onClick={leave}>
             <Icon as={ChevronLeft} />
-          </a>
+          </button>
         }
         over={`${overview.subjects.find((s) => s.id === c.subject)?.title} ${c.no}장`}
         title={c.title}

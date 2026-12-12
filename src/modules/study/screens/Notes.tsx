@@ -1,14 +1,17 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { buttonClass } from "@/components/ui";
 import { api, reason } from "../client";
 import { roundOf } from "../logic";
+import { leave, useKept } from "../nav";
 import { useStudy } from "../StudyApp";
 import type { Chapter, NotePage, NoteQuiz } from "../types";
 import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
 
 let last = 0;
+/** 받아 둔 노트. 문제를 풀고 돌아오면 기다리지 않고 보던 자리를 바로 보여 준다 */
+const pages = new Map<string, NotePage>();
 
 /** 과목을 고르면 나오는 단원 목록. 노트가 있는 단원만 열린다 */
 function Chapters({ current }: { current?: Chapter }) {
@@ -56,12 +59,20 @@ export function NoteList() {
 }
 
 export function NoteView({ chapter }: { chapter: Chapter }) {
-  const { start, starting } = useStudy();
+  const { who, start, starting, trail } = useStudy();
   const { subject, no } = chapter;
-  const [page, setPage] = useState<NotePage | null>(null);
+  const name = `${who}-${subject}-${no}`;
+  const [page, show] = useState<NotePage | null>(pages.get(name) ?? null);
+  const setPage = useCallback(
+    (now: NotePage) => {
+      pages.set(name, now);
+      show(now);
+    },
+    [name],
+  );
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [tab, setTab] = useState<"note" | "summary" | "quiz">("note");
+  const [tab, setTab] = useKept<"note" | "summary" | "quiz">("tab", "note");
   /** 주석을 달고 있는 줄 */
   const [line, setLine] = useState<string | null>(null);
   useEffect(() => {
@@ -71,7 +82,7 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
       (e: unknown) => !stale && setError(reason(e)),
     );
     return () => void (stale = true);
-  }, [subject, no, attempt]);
+  }, [subject, no, attempt, setPage]);
 
   const save = async (text: string) => {
     const memo = { subject, chapter: no, line: line!, text: text.trim() };
@@ -106,9 +117,10 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
         <main>
           <Head
             back={
-              <a className="ic back narrow" href="#notes" aria-label="노트 목록">
+              // 넓은 화면에서는 목록이 옆에 있어, 다른 곳에서 들어왔을 때만 나온다
+              <button type="button" className={clsx("ic back", trail.at(-2) === "notes" && "narrow")} aria-label="뒤로" onClick={leave}>
                 <Icon as={ChevronLeft} />
-              </a>
+              </button>
             }
             title={chapter.title}
           />
@@ -242,8 +254,8 @@ function MemoForm({ before, onSave, onClose }: { before: string; onSave: (text: 
 const ox = clsx(buttonClass(), "min-h-30! flex-1 text-[44px]");
 
 function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => void }) {
-  const [at, setAt] = useState(0);
-  const [said, setSaid] = useState<boolean | null>(null);
+  const [at, setAt] = useKept("quiz", 0);
+  const [said, setSaid] = useKept<boolean | null>("said", null);
   const q = quiz[at];
   if (!q) return <p className="tag">퀴즈가 아직 없어요.</p>;
   return (

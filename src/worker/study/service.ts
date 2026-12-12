@@ -12,6 +12,9 @@ const NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
 /* ───────── 한눈에 보기 ───────── */
 
+/** 풀다 만 묶음을 '이어서 풀기'로 보여 주는 기간 */
+const RESUME_DAYS = 7;
+
 type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote"> & { t0: number; t3: number; t4: number; w0: number; w3: number; w4: number; note: number };
 
 export async function overview(db: D1Database, who: string, now = new Date()): Promise<Overview> {
@@ -31,14 +34,18 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
       )
       .bind(who),
     db.prepare("select count(*) due from study_states where who = ? and due <= ?").bind(who, koreaDate(now)),
-    db.prepare("select id, json_array_length(results) pos, json_array_length(ids) size from study_sessions where who = ? order by created_at desc limit 1").bind(who),
+    db
+      .prepare(
+        `select id, json_array_length(results) pos, json_array_length(ids) size from study_sessions
+         where who = ? and created_at >= ? and pos > 0 and pos < size order by created_at desc limit 1`,
+      )
+      .bind(who, new Date(now.getTime() - RESUME_DAYS * 86_400_000).toISOString().slice(0, 10)),
   ]);
-  const last = (current.results as { id: string; pos: number; size: number }[])[0];
   return {
     subjects: subjects.results as unknown as Subject[],
     chapters: (chapters.results as unknown as ChapterRow[]).map(({ t0, t3, t4, w0, w3, w4, note, ...c }) => ({ ...c, total: [t0, t3, t4], wrong: [w0, w3, w4], hasNote: !!note })),
     due: (mine.results as { due: number }[])[0].due,
-    current: last && last.pos < last.size ? last : null,
+    current: (current.results as unknown as Overview["current"][])[0] ?? null,
   };
 }
 
