@@ -4,9 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { addDays, parseISO } from "date-fns";
-import { ArrowRight, Check, CheckCircle2, Copy, MessageSquareText, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import type { RescheduleItem, RescheduleProposal } from "@/lib/types";
-import { Card, EmptyState, KindTag, PriorityBadge } from "@/components/ui";
+import { CopyButton } from "@/components/CopyButton";
+import { Button, buttonClass, Card, EmptyState, Group, KindTag, Note, PriorityBadge, Seg, smallClass } from "@/components/ui";
 import { fmt } from "@/lib/date";
 import { useItems } from "@/lib/itemStore";
 import { useClaudeEnabled, useReschedule } from "@/components/workspace/hooks";
@@ -39,19 +40,18 @@ function NoProposal({ applied }: { applied: RescheduleProposal | null }) {
     setMessage(r.ok ? (r.rescheduled ? null : "지금은 옮길 일이 없어요.") : r.error);
   };
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-7">
       <EmptyState title="지금은 재배치 제안이 없어요">
-        <p className="text-[13px] text-muted">아침 브리핑을 만들 때 앞으로 7일에 일이 몰려 있으면 Claude가 제안해요.</p>
-        <button
-          type="button"
-          onClick={check}
-          disabled={busy || !claude}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium hover:bg-sunken disabled:opacity-50"
-        >
+        <p>아침 브리핑을 만들 때 앞으로 7일에 일이 몰려 있으면 Claude가 제안해요.</p>
+        <Button size="sm" onClick={check} disabled={busy || !claude} className="mt-3">
           {busy ? "살펴보는 중… (1분 정도)" : "지금 살펴보기"}
-        </button>
-        {!claude && <p className="mt-2 text-[12.5px] text-danger">Claude API 키가 없어 살펴볼 수 없어요.</p>}
-        {message && <p className="mt-2 text-[12.5px] text-muted">{message}</p>}
+        </Button>
+        {!claude && <p className="mt-2 text-danger">Claude API 키가 없어 살펴볼 수 없어요.</p>}
+        {message && (
+          <p role="status" className="mt-2">
+            {message}
+          </p>
+        )}
       </EmptyState>
       {applied && <Proposal key={applied.id} p={applied} />}
     </div>
@@ -63,7 +63,6 @@ function Proposal({ p }: { p: RescheduleProposal }) {
     Object.fromEntries(p.items.map((it) => [it.itemId, p.appliedAt ? !!it.accepted : true])),
   );
   const [applying, setApplying] = useState(false);
-  const [copied, setCopied] = useState(false);
   const applied = !!p.appliedAt;
 
   const apply = async () => {
@@ -76,48 +75,30 @@ function Proposal({ p }: { p: RescheduleProposal }) {
 
   const acceptedCount = Object.values(decisions).filter(Boolean).length;
 
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(claudePrompt(p.id));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* 클립보드 권한이 없으면 무시 */
-    }
-  };
-
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="space-y-4">
-        {/* 요약 */}
-        <Card className="p-5">
-          <div className="flex items-start gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn-soft text-warn">
-              <Sparkles className="size-4.5" />
-            </div>
-            <div>
-              <div className="text-[12.5px] text-muted tabular">
-                {fmt(p.createdAt, "M월 d일 (EEE) HH:mm")} · 변경 {p.items.length}건 제안
-              </div>
-              <p className="mt-1 text-[14.5px] leading-relaxed">{p.summary}</p>
-            </div>
-          </div>
-        </Card>
+    <div className="grid gap-x-9 gap-y-7 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+      <div className="flex min-w-0 flex-col gap-5">
+        <div>
+          <p className={clsx(smallClass, "tabular")}>
+            {fmt(p.createdAt, "M월 d일 (EEE) HH:mm")} · 변경 {p.items.length}건 제안
+          </p>
+          <p className="mt-1 font-serif text-[18px]">{p.summary}</p>
+        </div>
 
         {applied && (
-          <div className="flex items-center gap-2 rounded-xl border border-ok/30 bg-ok-soft px-4 py-3 text-[13.5px] text-ok">
-            <CheckCircle2 className="size-4.5" />
-            <span>
-              <b>{acceptedCount}건</b> 반영
-            </span>
-            <Link href="/tasks" className="ml-auto font-medium underline underline-offset-2">
-              캘린더 보기
-            </Link>
-          </div>
+          <Note
+            tone="ok"
+            icon={Check}
+            title={`${acceptedCount}건 반영`}
+            right={
+              <Link href="/tasks" className={clsx(buttonClass({ variant: "ghost", size: "sm" }), "-my-2 -mr-2")}>
+                캘린더 보기
+              </Link>
+            }
+          />
         )}
 
-        {/* 항목 */}
-        <ul className="space-y-3">
+        <ul className="flex flex-col gap-2.5">
           {p.items.map((it) => (
             <ItemRow
               key={it.itemId}
@@ -129,48 +110,28 @@ function Proposal({ p }: { p: RescheduleProposal }) {
           ))}
         </ul>
 
-        <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface/95 px-4 py-3 shadow-pop backdrop-blur">
-          <span className="text-[13.5px] text-muted">
-            <b className="text-ink tabular">{acceptedCount}</b> / {p.items.length}건 수락
+        {/* 폰은 아래 탭 위, 넓은 화면은 빠른 메모 버튼과 겹치지 않는 높이에 붙는다 */}
+        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-2.5 rounded-card border border-line-strong bg-surface px-4.5 py-3 max-md:pr-18 md:bottom-4 md:max-xl:mr-18">
+          <span className="flex-1 whitespace-nowrap text-muted">
+            <span className="font-semibold text-ink tabular">{acceptedCount}</span> / {p.items.length}건 수락
           </span>
-          <div className="flex gap-2">
-            <Link
-              href="/tasks"
-              className="inline-flex h-9 items-center rounded-lg px-3.5 text-[14px] font-medium text-muted hover:bg-sunken hover:text-ink"
-            >
-              나중에
-            </Link>
-            <button
-              type="button"
-              disabled={applied || applying || acceptedCount === 0}
-              onClick={apply}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-[14px] font-medium text-white hover:bg-accent-ink disabled:opacity-50"
-            >
-              <Check className="size-4" />
-              {applied ? "반영 완료" : "선택한 변경 캘린더에 반영"}
-            </button>
-          </div>
+          <Link href="/tasks" className={buttonClass({ variant: "ghost", size: "sm" })}>
+            나중에
+          </Link>
+          <Button size="sm" variant="primary" disabled={applied || applying || acceptedCount === 0} onClick={apply} className="max-md:w-full">
+            {applied ? "반영 완료" : "선택한 변경 캘린더에 반영"}
+          </Button>
         </div>
       </div>
 
-      {/* 오른쪽: 부하 미리보기 + Claude 상의 */}
-      <aside className="space-y-4">
+      <aside className="flex flex-col gap-7">
         <LoadPreview p={p} decisions={decisions} />
-        <Card className="p-5">
-          <div className="flex items-center gap-2 text-[14px] font-semibold">
-            <MessageSquareText className="size-4 text-accent" />
-            Claude Desktop에서 이어서 상의하기
-          </div>
-          <div className="mt-3 rounded-lg bg-sunken p-3 text-[12.5px] leading-relaxed">{claudePrompt(p.id)}</div>
-          <button
-            type="button"
-            onClick={copyPrompt}
-            className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] hover:bg-sunken"
-          >
-            {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5 text-muted" />}
-            {copied ? "복사했어요" : "예시 문장 복사"}
-          </button>
-        </Card>
+        <Group title="Claude Desktop에서 이어서 상의하기">
+          <Card className="flex flex-col items-start gap-3 px-5 py-4.5">
+            <p>{claudePrompt(p.id)}</p>
+            <CopyButton text={claudePrompt(p.id)} label="예시 문장 복사" />
+          </Card>
+        </Group>
       </aside>
     </div>
   );
@@ -190,82 +151,60 @@ function ItemRow({
   const items = useItems();
   const q = items.find((i) => i.id === it.itemId);
   if (!q) return null;
-  const prioChanged = it.fromPriority !== it.toPriority;
+  const label = "text-[14px] text-muted";
   return (
-    <li
-      className={clsx(
-        "rounded-xl border bg-surface p-4 shadow-card transition-opacity",
-        accepted ? "border-line" : "border-dashed border-line-strong opacity-60",
-      )}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="mb-1 flex items-center gap-1.5">
+    <li className={clsx("flex flex-col gap-3 rounded-card border bg-surface px-5 py-4.5", accepted ? "border-line" : "border-dashed border-line-strong")}>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1 max-md:basis-full">
+          <div className="mb-1 flex items-center gap-2.5">
             {q.priority && <PriorityBadge p={q.priority} />}
             <KindTag kind={displayKind(q)} />
           </div>
-          <ItemLink id={q.id} className="text-[14.5px] font-semibold hover:underline">
+          <ItemLink id={q.id} className="font-semibold underline-offset-3 hover:underline">
             {q.title}
           </ItemLink>
         </div>
-        <div className="flex shrink-0 rounded-lg bg-sunken p-0.5">
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(true)}
-            className={clsx(
-              "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium",
-              accepted ? "bg-surface text-ok shadow-card" : "text-muted hover:text-ink",
-            )}
-          >
-            <Check className="size-3.5" /> 수락
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(false)}
-            className={clsx(
-              "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium",
-              !accepted ? "bg-surface text-ink shadow-card" : "text-muted hover:text-ink",
-            )}
-          >
-            <X className="size-3.5" /> 그대로 두기
-          </button>
-        </div>
+        <Seg
+          label={`${q.title} 변경`}
+          options={[
+            ["yes", "수락"],
+            ["no", "그대로 두기"],
+          ]}
+          value={accepted ? "yes" : "no"}
+          onChange={(v) => onChange(v === "yes")}
+          disabled={disabled}
+          className="max-md:grid max-md:w-full"
+        />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]">
-        <div className="flex items-center gap-2">
-          <span className="w-10 text-muted">날짜</span>
-          <span className={clsx("tabular", "text-muted line-through decoration-faint")}>
-            {it.fromDate ? fmt(it.fromDate, "M/d (EEE)") : "미배치"}
-          </span>
-          <ArrowRight className="size-3.5 text-faint" />
-          <span className="font-semibold tabular">{fmt(it.toDate, "M/d (EEE)")}</span>
+      <div className={clsx("flex flex-wrap items-center gap-x-6 gap-y-2", !accepted && "text-muted")}>
+        <div className="flex items-center gap-2 tabular">
+          <span className={label}>날짜</span>
+          <span className="text-muted line-through">{it.fromDate ? fmt(it.fromDate, "M/d (EEE)") : "미배치"}</span>
+          <ArrowRight aria-label="에서" className="size-4 text-muted" strokeWidth={1.6} />
+          <span className="font-semibold">{fmt(it.toDate, "M/d (EEE)")}</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="w-14 text-muted">우선순위</span>
-          {prioChanged ? (
+          <span className={label}>우선순위</span>
+          {it.fromPriority !== it.toPriority ? (
             <>
-              <span className="opacity-60">
-                <PriorityBadge p={it.fromPriority} />
-              </span>
-              <ArrowRight className="size-3.5 text-faint" />
+              <PriorityBadge p={it.fromPriority} />
+              <ArrowRight aria-label="에서" className="size-4 text-muted" strokeWidth={1.6} />
               <PriorityBadge p={it.toPriority} />
             </>
           ) : (
-            <span className="text-faint">변경 없음 ({it.toPriority})</span>
+            <span className="text-muted">변경 없음 ({it.toPriority})</span>
           )}
         </div>
         {q.due && (
-          <div className="flex items-center gap-2 text-muted">
-            <span>마감</span>
-            <span className="tabular text-ink">{fmt(q.due, "M/d (EEE)")}</span>
+          <div className="flex items-center gap-2 tabular">
+            <span className={label}>마감</span>
+            {fmt(q.due, "M/d (EEE)")}
           </div>
         )}
       </div>
 
-      <p className="mt-2.5 rounded-lg bg-sunken px-3 py-2 text-[13px] leading-relaxed text-muted">{it.reason}</p>
+      <p className="text-[15px] text-muted">{it.reason}</p>
     </li>
   );
 }
@@ -286,39 +225,33 @@ function LoadPreview({ p, decisions }: { p: RescheduleProposal; decisions: Recor
   const rows = days.map((d) => ({ d, before: countFor(d, false), after: countFor(d, true) }));
   const max = Math.max(1, ...rows.flatMap((r) => [r.before, r.after]));
 
+  const key = "flex items-center gap-1.5 before:size-2.5 before:rounded-[3px]";
   return (
-    <Card className="p-5">
-      <div className="text-[14px] font-semibold">날짜별 할 일 수</div>
-      <div className="mt-1 flex items-center gap-3 text-[12px] text-muted">
-        <span className="flex items-center gap-1">
-          <span className="size-2 rounded-sm bg-line-strong" /> 지금
+    <Group
+      title="날짜별 할 일 수"
+      right={
+        <span aria-hidden className={clsx(smallClass, "flex gap-3")}>
+          <span className={clsx(key, "before:bg-line-strong")}>지금</span>
+          <span className={clsx(key, "before:bg-accent")}>반영 후</span>
         </span>
-        <span className="flex items-center gap-1">
-          <span className="size-2 rounded-sm bg-accent" /> 반영 후
-        </span>
-      </div>
-      <div className="mt-4 flex h-[120px] items-end justify-between gap-1.5">
-        {rows.map(({ d, before, after }) => (
-          <div key={d} className="flex flex-1 flex-col items-center gap-1">
-            <div className="flex h-[92px] w-full items-end justify-center gap-[3px]">
-              <div
-                className="w-2.5 rounded-t-[3px] bg-line-strong"
-                style={{ height: `${(before / max) * 100}%`, minHeight: before ? 4 : 0 }}
-                title={`지금 ${before}개`}
-              />
-              <div
-                className="w-2.5 rounded-t-[3px] bg-accent"
-                style={{ height: `${(after / max) * 100}%`, minHeight: after ? 4 : 0 }}
-                title={`반영 후 ${after}개`}
-              />
-            </div>
-            <span className={clsx("text-[11px] tabular", d === TODAY ? "font-semibold text-accent" : "text-muted")}>
-              {fmt(d, "d")}
-              <span className="text-faint">{fmt(d, "EEEEE")}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-    </Card>
+      }
+    >
+      <Card className="px-4 pt-5 pb-3.5">
+        <ul className="flex items-end justify-between gap-1">
+          {rows.map(({ d, before, after }) => (
+            <li key={d} className="flex flex-1 flex-col items-center gap-1.5">
+              <span aria-hidden className="flex h-[92px] w-full items-end justify-center gap-[3px]">
+                <span className="w-2.5 rounded-t-[3px] bg-line-strong" style={{ height: `${(before / max) * 100}%`, minHeight: before ? 4 : 0 }} title={`지금 ${before}개`} />
+                <span className="w-2.5 rounded-t-[3px] bg-accent" style={{ height: `${(after / max) * 100}%`, minHeight: after ? 4 : 0 }} title={`반영 후 ${after}개`} />
+              </span>
+              <span className={clsx("text-[13px] tabular", d === TODAY ? "font-semibold text-accent-ink" : "text-muted")}>{fmt(d, "dEEEEE")}</span>
+              <span className="sr-only">
+                지금 {before}개, 반영 후 {after}개
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </Group>
   );
 }

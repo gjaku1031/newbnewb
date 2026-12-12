@@ -1,108 +1,70 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import clsx from "clsx";
-import { Check, CheckCircle2, Copy, FileSearch, HelpCircle, UserRound } from "lucide-react";
-import { Button } from "@/components/ui";
+import { Check, CircleCheck, CircleQuestionMark, FileSearch, UserRound } from "lucide-react";
+import { CopyButton } from "@/components/CopyButton";
+import { Button, Card, fieldClass, Pill, smallClass } from "@/components/ui";
 import type { MissingItem } from "@/lib/types";
 import { answerMissing } from "./actions";
 
 const kindMeta = {
-  ask_person: { label: "사람에게 묻기", icon: UserRound },
-  find_document: { label: "문서 찾기", icon: FileSearch },
-  clarify_question: { label: "질문 다듬기", icon: HelpCircle },
+  ask_person: ["사람에게 묻기", UserRound],
+  find_document: ["문서 찾기", FileSearch],
+  clarify_question: ["질문 다듬기", CircleQuestionMark],
 } as const;
 
 export function MissingItemCard({ questionId, item, index }: { questionId: string; item: MissingItem; index: number }) {
-  const [copied, setCopied] = useState(false);
   const [draft, setDraft] = useState("");
-  const meta = kindMeta[item.kind];
-  const Icon = meta.icon;
-  const done = item.done;
-
-  async function copy() {
-    if (!item.suggestedScript) return;
-    try {
-      await navigator.clipboard.writeText(item.suggestedScript);
-    } catch {
-      // 클립보드 권한이 없으면 무시 (목업)
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  }
+  const field = useId();
+  const [label, KindIcon] = kindMeta[item.kind];
+  const Icon = item.done ? CircleCheck : KindIcon;
 
   return (
-    <div className={clsx("rounded-xl border bg-surface shadow-card", done ? "border-line" : "border-info/40")}>
-      <div className="flex items-start gap-3 px-5 pt-4">
-        <span
-          className={clsx(
-            "grid size-8 shrink-0 place-items-center rounded-lg",
-            done ? "bg-ok-soft text-ok" : "bg-info-soft text-info",
-          )}
-        >
-          {done ? <CheckCircle2 className="size-4" /> : <Icon className="size-4" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
-            <span className="font-semibold text-ink tabular">#{index + 1}</span>
-            {meta.label}
-            {item.target && (
-              <>
-                <span className="text-faint">·</span>
-                <span className="font-medium text-ink">{item.target}</span>
-              </>
-            )}
-            {done && <span className="font-medium text-ok">· 완료</span>}
+    <Card as="article" className="flex flex-col gap-3 px-5 py-4.5">
+      <div>
+        <p className="mb-1 flex flex-wrap items-center gap-2 text-[14px] text-muted">
+          <Icon aria-hidden className={clsx("size-[18px]", item.done && "text-ok")} strokeWidth={1.6} />
+          {[label, item.target].filter(Boolean).join(" · ")}
+          {item.done && <Pill tone="ok">완료</Pill>}
+        </p>
+        <p className="font-medium">{item.what}</p>
+      </div>
+
+      {item.suggestedScript && (
+        <div className="rounded-xl bg-sunken px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className={smallClass}>이렇게 물어보세요</span>
+            <CopyButton text={item.suggestedScript} variant="ghost" />
           </div>
-          <p className="mt-1 text-[14.5px] leading-relaxed font-medium">{item.what}</p>
+          <p>“{item.suggestedScript}”</p>
         </div>
-      </div>
+      )}
 
-      <div className="space-y-3 px-5 pt-3 pb-4 pl-16">
-        {item.suggestedScript && (
-          <div className="rounded-lg bg-sunken px-3.5 py-3">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="text-[12px] font-semibold text-muted">이렇게 물어보세요</span>
-              <button
-                onClick={copy}
-                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-surface hover:text-ink"
-              >
-                {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
-                {copied ? "복사됨" : "복사"}
-              </button>
-            </div>
-            <p className="text-[13.5px] leading-relaxed">“{item.suggestedScript}”</p>
-          </div>
-        )}
-
-        {item.answer ? (
-          <div className="rounded-lg border border-ok/30 bg-ok-soft px-3.5 py-3">
-            <div className="mb-1 text-[12px] font-semibold text-ok">받아온 답</div>
-            <p className="text-[13.5px] leading-relaxed">{item.answer}</p>
-            <div className="mt-2 text-[12px] text-muted">이 질문 기록에 저장했어요. 위키에는 반영하지 않았어요.</div>
-          </div>
-        ) : (
-          <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-muted" htmlFor={`ans-${index}`}>
-              알아온 답 입력
-            </label>
-            <textarea
-              id={`ans-${index}`}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows={3}
-              placeholder={item.kind === "find_document" ? "찾은 문서 내용이나 위치를 적거나, 위키에 문서를 올려주세요" : "들은 답을 그대로 적어주세요. 말투 그대로도 괜찮아요"}
-              className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-[14px] leading-relaxed outline-none placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15"
-            />
-            <div className="mt-2 flex justify-end">
-              <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => answerMissing(questionId, index, draft)}>
-                <Check className="size-3.5" />
-                답 저장
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      {item.answer ? (
+        <div className="rounded-xl bg-ok-soft px-4 py-3">
+          <p className="text-[14px] font-semibold text-ok">받아온 답</p>
+          <p className="whitespace-pre-wrap">{item.answer}</p>
+          <p className={clsx(smallClass, "mt-1")}>이 질문 기록에 저장했어요. 위키에는 반영하지 않았어요.</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <label className={smallClass} htmlFor={field}>
+            알아온 답 입력
+          </label>
+          <textarea
+            id={field}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={3}
+            placeholder={item.kind === "find_document" ? "찾은 문서 내용이나 위치를 적거나, 위키에 문서를 올려주세요" : "들은 답을 그대로 적어주세요. 말투 그대로도 괜찮아요"}
+            className={clsx(fieldClass, "resize-y")}
+          />
+          <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => answerMissing(questionId, index, draft)} className="self-end">
+            <Check /> 답 저장
+          </Button>
+        </div>
+      )}
+    </Card>
   );
 }

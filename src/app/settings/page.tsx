@@ -15,19 +15,19 @@ export default function SettingsPage() {
     <>
       <PageHeader title="설정" />
       <PageBody>
-        <div className="grid gap-8 lg:grid-cols-[180px_minmax(0,760px)]">
-          <nav className="hidden lg:block">
-            <ul className="sticky top-8 space-y-0.5 text-[13.5px]">
+        <div className="grid gap-9 lg:grid-cols-[190px_minmax(0,760px)]">
+          <nav aria-label="설정 목차" className="max-lg:hidden">
+            <ul className="sticky top-8 -ml-2.5">
               {SECTIONS.map((s) => (
                 <li key={s.id}>
-                  <a href={`#${s.id}`} className="block rounded-md px-2.5 py-1.5 text-muted hover:bg-sunken hover:text-ink">
+                  <a href={`#${s.id}`} className="flex min-h-10 items-center rounded-[10px] px-2.5 text-[15px] text-muted hover:bg-sunken hover:text-ink">
                     {s.label}
                   </a>
                 </li>
               ))}
             </ul>
           </nav>
-          <div className="space-y-6">
+          <div className="flex flex-col gap-9">
             <DashboardSettings />
             <ServerSettings />
           </div>

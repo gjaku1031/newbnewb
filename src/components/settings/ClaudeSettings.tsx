@@ -1,9 +1,9 @@
-import { Plug } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
+import { Pill, smallClass } from "@/components/ui";
 import { utcToKst } from "@/lib/kst";
 import type { SettingsDetails } from "@/lib/settingsDetails";
 import { DisconnectButton } from "./DisconnectButton";
-import { SettingsSection } from "./Section";
+import { Row, SettingsSection } from "./Section";
 
 const TOOLS = [
   { name: "ask_newb", desc: "질문에 위키·원본 근거로 답하고 질문 기록에 남김" },
@@ -14,7 +14,7 @@ const TOOLS = [
 
 const STEPS = [
   "Claude Desktop → 설정 → 커넥터 → '커스텀 커넥터 추가'",
-  "이름은 newb, URL에 아래 MCP 서버 URL을 붙여넣고 추가",
+  "이름은 newb, URL에 위 MCP 서버 URL을 붙여넣고 추가",
   "'연결'을 누르면 열리는 newb 화면에서 Passkey로 로그인 후 '허용'",
 ];
 
@@ -23,63 +23,47 @@ export function ClaudeSettings({ mcpUrl, connections, onChange }: Pick<SettingsD
   const last = utcToKst(connections.map((c) => c.lastUsedAt).filter(Boolean).sort().pop());
 
   return (
-    <SettingsSection id="claude" title="Claude Desktop 연결" icon={<Plug className="size-4" />}>
-      <div className="space-y-3 px-6 py-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="text-[14px] font-medium">MCP 서버 URL</div>
-          {connections.length > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-2.5 py-0.5 text-[12px] font-semibold text-ok">
-              <span className="size-1.5 rounded-full bg-ok" />
-              연결됨{last ? ` · 마지막 호출 ${last.slice(5)}` : " · 아직 호출 없음"}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-sunken px-2.5 py-0.5 text-[12px] font-semibold text-muted">
-              <span className="size-1.5 rounded-full bg-faint" />
-              연결 전
-            </span>
-          )}
+    <SettingsSection id="claude" title="Claude Desktop 연결">
+      <div className="flex flex-col gap-2.5 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          MCP 서버 URL
+          {connections.length > 0 ? <Pill tone="ok">연결됨{last ? ` · 마지막 호출 ${last.slice(5)}` : " · 아직 호출 없음"}</Pill> : <Pill>연결 전</Pill>}
         </div>
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2">
-          <code className="min-w-0 flex-1 truncate text-[13.5px]">{mcpUrl}</code>
+        <div className="flex items-center gap-2 rounded-xl bg-sunken py-1.5 pr-1.5 pl-3.5">
+          <code className="min-w-0 flex-1 text-[15px]">{mcpUrl}</code>
           <CopyButton text={mcpUrl} />
         </div>
       </div>
 
-      {connections.length > 0 && (
-        <ul className="divide-y divide-line">
-          {connections.map((c) => (
-            <li key={c.grantId} className="flex items-center gap-3 px-6 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-medium">{c.clientName}</div>
-                <div className="text-[12.5px] text-muted tabular">
-                  연결 {utcToKst(c.connectedAt)?.slice(0, 10)} · {c.lastUsedAt ? `마지막 호출 ${utcToKst(c.lastUsedAt)}` : "아직 호출 없음"}
-                </div>
-              </div>
-              <DisconnectButton grantId={c.grantId} name={c.clientName} onChange={onChange} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {connections.map((c) => (
+        <Row
+          key={c.grantId}
+          label={c.clientName}
+          hint={`연결 ${utcToKst(c.connectedAt)?.slice(0, 10)} · ${c.lastUsedAt ? `마지막 호출 ${utcToKst(c.lastUsedAt)}` : "아직 호출 없음"}`}
+        >
+          <DisconnectButton grantId={c.grantId} name={c.clientName} onChange={onChange} />
+        </Row>
+      ))}
 
-      <div className="px-6 py-4">
-        <div className="text-[14px] font-medium">커넥터 추가 방법</div>
-        <ol className="mt-3 grid gap-2 md:grid-cols-3">
+      <div className="px-5 py-4">
+        <h3 className={smallClass}>커넥터 추가 방법</h3>
+        <ol className="mt-2 flex flex-col gap-2">
           {STEPS.map((s, i) => (
-            <li key={i} className="rounded-lg border border-line bg-bg px-3.5 py-3 text-[13px] leading-relaxed">
-              <span className="mb-1 block text-[12px] font-semibold text-accent">STEP {i + 1}</span>
+            <li key={i} className="flex gap-3">
+              <span className="text-muted tabular">{i + 1}</span>
               {s}
             </li>
           ))}
         </ol>
       </div>
 
-      <div className="px-6 py-4">
-        <div className="text-[14px] font-medium">제공하는 도구</div>
-        <ul className="mt-2 divide-y divide-line">
+      <div className="px-5 py-4">
+        <h3 className={smallClass}>제공하는 도구</h3>
+        <ul className="mt-2 flex flex-col gap-2">
           {TOOLS.map((t) => (
-            <li key={t.name} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5">
-              <code className="w-[130px] shrink-0 text-[13px] font-semibold text-accent-ink">{t.name}</code>
-              <span className="min-w-0 flex-1 text-[13px] text-muted">{t.desc}</span>
+            <li key={t.name} className="gap-x-4 md:flex">
+              <code className="block w-[140px] shrink-0 text-[15px] leading-[inherit]">{t.name}</code>
+              <span className="min-w-0 text-muted">{t.desc}</span>
             </li>
           ))}
         </ul>

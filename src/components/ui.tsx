@@ -153,18 +153,20 @@ export function Seg<T extends string | number>({
   options,
   value,
   onChange,
+  disabled,
   className,
 }: {
   label: string;
   options: readonly (readonly [value: T, label: React.ReactNode])[];
   value: T;
   onChange: (value: T) => void;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
     <div role="group" aria-label={label} className={clsx(segClass, className)}>
       {options.map(([v, text]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={clsx(segItemClass(v === value), "min-h-10")}>
+        <button key={v} type="button" aria-pressed={v === value} disabled={disabled} onClick={() => onChange(v)} className={clsx(segItemClass(v === value), "min-h-10")}>
           {text}
         </button>
       ))}

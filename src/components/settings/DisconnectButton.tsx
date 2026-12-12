@@ -20,7 +20,7 @@ export function DisconnectButton({ grantId, name, onChange }: { grantId: string;
         });
       }}
     >
-      <Unplug className="size-3.5" />
+      <Unplug />
       연결 끊기
     </Button>
   );
