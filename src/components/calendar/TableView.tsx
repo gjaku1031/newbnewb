@@ -3,15 +3,16 @@
 import { useState } from "react";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
-import type { Item, ItemStatus, Priority } from "@/lib/types";
+import type { Item } from "@/lib/types";
 import {
   PRIORITY_ORDER,
   STATUSES,
   displayKind,
   progress,
-  statusLabel,
   type Tag,
 } from "@/lib/items";
+import { Dropdown } from "@/components/Dropdown";
+import { PRIORITY_OPTIONS, STATUS_OPTIONS } from "@/components/item/options";
 import { ItemTagChip, KindTag, PriorityBadge, StatusBadge } from "@/components/ui";
 import { dueLabel, dueTone, fmt } from "@/lib/date";
 
@@ -28,39 +29,6 @@ function dateText(i: Item) {
   if (e > s) return `${md(s)} – ${md(e)}`;
   if (i.allDay) return `${fmt(s, "M/d (EEE)")} 종일`;
   return `${fmt(s, "M/d (EEE)")} ${i.start.slice(11, 16)}–${(i.end ?? i.start).slice(11, 16)}`;
-}
-
-/** 보이는 배지 위에 투명한 기본 선택창을 겹쳐서, 어느 기기에서든 바로 바꿀 수 있게 */
-function CellSelect<T extends string>({
-  value,
-  options,
-  label,
-  onChange,
-  children,
-}: {
-  value: T | undefined;
-  options: { value: T; label: string }[];
-  label: string;
-  onChange: (v: T) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <span className="relative inline-flex rounded-md hover:bg-sunken" onClick={(e) => e.stopPropagation()}>
-      {children}
-      <select
-        aria-label={label}
-        value={value ?? ""}
-        onChange={(e) => onChange(e.target.value as T)}
-        className="absolute inset-0 cursor-pointer text-base opacity-0"
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </span>
-  );
 }
 
 /** 노션 데이터베이스(표) 보기 — 월별 */
@@ -178,26 +146,16 @@ export function TableView({
                 </td>
                 <td className="px-3 py-2.5">
                   {isTask && (
-                    <CellSelect<ItemStatus>
-                      label="진행 바꾸기"
-                      value={i.status}
-                      options={STATUSES.map((s) => ({ value: s, label: statusLabel[s] }))}
-                      onChange={(s) => onUpdate(i.id, (x) => ({ ...x, status: s }))}
-                    >
-                      {i.status ? <StatusBadge status={i.status} /> : <span className="px-2 text-faint">—</span>}
-                    </CellSelect>
+                    <Dropdown variant="bare" label="진행 바꾸기" value={i.status} options={STATUS_OPTIONS} onChange={(status) => onUpdate(i.id, (x) => ({ ...x, status }))}>
+                      {i.status ? <StatusBadge status={i.status} /> : "—"}
+                    </Dropdown>
                   )}
                 </td>
                 <td className="px-3 py-2.5">
                   {isTask && (
-                    <CellSelect<Priority>
-                      label="우선순위 바꾸기"
-                      value={i.priority}
-                      options={PRIORITY_ORDER.map((p) => ({ value: p, label: p }))}
-                      onChange={(p) => onUpdate(i.id, (x) => ({ ...x, priority: p }))}
-                    >
-                      {i.priority ? <PriorityBadge p={i.priority} /> : <span className="px-2 text-faint">—</span>}
-                    </CellSelect>
+                    <Dropdown variant="bare" label="우선순위 바꾸기" value={i.priority} options={PRIORITY_OPTIONS} onChange={(priority) => onUpdate(i.id, (x) => ({ ...x, priority }))}>
+                      {i.priority ? <PriorityBadge p={i.priority} /> : "—"}
+                    </Dropdown>
                   )}
                 </td>
                 <td className="px-3 py-2.5 whitespace-nowrap text-muted tabular">
