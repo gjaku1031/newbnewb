@@ -1,10 +1,12 @@
+import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { buttonClass } from "@/components/ui";
 import { api, reason } from "../client";
 import { roundOf } from "../logic";
 import { useStudy } from "../StudyApp";
 import type { Chapter, NotePage, NoteQuiz } from "../types";
-import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites } from "../ui";
+import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
 
 let last = 0;
 
@@ -166,7 +168,7 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
               )}
               {tab === "quiz" && <Quiz quiz={note.quiz} onSolve={solveOne} />}
               {!line && (
-                <button type="button" className="btn sub" disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject, chapter: no }, freq: 0, first: "new", count: 10 })}>
+                <button type="button" className={secondary} disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject, chapter: no }, freq: 0, first: "new", count: 10 })}>
                   이 단원 문제 풀기
                 </button>
               )}
@@ -226,16 +228,18 @@ function MemoForm({ before, onSave, onClose }: { before: string; onSave: (text: 
       <textarea id="memo" autoFocus maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} placeholder="강의에서 들은 내용, 헷갈리는 점" />
       {error && <p role="alert">{error}</p>}
       <div className="row">
-        <button type="button" className="btn sub" onClick={onClose}>
+        <button type="button" className={secondary} onClick={onClose}>
           닫기
         </button>
-        <button type="submit" className="btn" disabled={saving || text.trim() === before}>
+        <button type="submit" className={primary} disabled={saving || text.trim() === before}>
           {before && !text.trim() ? "지우기" : "저장"}
         </button>
       </div>
     </form>
   );
 }
+
+const ox = clsx(buttonClass(), "min-h-30! flex-1 text-[44px]");
 
 function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => void }) {
   const [at, setAt] = useState(0);
@@ -252,11 +256,11 @@ function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => vo
         <h2>{q.text}</h2>
       </div>
       {said === null ? (
-        <div className="row ox">
-          <button type="button" className="btn sub" aria-label="맞다" onClick={() => setSaid(true)}>
+        <div className="row">
+          <button type="button" className={ox} aria-label="맞다" onClick={() => setSaid(true)}>
             O
           </button>
-          <button type="button" className="btn sub" aria-label="아니다" onClick={() => setSaid(false)}>
+          <button type="button" className={ox} aria-label="아니다" onClick={() => setSaid(false)}>
             X
           </button>
         </div>
@@ -267,12 +271,12 @@ function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => vo
             정답은 {q.truth ? "O" : "X"}. {q.why}
           </p>
           <div className="row">
-            <button type="button" className="btn sub" onClick={() => onSolve(q.questionId)}>
+            <button type="button" className={secondary} onClick={() => onSolve(q.questionId)}>
               이 문제 풀기
             </button>
             <button
               type="button"
-              className="btn"
+              className={primary}
               onClick={() => {
                 setAt((at + 1) % quiz.length);
                 setSaid(null);

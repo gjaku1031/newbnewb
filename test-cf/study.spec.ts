@@ -48,10 +48,10 @@ test.beforeAll(async () => {
 test.afterAll(() => server?.stop());
 test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos"));
 
-async function open(page: Page, errors: string[]) {
+async function open(page: Page, errors: string[], role: "study" | "owner" = "study") {
   page.on("pageerror", (e) => errors.push(e.message));
   await addVirtualAuthenticator(page);
-  await page.goto(`${server.origin}/study?invite=${server.invite("study")}`);
+  await page.goto(`${server.origin}/study?invite=${server.invite(role)}`);
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/남았어요|오늘이에요|수고했어요/);
 }
@@ -129,6 +129,31 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       expect(errors).toEqual([]);
     });
 
+    test("주인에게는 화면마다 오른쪽 위에 일 / 공부 전환이 있고, 문제를 푸는 동안에는 없다", async ({ page }) => {
+      const errors: string[] = [];
+      await open(page, errors, "owner");
+      const toggle = page.getByRole("group", { name: "일과 공부 전환" });
+      await page.screenshot({ path: `${SHOTS}/공부-${name}-주인.png` });
+      for (const to of ["홈", "풀기", "즐겨찾기", "노트", "성취도"]) {
+        await page.getByRole("navigation", { name: "공부 메뉴" }).getByRole("link", { name: to }).click();
+        const at = (await toggle.boundingBox())!;
+        const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+        expect(title.x + title.width <= at.x || title.y >= at.y + at.height, `${to}: 제목과 겹치지 않음`).toBe(true);
+        // 화면 오른쪽 위, 다른 것에 가리거나 겹치지 않게
+        expect(page.viewportSize()!.width - at.x - at.width, `${to}: 오른쪽 끝`).toBeLessThan(60);
+        // 오른쪽 단이 있는 화면이면 (비어 있거나 노트 목록처럼 한 단이면 없다)
+        const tops = await page.locator(".cols > div:nth-child(2) > *").evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top));
+        expect(Math.min(...tops), `${to}: 오른쪽 단과 겹치지 않음`).toBeGreaterThanOrEqual(at.y + at.height);
+        await page.screenshot({ path: `${SHOTS}/공부-${name}-주인-${to}.png` });
+        expect(await noOverflow(page)).toBe(true);
+      }
+      await page.getByRole("link", { name: "홈" }).click();
+      await page.getByRole("button", { name: "바로 풀기" }).click();
+      await expect(page.getByText("1 / 5")).toBeVisible();
+      await expect(toggle).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+
     test("노트를 읽고 주석을 달고 퀴즈를 푼다", async ({ page }) => {
       const errors: string[] = [];
       await open(page, errors);
@@ -171,5 +196,42 @@ test("인터넷이 끊겨도 푼 답을 잃지 않고, 돌아오면 한 번만 �
   // 새로 열어도 푼 자리에서 이어진다
   await page.reload();
   await expect(page.getByText("3 / 5")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("한 기기에서 공부용으로 풀다 끊긴 답은, 주인으로 로그인해도 버려지거나 섞이지 않고 다시 로그인하면 저장된다", async ({ page, context }) => {
+  const errors: string[] = [];
+  await open(page, errors);
+  const mine = await context.cookies();
+  await page.getByRole("button", { name: "바로 풀기" }).click();
+  await page.route("**/api/study/answers", (route) => route.abort());
+  await page.getByRole("button", { name: /정답 다/ }).click();
+  await page.getByRole("button", { name: "정답 확인" }).click();
+  await expect(page.getByText("인터넷이 연결되면 답 1개를 저장해요.")).toBeVisible();
+  const left = () => page.evaluate(() => JSON.parse(localStorage.getItem("study.answers.study") ?? "[]").length);
+
+  // 열려 있던 화면이 주인의 로그인으로 보내는 경우 (다른 탭에서 로그인을 바꿈)
+  await context.clearCookies();
+  const other = await context.newPage();
+  await open(other, errors, "owner");
+  await page.unroute("**/api/study/answers");
+  const [refused] = await Promise.all([page.waitForResponse("**/api/study/answers"), page.evaluate(() => window.dispatchEvent(new Event("online")))]);
+  expect(refused.status()).toBe(403);
+  expect(await left()).toBe(1);
+
+  // 주인으로 새로 열어도 남의 답은 보이지도 보내지도 않는다
+  await other.getByRole("navigation", { name: "공부 메뉴" }).getByRole("link", { name: "성취도" }).click();
+  await expect(other.getByText("인터넷이 연결되면")).toHaveCount(0);
+  expect(await left()).toBe(1);
+  expect(count("select count(*) from study_attempts")).toBe(0);
+  await other.close();
+
+  await context.clearCookies();
+  await context.addCookies(mine);
+  await page.goto(`${server.origin}/study#home`);
+  await page.reload();
+  await expect.poll(left).toBe(0);
+  expect(count("select count(*) from study_attempts where who = 'study'")).toBe(1);
+  expect(count("select count(*) from study_attempts")).toBe(1);
   expect(errors).toEqual([]);
 });

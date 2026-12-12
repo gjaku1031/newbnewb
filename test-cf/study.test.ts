@@ -42,7 +42,7 @@ beforeEach(async () => {
 });
 
 const pick = (over: object = {}) => study.startSession(d1, ME, { from: "pick", scope: { kind: "all" }, freq: 0, first: "mix", count: 100, ...over } as never, NOW);
-const answer = (s: Session, pos: number, over: Partial<Answer> = {}): Answer => ({ id: crypto.randomUUID(), sessionId: s.id, pos, questionId: s.ids[pos], picked: 2, unsure: false, ms: 1000, ...over });
+const answer = (s: Session, pos: number, over: Partial<Answer> = {}): Answer => ({ who: "study", id: crypto.randomUUID(), sessionId: s.id, pos, questionId: s.ids[pos], picked: 2, unsure: false, ms: 1000, ...over });
 const save = (a: Answer, now = NOW) => study.saveAnswer(d1, ME, a, now);
 const state = (id: string) => d1.prepare("select tries, last_ok ok, stage, due from study_states where who = ? and question_id = ?").bind(ME, id).first();
 const solveOne = async (id: string, over: Partial<Answer> = {}, now = NOW) => save(answer(await study.startSession(d1, ME, { from: "ids", ids: [id] }, now), 0, over), now);

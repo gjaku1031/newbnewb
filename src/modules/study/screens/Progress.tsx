@@ -4,7 +4,7 @@ import { Logout } from "../Logout";
 import { ENOUGH, level, LEVELS, percent, score } from "../logic";
 import { useStudy } from "../StudyApp";
 import type { Chapter } from "../types";
-import { Bar, Dropdown, Head, Icon } from "../ui";
+import { Bar, Dropdown, Head, Icon, primary, secondary } from "../ui";
 
 export function ScoreCard() {
   const { overview } = useStudy();
@@ -99,11 +99,11 @@ export function ChapterView({ chapter: c }: { chapter: Chapter }) {
         <span>{now ? `정답률 ${percent(c)}%` : `${Math.min(ENOUGH, c.total[0])}문제부터 단계를 매겨요`}</span>
       </div>
       <div className="grp fit">
-        <button type="button" className="btn" disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject: c.subject, chapter: c.no }, freq: 0, first: "new", count: Math.min(10, c.total[0]) })}>
+        <button type="button" className={primary} disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject: c.subject, chapter: c.no }, freq: 0, first: "new", count: Math.min(10, c.total[0]) })}>
           이 단원 {Math.min(10, c.total[0])}문제 풀기
         </button>
         {c.hasNote && (
-          <a className="btn sub" href={`#note-${c.subject}-${c.no}`}>
+          <a className={secondary} href={`#note-${c.subject}-${c.no}`}>
             노트 보기
           </a>
         )}

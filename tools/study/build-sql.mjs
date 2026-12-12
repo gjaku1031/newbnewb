@@ -3,7 +3,8 @@
  *
  *   node tools/study/build-sql.mjs <app.json> <결과 폴더>
  *   npx wrangler d1 execute newb --local --file <결과 폴더>/study.sql
- *   npx wrangler d1 execute newb --local --file <결과 폴더>/study-check.sql   → 모든 줄의 ok가 1이어야 한다
+ *   npx wrangler d1 execute newb --local --json --command "$(cat <결과 폴더>/study-check.sql)"   → 모든 줄의 ok가 1이어야 한다
+ *   (실제 DB는 --local 대신 --remote. --remote에서 --file로 돌리면 결과가 나오지 않으므로 확인은 --command로)
  *
  * app.json: { subjects, chapters, questions, notes: { "6-6": Note } } (모양은 src/modules/study/types.ts)
  * 같은 파일을 여러 번 넣어도 결과가 같다. 푼 기록·즐겨찾기·주석은 건드리지 않는다.

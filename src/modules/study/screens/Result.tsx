@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../client";
 import { useStudy } from "../StudyApp";
 import type { Question, Session } from "../types";
-import { Head } from "../ui";
+import { Head, primary, secondary } from "../ui";
 
 const SHOWN = 20;
 
@@ -30,11 +30,11 @@ export function Result({ session }: { session: Session }) {
           <Head big over="끝났어요" title={`${results.length}문제 중 ${results.filter((r) => r.ok).length}개 맞음`} />
           <div className="grp">
             {again.length > 0 && (
-              <button type="button" className="btn" disabled={starting} onClick={() => start({ from: "ids", ids: again.map((r) => r.id) })}>
+              <button type="button" className={primary} disabled={starting} onClick={() => start({ from: "ids", ids: again.map((r) => r.id) })}>
                 이 문제만 다시 풀기
               </button>
             )}
-            <a className={again.length ? "btn sub" : "btn"} href="#pick">
+            <a className={again.length ? secondary : primary} href="#pick">
               새로 고르기
             </a>
           </div>

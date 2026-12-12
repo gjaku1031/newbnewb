@@ -3,7 +3,7 @@ import { useState } from "react";
 import { countIn } from "../logic";
 import { useStudy } from "../StudyApp";
 import type { First, Freq, Scope } from "../types";
-import { Dropdown, Head, Icon, Seg } from "../ui";
+import { Dropdown, Head, Icon, Seg, primary } from "../ui";
 
 const SCOPES = [
   ["all", "전체 섞기"],
@@ -90,7 +90,7 @@ export function Pick() {
         </div>
       </main>
       <div className="foot">
-        <button type="button" className="btn" disabled={!count || starting} onClick={() => start({ from: "pick", scope, freq: p.freq, first: p.first, count })}>
+        <button type="button" className={primary} disabled={!count || starting} onClick={() => start({ from: "pick", scope, freq: p.freq, first: p.first, count })}>
           {count ? `${count}문제 시작` : p.first === "wrong" ? "틀린 문제가 없어요" : "조건에 맞는 문제가 없어요"}
         </button>
       </div>

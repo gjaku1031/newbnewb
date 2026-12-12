@@ -2,7 +2,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { countIn, daysLeft, percent, weakest } from "../logic";
 import { go, useStudy } from "../StudyApp";
-import { Bar, Head, Icon } from "../ui";
+import { Bar, Head, Icon, primary } from "../ui";
 import { ScoreCard } from "./Progress";
 
 const never = () => () => {};
@@ -35,7 +35,7 @@ export function Home() {
               <h2>{current ? `${current.size}문제 중 ${current.pos + 1}번째` : "자주 나온 유형 5문제"}</h2>
             </div>
             {current && <Bar value={current.pos} max={current.size} />}
-            <button type="button" className="btn" disabled={starting} onClick={() => (current ? go("solve") : start({ from: "pick", scope: { kind: "all" }, freq: 3, first: "new", count: 5 }))}>
+            <button type="button" className={primary} disabled={starting} onClick={() => (current ? go("solve") : start({ from: "pick", scope: { kind: "all" }, freq: 3, first: "new", count: 5 }))}>
               {current ? "이어서 풀기" : "바로 풀기"}
             </button>
           </div>
