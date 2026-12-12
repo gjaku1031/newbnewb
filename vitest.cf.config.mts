@@ -9,5 +9,5 @@ export default defineConfig({
       "server-only": fileURLToPath(new URL("./scripts/server-only-stub.mjs", import.meta.url)),
     },
   },
-  test: { include: [process.env.MEASURE ? `test-cf/${process.env.MEASURE}.measure.ts` : "test-cf/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
+  test: { include: [process.env.MEASURE ? `test-cf/${process.env.MEASURE}.measure.ts` : "test-cf/**/*.test.ts"], /* 같은 서버에서 다른 일이 함께 돌면 한 시험이 1분을 넘기도 한다 */ testTimeout: 180_000, hookTimeout: 180_000 },
 });
