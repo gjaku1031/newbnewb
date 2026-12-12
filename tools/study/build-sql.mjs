@@ -1,7 +1,7 @@
 /**
  * 공부 자료(JSON)를 D1에 넣을 SQL로 바꾼다. 자료와 결과는 책 내용이라 저장소 밖에 둔다.
  *
- *   node tools/study/build-sql.mjs <app.json> <결과 폴더>
+ *   node tools/study/build-sql.mjs <app.json> <결과 폴더> [과목-단원 또는 과목 …]   (뒤를 적으면 그 단원의 문제와 노트만)
  *   npx wrangler d1 execute newb --local --file <결과 폴더>/study.sql
  *   npx wrangler d1 execute newb --local --json --command "$(cat <결과 폴더>/study-check.sql)"   → 모든 줄의 ok가 1이어야 한다
  *   (실제 DB는 --local 대신 --remote. --remote에서 --file로 돌리면 결과가 나오지 않으므로 확인은 --command로)
@@ -13,9 +13,18 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const [input, out] = process.argv.slice(2);
+const [input, out, ...only] = process.argv.slice(2);
 if (!input || !out) throw new Error("쓰는 법: node tools/study/build-sql.mjs <app.json> <결과 폴더>");
 const data = JSON.parse(readFileSync(input, "utf8"));
+/** 한 부분만 바꿀 때: 나머지 문제·노트와 과목·단원 목록은 건드리지 않는다 */
+const part = only.length > 0;
+if (part) {
+  const within = (subject, chapter) => only.includes(`${subject}`) || only.includes(`${subject}-${chapter}`);
+  data.subjects = data.chapters = [];
+  data.questions = data.questions.filter((q) => within(q.subject, q.chapter));
+  data.notes = Object.fromEntries(Object.entries(data.notes).filter(([key]) => within(...key.split("-"))));
+  if (!data.questions.length) throw new Error(`문제가 없는 단원: ${only.join(" ")}`);
+}
 
 const literal = (v) => (v === null || v === undefined ? "null" : typeof v === "number" ? String(v) : `'${(typeof v === "string" ? v : JSON.stringify(v)).replaceAll("'", "''")}'`);
 
@@ -57,7 +66,12 @@ if (long.length) throw new Error(`너무 긴 문장 ${long.length}개: ${long[0]
 const check = (name, actual, expected) => `select ${literal(name)} name, ${actual} actual, ${literal(expected)} expected, ${actual} = ${literal(expected)} ok`;
 const sample = data.questions.filter((_, i) => i % Math.ceil(data.questions.length / 20) === 0);
 const size = (q) => [...(q.stem + (q.box ?? "") + JSON.stringify(q.choices) + q.explanation)].length;
-const checks = [
+const letters = (v) => [...JSON.stringify(v)].length;
+const partChecks = [
+  ...data.questions.map((q) => check(`${q.id} 정답·글자·해설`, `(select answer || ' ' || length(stem || coalesce(box, '') || choices || explanation) || ' ' || coalesce(length(detail), 0) from study_questions where id = ${literal(q.id)})`, `${q.answer} ${size(q)} ${q.detail ? letters(q.detail) : 0}`)),
+  ...notes.map((n) => check(`노트 ${n.subject}-${n.chapter}`, `(select length(body) from study_notes where subject = ${n.subject} and chapter = ${n.chapter})`, letters(n.body))),
+];
+const checks = part ? partChecks : [
   ...tables.map(([table, , rows]) => check(table, `(select count(*) from ${table})`, rows.length)),
   check("자세한 해설", "(select count(detail) from study_questions)", data.questions.filter((q) => q.detail).length),
   check("책 오류·메모", "(select sum(json_array_length(notices)) from study_questions)", data.questions.reduce((n, q) => n + q.notices.length, 0)),

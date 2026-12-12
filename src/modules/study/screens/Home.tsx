@@ -1,7 +1,8 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { countIn, daysLeft, percent, weakest } from "../logic";
-import { go, useStudy } from "../StudyApp";
+import { go } from "../nav";
+import { useStudy } from "../StudyApp";
 import { Bar, Head, Icon, primary } from "../ui";
 import { ScoreCard } from "./Progress";
 
@@ -17,7 +18,7 @@ export function Home() {
 
   const todo: { title: string; about: string; run?: () => void }[] = [
     { title: "다시 볼 문제", about: due ? `오늘 ${due}문제` : "오늘은 없어요", run: due ? () => start({ from: "due" }) : undefined },
-    ...(wrong ? [{ title: "틀린 문제 풀기", about: `모두 ${wrong}문제`, run: () => start({ from: "pick", scope: { kind: "all" }, freq: 0, first: "wrong", count: Math.min(wrong, 10) }) }] : []),
+    ...(wrong ? [{ title: "못 맞힌 문제 풀기", about: `모두 ${wrong}문제`, run: () => start({ from: "pick", scope: { kind: "all" }, freq: 0, first: "wrong", count: Math.min(wrong, 10) }) }] : []),
     ...(weak[0]
       ? [{ title: "약한 단원 풀기", about: weak[0].title, run: () => start({ from: "pick", scope: { kind: "chapter", subject: weak[0].subject, chapter: weak[0].no }, freq: 0, first: "new", count: 5 }) }]
       : []),
@@ -35,7 +36,7 @@ export function Home() {
               <h2>{current ? `${current.size}문제 중 ${current.pos + 1}번째` : "자주 나온 유형 5문제"}</h2>
             </div>
             {current && <Bar value={current.pos} max={current.size} />}
-            <button type="button" className={primary} disabled={starting} onClick={() => (current ? go("solve") : start({ from: "pick", scope: { kind: "all" }, freq: 3, first: "new", count: 5 }))}>
+            <button type="button" className={primary} disabled={starting} onClick={() => (current ? go(`solve-${current.id}`) : start({ from: "pick", scope: { kind: "all" }, freq: 3, first: "new", count: 5 }))}>
               {current ? "이어서 풀기" : "바로 풀기"}
             </button>
           </div>

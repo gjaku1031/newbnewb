@@ -17,7 +17,7 @@ const FREQ_TEXT: [Freq, string, string][] = [
 ];
 const FIRSTS: [First, string][] = [
   ["new", "안 푼 문제"],
-  ["wrong", "틀린 문제"],
+  ["wrong", "못 맞힌 문제"],
   ["mix", "골고루"],
 ];
 
@@ -91,7 +91,7 @@ export function Pick() {
       </main>
       <div className="foot">
         <button type="button" className={primary} disabled={!count || starting} onClick={() => start({ from: "pick", scope, freq: p.freq, first: p.first, count })}>
-          {count ? `${count}문제 시작` : p.first === "wrong" ? "틀린 문제가 없어요" : "조건에 맞는 문제가 없어요"}
+          {count ? `${count}문제 시작` : p.first === "wrong" ? "못 맞힌 문제가 없어요" : "조건에 맞는 문제가 없어요"}
         </button>
       </div>
     </>

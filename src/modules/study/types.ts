@@ -18,7 +18,7 @@ export interface Chapter {
   title: string;
   /** 문제 수 */
   total: FreqCounts;
-  /** 마지막에 틀린 문제 수 */
+  /** 마지막에 못 맞힌(틀림·모름) 문제 수 */
   wrong: FreqCounts;
   /** 풀어 본 문제 수와, 그중 마지막에 맞힌 수 */
   seen: number;
@@ -31,7 +31,7 @@ export interface Overview {
   chapters: Chapter[];
   /** 오늘 다시 낼 문제 수 */
   due: number;
-  /** 풀다 만 묶음 */
+  /** 이어서 풀 묶음. 하나라도 푼 것만이고, 노트에서 본 한 문제 같은 것은 풀던 묶음을 밀어내지 않는다 */
   current: { id: string; pos: number; size: number } | null;
 }
 
@@ -82,10 +82,15 @@ export interface Question {
   reported: boolean;
 }
 
+/** '모르겠어요'를 눌렀을 때의 picked. 맞은 것으로 세지 않고, 복습은 틀린 것과 같다 */
+export const DONT_KNOW = -1;
+
 export interface SessionResult {
   id: string;
   ok: boolean;
   unsure: boolean;
+  /** 찍지 않고 해설을 봤음 */
+  unknown?: boolean;
 }
 
 /** 푸는 묶음. orders[i]는 ids[i]를 낼 때의 선택지 순서(원래 번호를 나열) */
@@ -115,7 +120,7 @@ export interface Answer {
   /** 묶음에서 몇 번째 (0부터) */
   pos: number;
   questionId: string;
-  /** 고른 선택지의 원래 번호 */
+  /** 고른 선택지의 원래 번호. 모르겠으면 DONT_KNOW */
   picked: number;
   unsure: boolean;
   ms: number;
@@ -127,7 +132,10 @@ export interface Favorite {
   chapter: number;
   stem: string;
   freq: number;
+  /** 마지막에 못 맞힘 */
   wrong: boolean;
+  /** 그중 '모르겠어요' */
+  unknown: boolean;
 }
 
 /** 노트의 한 덩어리. text 줄에는 주석을 달 수 있다. questions: 관련 기출 */

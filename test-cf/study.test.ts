@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { D1Database } from "@cloudflare/workers-types";
-import type { Answer, Session } from "@/modules/study/types";
+import { DONT_KNOW, type Answer, type Session } from "@/modules/study/types";
 import { bookLines, daysLeft, level, renumber, score, weakest } from "@/modules/study/logic";
+import { guess, next } from "@/modules/study/nav";
 import { koreaDate, nextReview, shuffle } from "@/worker/study/review";
 import * as study from "@/worker/study/service";
 import { testDb } from "./d1";
@@ -120,6 +121,30 @@ describe("채점", () => {
     expect((await study.overview(d1, ME, NOW)).current).toBeNull();
   });
 
+  it("'모르겠어요'는 맞지도 틀리지도 않은 '모름'으로 남고, 내일 다시 나온다", async () => {
+    const s = await study.startSession(d1, ME, { from: "ids", ids: ["24-01-01", "24-01-02"] }, NOW);
+    const a = answer(s, 0, { picked: DONT_KNOW });
+    expect(await save(a)).toEqual({ ok: false });
+    expect(await save(a)).toEqual({ ok: false }); // 인터넷이 끊겨 다시 보낸 것
+    await save(answer(s, 1, { picked: 0 }));
+    expect((await study.loadSession(d1, ME, s.id)).results).toEqual([
+      { id: "24-01-01", ok: false, unsure: false, unknown: true },
+      { id: "24-01-02", ok: false, unsure: false },
+    ]);
+    expect(await state("24-01-01")).toEqual({ tries: 1, ok: 0, stage: 0, due: "2026-12-15" });
+    expect((await study.overview(d1, ME, later(1))).chapters[0]).toMatchObject({ seen: 2, right: 0, wrong: [2, 2, 2] });
+    expect((await study.startSession(d1, ME, { from: "due" }, later(1))).ids.sort()).toEqual(["24-01-01", "24-01-02"]);
+
+    // 즐겨찾기는 마지막에 푼 것을 따른다
+    for (const id of s.ids) await study.setFavorite(d1, ME, id, true);
+    const marks = async () => Object.fromEntries((await study.favorites(d1, ME)).map((f) => [f.id, [f.wrong, f.unknown]]));
+    expect(await marks()).toEqual({ "24-01-01": [true, true], "24-01-02": [true, false] });
+    await new Promise((r) => setTimeout(r, 5));
+    await solveOne("24-01-01", { picked: 0 });
+    await solveOne("24-01-02");
+    expect(await marks()).toEqual({ "24-01-01": [true, false], "24-01-02": [false, false] });
+  });
+
   it("같은 답이 여러 번, 동시에 와도 한 번만 남는다", async () => {
     const s = await study.startSession(d1, ME, { from: "ids", ids: ["24-01-01", "24-01-02"] }, NOW);
     const a = answer(s, 0, { picked: 1 });
@@ -155,7 +180,51 @@ describe("채점", () => {
   });
 });
 
+describe("화면 이동", () => {
+  const solve = "solve-a";
+
+  it("들어온 곳 위에 쌓고, 아래 메뉴끼리는 쌓지 않는다", () => {
+    expect(next(["home", "notes", "note-1-1"], solve)).toEqual(["home", "notes", "note-1-1", solve]);
+    expect(next(["home", "notes"], "saved")).toEqual(["home", "saved"]);
+    expect(next(["home", "notes", "note-1-1"], "saved")).toEqual(["home", "saved"]);
+    expect(next(["home", "saved"], "home")).toEqual(["home"]);
+    expect(next(["home", "notes", "note-1-1"], "notes")).toEqual(["home", "notes"]);
+    expect(next(["home", "progress", "chapter-1-1"], "note-1-1")).toEqual(["home", "progress", "chapter-1-1", "note-1-1"]);
+  });
+
+  it("다 풀고 본 결과, 다시 풀기, 다른 노트로 옮기기는 들어온 곳을 바꾸지 않는다", () => {
+    expect(next(["home", "saved", solve], "result-a")).toEqual(["home", "saved", "result-a"]);
+    expect(next(["home", "saved", "result-a"], "solve-b")).toEqual(["home", "saved", "solve-b"]);
+    expect(next(["home", "notes", "note-1-1"], "note-1-2")).toEqual(["home", "notes", "note-1-2"]);
+  });
+
+  it("바로 연 화면은 윗단계에서 들어온 것으로 친다. 모르는 주소는 홈", () => {
+    expect(guess("")).toEqual(["home"]);
+    expect(guess("saved")).toEqual(["home", "saved"]);
+    expect(guess("note-1-2")).toEqual(["home", "notes", "note-1-2"]);
+    expect(guess("chapter-1-2")).toEqual(["home", "progress", "chapter-1-2"]);
+    expect(guess(solve)).toEqual(["home", solve]);
+    expect(guess("solve")).toEqual(["home"]);
+  });
+});
+
 describe("한눈에 보기", () => {
+  it("이어서 풀 묶음은 하나라도 푼 것만. 노트에서 본 한 문제나 새로 끝낸 묶음이 밀어내지 않고, 7일이 지나면 묻지 않는다", async () => {
+    const current = async (now = NOW) => (await study.overview(d1, ME, now)).current;
+    const s = await pick();
+    expect(await current()).toBeNull();
+    await save(answer(s, 0));
+    const mine = { id: s.id, pos: 1, size: 6 };
+    expect(await current()).toEqual(mine);
+    await study.startSession(d1, ME, { from: "ids", ids: ["24-01-01"] }, NOW);
+    expect(await current()).toEqual(mine);
+    await solveOne("24-01-02");
+    expect(await current()).toEqual(mine);
+    await d1.prepare("update study_sessions set created_at = '2026-12-01 00:00:00.000'").run();
+    expect(await current(new Date("2026-12-08T00:00:00Z"))).toEqual(mine);
+    expect(await current(new Date("2026-12-09T00:00:00Z"))).toBeNull();
+  });
+
   it("단원마다 문제 수·틀린 수·마지막에 맞힌 수를 센다. 다른 사람의 기록은 섞이지 않는다", async () => {
     await solveOne("24-01-01", { picked: 0 });
     await solveOne("24-01-03");
@@ -180,7 +249,7 @@ describe("문제·즐겨찾기·표시", () => {
     });
     expect(b).toMatchObject({ id: "24-01-01", favorite: false, reported: false });
     await solveOne("24-01-02", { picked: 0 });
-    expect(await study.favorites(d1, ME)).toEqual([{ id: "24-01-02", subject: 1, chapter: 1, stem: "24-01-02번 문제", freq: 4, wrong: true }]);
+    expect(await study.favorites(d1, ME)).toEqual([{ id: "24-01-02", subject: 1, chapter: 1, stem: "24-01-02번 문제", freq: 4, wrong: true, unknown: false }]);
     await study.setFavorite(d1, ME, "24-01-02", false);
     expect(await study.favorites(d1, ME)).toEqual([]);
     // 별만 단 문제는 푼 것으로 세지 않는다

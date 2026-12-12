@@ -1,7 +1,7 @@
 "use client";
 
 import { ChartColumn, House, NotebookText, SquareCheckBig, Star } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { RoleContext } from "@/components/ModeToggle";
 import type { Role } from "@/lib/role";
 import { api, onConflict, reason, sendAnswers, useWaiting } from "./client";
@@ -9,6 +9,7 @@ import { Home } from "./screens/Home";
 import { NoteList, NoteView } from "./screens/Notes";
 import { Pick } from "./screens/Pick";
 import { Logout } from "./Logout";
+import { go, kindOf, restoreScroll, useTrail, watch } from "./nav";
 import { ChapterView, Progress } from "./screens/Progress";
 import { Result } from "./screens/Result";
 import { Saved } from "./screens/Saved";
@@ -18,8 +19,8 @@ import { Corner, Failed, Head, Icon } from "./ui";
 import "./study.css";
 
 /**
- * 공부 모듈의 화면 전체. 화면은 주소의 # 뒤로 나눈다 (#pick, #note-6-6 …) — 뒤로 가기가 되고, 서버에 다시 묻지 않는다.
- * 떼어낼 수 있게 newb에서 쓰는 것은 API 부르기(@/lib/api), 로그인한 사람의 권한, 로그아웃, 공용 부품(ui.tsx에서 한 번 감쌈)과 색·글꼴 값뿐이다.
+ * 공부 모듈의 화면 전체. 화면은 주소의 # 뒤로 나눈다 (#pick, #note-6-6 …). 이동 규칙은 nav.ts.
+ * 떼어낼 수 있게 newb에서 쓰는 것은 API 부르기(@/lib/api), 로그인한 사람의 권한, 일 / 공부 전환, 로그아웃(문제가 없을 때만), 공용 부품(ui.tsx에서 한 번 감쌈)과 색·글꼴 값뿐이다.
  */
 
 interface Study {
@@ -29,18 +30,11 @@ interface Study {
   refresh: () => Promise<void>;
   start: (request: StartRequest) => void;
   starting: boolean;
+  /** 홈에서 이 화면까지의 길 */
+  trail: string[];
 }
 const StudyContext = createContext<Study | null>(null);
 export const useStudy = () => useContext(StudyContext)!;
-
-export const go = (hash: string) => {
-  window.location.hash = hash;
-};
-const watchHash = (changed: () => void) => {
-  window.addEventListener("hashchange", changed);
-  return () => window.removeEventListener("hashchange", changed);
-};
-const useHash = () => useSyncExternalStore(watchHash, () => window.location.hash.slice(1) || "home", () => "home");
 
 const TABS = [
   ["home", "홈", House],
@@ -63,7 +57,8 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
 }
 
 function Screens({ who }: { who: Role }) {
-  const hash = useHash();
+  const trail = useTrail();
+  const hash = trail?.at(-1) ?? "home";
   const [overview, setOverview] = useState<Overview | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +81,10 @@ function Screens({ who }: { who: Role }) {
     [who],
   );
 
-  const ready = overview !== null;
-  const solving = hash === "solve";
+  useEffect(watch, []);
+
+  const ready = overview !== null && trail !== null;
+  const solving = kindOf(hash) === "solve";
   useEffect(() => {
     if (!solving || !ready) void refresh();
   }, [solving, ready, refresh]);
@@ -98,7 +95,7 @@ function Screens({ who }: { who: Role }) {
     onConflict(() => {
       setSession(null);
       setNotice("다른 기기에서 이어서 푼 문제예요. 거기까지 푼 것으로 이어 가요.");
-      go("home");
+      setTimeout(setNotice, 8000, null);
     });
     const timer = setInterval(send, 20_000);
     window.addEventListener("online", send);
@@ -109,6 +106,8 @@ function Screens({ who }: { who: Role }) {
       document.removeEventListener("visibilitychange", send);
     };
   }, [who]);
+
+  useLayoutEffect(() => (ready && screen.current ? restoreScroll(screen.current) : undefined), [hash, ready]);
 
   // 화면이 바뀌면 제목으로 초점을 옮긴다 (화면 읽기 프로그램과 키보드)
   useEffect(() => {
@@ -121,8 +120,9 @@ function Screens({ who }: { who: Role }) {
     setNotice(null);
     try {
       await sendAnswers(who);
-      setSession(await api.start(request));
-      go("solve");
+      const made = await api.start(request);
+      setSession(made);
+      go(`solve-${made.id}`);
     } catch (e) {
       setError(reason(e));
     } finally {
@@ -130,7 +130,7 @@ function Screens({ who }: { who: Role }) {
     }
   };
 
-  if (!overview)
+  if (!overview || !trail)
     return (
       <div className="study">
         <div className="screen">
@@ -157,16 +157,16 @@ function Screens({ who }: { who: Role }) {
 
   const place = /^(note|chapter)-(\d)-(\d+)$/.exec(hash);
   const chapter = place && overview.chapters.find((c) => c.subject === Number(place[2]) && c.no === Number(place[3]));
-  const finished = session !== null && session.results.length >= session.ids.length;
-  const resumable = session && !finished ? session : overview.current;
+  const bundle = /^(?:solve|result)-(.+)$/.exec(hash)?.[1];
+  const opened = session?.id === bundle ? session : null;
   let tab: (typeof TABS)[number][0] | null;
   let body: ReactNode;
-  if (finished && (solving || hash === "result")) {
+  if (opened && opened.results.length >= opened.ids.length) {
     tab = "pick";
-    body = <Result session={session} />;
-  } else if (solving && resumable) {
+    body = <Result session={opened} />;
+  } else if (bundle) {
     tab = null;
-    body = <Solve key={resumable.id} session={session && !finished ? session : null} sessionId={resumable.id} onChange={setSession} />;
+    body = <Solve key={bundle} session={opened} sessionId={bundle} onChange={setSession} />;
   } else if (chapter && place[1] === "chapter") {
     tab = "progress";
     body = <ChapterView chapter={chapter} />;
@@ -188,7 +188,7 @@ function Screens({ who }: { who: Role }) {
   }
 
   return (
-    <StudyContext value={{ who, overview, refresh, start, starting }}>
+    <StudyContext value={{ who, overview, refresh, start, starting, trail }}>
       <div className="study">
         <div className="screen" ref={screen} key={hash}>
           {body}

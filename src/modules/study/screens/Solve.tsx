@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { Bookmark, Check, Star, X } from "lucide-react";
+import { Bookmark, BookOpen, Check, Star, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, reason, saveAnswer } from "../client";
 import { bookLines, renumber, roundOf } from "../logic";
-import { chapterTitle, go, useStudy } from "../StudyApp";
-import type { Answer, Question, Session } from "../types";
+import { go, leave, under } from "../nav";
+import { chapterTitle, useStudy } from "../StudyApp";
+import { DONT_KNOW, type Answer, type Question, type Session, type SessionResult } from "../types";
 import { Bar, CiteList, citesIn, Failed, Icon, Rich, Table, Warn, WithCites, primary, secondary } from "../ui";
 
 /** 앞으로 낼 문제를 몇 개씩 미리 받을지 */
@@ -51,13 +52,18 @@ export function Solve({ session, sessionId, onChange }: { session: Session | nul
     return () => void (stale = true);
   }, [session, sessionId, wanted, onChange, attempt]);
 
+  // 링크로 바로 연 문제면 그 단원에서 들어온 것으로 친다
+  useEffect(() => {
+    if (question) under(["progress", `chapter-${question.subject}-${question.chapter}`]);
+  }, [question]);
+
   const size = session?.ids.length ?? 0;
   return (
     <>
       <div className="top">
-        <a className="ic" href="#home" aria-label="그만 풀기">
+        <button type="button" className="ic" aria-label="그만 풀기" onClick={leave}>
           <Icon as={X} />
-        </a>
+        </button>
         <Bar value={pos} max={size} />
         <small>{size > 0 && `${Math.min(pos + 1, size)} / ${size}`}</small>
       </div>
@@ -71,7 +77,7 @@ export function Solve({ session, sessionId, onChange }: { session: Session | nul
           onMark={(change) => setQuestions((all) => ({ ...all, [question.id]: { ...question, ...change } }))}
           onNext={(result) => {
             onChange({ ...session!, results: [...session!.results, { id: question.id, ...result }] });
-            if (pos + 1 === size) go("result");
+            if (pos + 1 === size) go(`result-${sessionId}`);
           }}
         />
       ) : (
@@ -87,7 +93,7 @@ interface CardProps {
   last: boolean;
   at: { sessionId: string; pos: number };
   onMark: (change: Partial<Question>) => void;
-  onNext: (result: { ok: boolean; unsure: boolean }) => void;
+  onNext: (result: Omit<SessionResult, "id">) => void;
 }
 
 function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
@@ -101,11 +107,14 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
   const scroll = useRef<HTMLElement>(null);
   const explained = useRef<HTMLHeadingElement>(null);
   const ok = picked === q.answer;
+  const unknown = answer?.picked === DONT_KNOW;
   const title = chapterTitle(overview, q);
 
-  const check = () => {
-    if (picked === null || answer) return;
-    const made = { ...at, who, id: crypto.randomUUID(), questionId: q.id, picked, unsure, ms: Math.min(Date.now() - started, 86_400_000) };
+  const check = (choice: number | null) => {
+    if (choice === null || answer) return;
+    // 모르겠다고 한 문제는 '헷갈려요'와 상관없이 다시 나온다
+    const made = { ...at, who, id: crypto.randomUUID(), questionId: q.id, picked: choice, unsure: unsure && choice !== DONT_KNOW, ms: Math.min(Date.now() - started, 86_400_000) };
+    if (choice === DONT_KNOW) setPicked(null);
     setAnswer(made);
     void saveAnswer(made);
   };
@@ -155,7 +164,12 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           </div>
         </>
       ) : (
-        bookLines(q.explanation, order).map((l, i) => <p key={i}>{l}</p>)
+        <>
+          <p className="tag">책의 짧은 해설이에요. 자세한 해설은 준비 중이에요.</p>
+          {bookLines(q.explanation, order).map((l, i) => (
+            <p key={i}>{l}</p>
+          ))}
+        </>
       )}
       {q.notices.map(
         (n, i) =>
@@ -213,10 +227,12 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
             </span>
             <div className="row marks">
               <StarButton on={q.favorite} onClick={() => mark({ favorite: !q.favorite })} />
-              <button type="button" className="chip" aria-pressed={unsure} onClick={toggleUnsure}>
-                <Icon as={Bookmark} size={18} />
-                헷갈려요
-              </button>
+              {!unknown && (
+                <button type="button" className="chip" aria-pressed={unsure} onClick={toggleUnsure}>
+                  <Icon as={Bookmark} size={18} />
+                  헷갈려요
+                </button>
+              )}
             </div>
           </div>
           <h1 className="q" tabIndex={-1}>
@@ -251,14 +267,20 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
               );
             })}
           </ol>
+          {!answer && (
+            <button type="button" className="dunno" onClick={() => check(DONT_KNOW)}>
+              모르겠어요
+              <small>찍지 않고 해설 보기</small>
+            </button>
+          )}
           {answer && !wide && explanation}
         </main>
         <div className="foot">
           {answer ? (
             <>
               <div className="row sp">
-                <p className={`verdict ${ok ? "ok" : "no"}`} role="status">
-                  <Icon as={ok ? Check : X} size={26} />
+                <p className={clsx("verdict", ok ? "ok" : !unknown && "no")} role="status">
+                  <Icon as={ok ? Check : unknown ? BookOpen : X} size={26} />
                   {ok ? "맞았어요" : `정답은 ${order.indexOf(q.answer) + 1}번이에요`}
                 </p>
                 {!wide && <button
@@ -275,14 +297,14 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
                 </button>}
               </div>
               {wide && <div className="exs">{explanation}</div>}
-              <button type="button" className={primary} onClick={() => onNext({ ok, unsure })}>
+              <button type="button" className={primary} onClick={() => onNext(unknown ? { ok, unsure: false, unknown } : { ok, unsure })}>
                 {last ? "결과 보기" : "다음 문제"}
               </button>
             </>
           ) : (
             <>
               <p className="tag wide">선택지를 고르고 정답을 확인하세요.</p>
-              <button type="button" className={primary} disabled={picked === null} onClick={check}>
+              <button type="button" className={primary} disabled={picked === null} onClick={() => check(picked)}>
                 정답 확인
               </button>
             </>

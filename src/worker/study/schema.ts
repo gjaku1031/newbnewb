@@ -77,6 +77,7 @@ export const studyAttempts = sqliteTable("study_attempts", {
   id: text("id").primaryKey(),
   who: text("who").notNull(),
   questionId: text("question_id").notNull(),
+  /** 고른 선택지의 원래 번호. -1은 '모르겠어요' (types.ts의 DONT_KNOW) */
   picked: integer("picked").notNull(),
   ok: integer("ok", { mode: "boolean" }).notNull(),
   unsure: integer("unsure", { mode: "boolean" }).notNull(),

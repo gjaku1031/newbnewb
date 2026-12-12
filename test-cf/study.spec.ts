@@ -26,7 +26,7 @@ const DATA = {
   ],
   notes: {
     "1-1": {
-      lines: [{ kind: "title", text: "사과란" }, { kind: "text", id: "l1", text: "사과는 ==과일==이다.[[c1]]", questions: ["24-01-01"] }],
+      lines: [{ kind: "title", text: "사과란" }, { kind: "text", id: "l1", text: "사과는 ==과일==이다.[[c1]]", questions: ["24-01-01"] }, ...Array.from({ length: 40 }, (_, i) => ({ kind: "text", id: `m${i}`, text: `과일 이야기 ${i + 1}째 줄`, ...(i === 30 && { questions: ["24-01-02"] }) }))],
       summary: ["사과 = 빨강"], quiz: [{ questionId: "24-01-01", about: "사과", text: "사과는 빨갛다", truth: true, why: "익으면 빨갛다" }], cites: { c1: cite },
     },
   },
@@ -60,7 +60,8 @@ const count = (sql: string) => Number(/"n": (\d+)/.exec(server.sql(`select (${sq
 
 const { defaultBrowserType: _a, ...phone } = devices["iPhone 15"];
 const { defaultBrowserType: _b, ...pad } = devices["iPad Pro 11 landscape"];
-void [_a, _b];
+const { defaultBrowserType: _c, ...android } = devices["Pixel 7"];
+void [_a, _b, _c];
 
 for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
   test.describe(name, () => {
@@ -100,6 +101,7 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           if (name === "폰") await page.getByRole("button", { name: "해설 보기" }).click();
           await expect(page.getByRole("heading", { name: "왜 이 답일까요" })).toBeInViewport();
           await expect(page.getByText("책에 오류가 있어 보여요")).toBeVisible();
+          await expect(page.getByText("준비 중이에요")).toHaveCount(0);
           await page.screenshot({ path: `${SHOTS}/공부-${name}-해설.png` });
           await page.getByRole("button", { name: "각주 1, 과일의 색 발췌 보기" }).first().click();
           await expect(page.getByRole("dialog")).toContainText("사과는 익으면 빨갛다.");
@@ -107,7 +109,11 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           await page.keyboard.press("Escape");
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await page.getByRole("button", { name: "즐겨찾기" }).click();
-        } else await expect(verdict).toHaveText("맞았어요");
+        } else {
+          await expect(verdict).toHaveText("맞았어요");
+          await page.getByText("자세한 해설은 준비 중이에요").scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${SHOTS}/공부-${name}-짧은-해설.png` });
+        }
         expect(await noOverflow(page)).toBe(true);
         await page.getByRole("button", { name: i < 5 ? "다음 문제" : "결과 보기" }).click();
       }
@@ -117,9 +123,9 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await page.getByRole("button", { name: "이 문제만 다시 풀기" }).click();
       await expect(page.getByText("1 / 1")).toBeVisible();
 
-      // 뒤로 나가면 홈에서 이어 풀 수 있고, 성취도와 즐겨찾기에 남아 있다
-      await page.getByRole("link", { name: "그만 풀기" }).click();
-      await expect(page.getByRole("button", { name: "이어서 풀기" })).toBeVisible();
+      // 나가면 고르던 화면이고, 성취도와 즐겨찾기에 남아 있다
+      await page.getByRole("button", { name: "그만 풀기" }).click();
+      await expect(page.getByText("전체 5문제")).toBeVisible();
       await menu.getByRole("link", { name: "성취도" }).click();
       await expect(page.getByRole("link", { name: /사과/ })).toContainText("잘함");
       await page.screenshot({ path: `${SHOTS}/공부-${name}-성취도.png` });
@@ -154,6 +160,53 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       expect(errors).toEqual([]);
     });
 
+    test("모르는 문제는 찍지 않고 해설을 보고, '모름'으로 남는다. 인터넷이 끊겨도 된다", async ({ page, context }) => {
+      const errors: string[] = [];
+      await open(page, errors);
+      await page.getByRole("button", { name: "바로 풀기" }).click();
+      await expect(page.getByText("1 / 5")).toBeVisible();
+      const dunno = page.getByRole("button", { name: /^모르겠어요/ });
+      for (let i = 1; i <= 5; i++) {
+        await expect(page.getByText(`${i} / 5`)).toBeVisible();
+        // 늘 마지막 선택지 아래에 있다
+        const under = (await dunno.boundingBox())!.y;
+        for (const o of await page.locator("button.opt").all()) expect((await o.boundingBox())!.y).toBeLessThan(under);
+        if (i === 1) {
+          await dunno.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${SHOTS}/공부-${name}-모르겠어요.png` });
+        }
+        if (i === 2) await context.setOffline(true);
+        if (i <= 2) {
+          // 하나를 골라 두었다가 마음을 바꿔도 된다
+          if (i === 2) await page.getByRole("button", { name: /오답 가/ }).click();
+          await dunno.click();
+          await expect(page.getByRole("status").filter({ hasText: /^정답은 \d번이에요$/ })).toBeVisible();
+          await expect(page.getByText("내 답")).toHaveCount(0);
+          await expect(dunno).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "헷갈려요" })).toHaveCount(0);
+          expect(await noOverflow(page)).toBe(true);
+          await page.screenshot({ path: `${SHOTS}/공부-${name}-모름-해설.png` });
+        } else {
+          await page.getByRole("button", { name: i === 3 ? /오답 가/ : /정답 다/ }).click();
+          await page.getByRole("button", { name: "정답 확인" }).click();
+        }
+        if (i === 3) await context.setOffline(false);
+        await page.getByRole("button", { name: i < 5 ? "다음 문제" : "결과 보기" }).click();
+      }
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("5문제 중 2개 맞음");
+      await expect(page.getByText("모름", { exact: true })).toHaveCount(2);
+      await expect(page.getByText("틀림", { exact: true })).toHaveCount(1);
+      await page.screenshot({ path: `${SHOTS}/공부-${name}-모름-결과.png` });
+      await expect(page.getByText("인터넷이 연결되면")).toHaveCount(0);
+      expect(count("select count(*) from study_attempts where picked = -1 and ok = 0")).toBe(2);
+      expect(count("select count(*) from study_states where stage = 0 and due = date('now', '+9 hours', '+1 day')")).toBe(3);
+      await page.getByRole("button", { name: "홈으로" }).click();
+      await expect(page.getByRole("button", { name: /못 맞힌 문제 풀기/ })).toContainText("모두 3문제");
+      await page.getByRole("link", { name: "풀기", exact: true }).click();
+      await page.screenshot({ path: `${SHOTS}/공부-${name}-모름-고르기.png` });
+      expect(errors).toEqual([]);
+    });
+
     test("노트를 읽고 주석을 달고 퀴즈를 푼다", async ({ page }) => {
       const errors: string[] = [];
       await open(page, errors);
@@ -170,6 +223,187 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await page.getByRole("button", { name: "맞다", exact: true }).click();
       await expect(page.getByText("맞았어요")).toBeVisible();
       expect(await noOverflow(page)).toBe(true);
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
+/**
+ * docs/STUDY_PLAN.md '화면 이동'의 표. 나가는 방법 세 가지가 늘 같은 곳으로 간다.
+ * 브라우저 버튼이 없는 홈 화면 앱에서는 '화면의 버튼'과 '뒤로 가기'(밀기, Android 뒤로 버튼)만 쓴다.
+ */
+for (const [name, device] of [["iPhone", phone], ["Android", android], ["iPad", pad]] as const) {
+  test.describe(`이동 ${name}`, () => {
+    test.use(device);
+    const menu = (page: Page, to: string) => page.getByRole("navigation", { name: "공부 메뉴" }).getByRole("link", { name: to, exact: true }).click();
+    const at = (page: Page, hash: string | RegExp) => expect.poll(() => new URL(page.url()).hash).toMatch(typeof hash === "string" ? new RegExp(hash === "home" ? "^$" : `^#${hash}$`) : hash);
+    const solving = async (page: Page, n = 1, size = 1) => {
+      await expect(page.getByText(`${n} / ${size}`, { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^모르겠어요/ })).toBeVisible();
+      await at(page, /^#solve-/);
+    };
+    const answer = async (page: Page, last = false) => {
+      await page.getByRole("button", { name: /^모르겠어요/ }).click();
+      await page.getByRole("button", { name: last ? "결과 보기" : "다음 문제" }).click();
+    };
+    const exit = (page: Page, how: string, label = "그만 풀기") => (how === "뒤로" ? page.goBack() : page.getByRole("button", { name: label }).click());
+
+    for (const how of ["X", "뒤로"])
+      test(`${how === "X" ? "X로" : "뒤로 가기로"} 나가면 들어온 곳의 보던 자리로 간다`, async ({ page }) => {
+        const errors: string[] = [];
+        await open(page, errors);
+
+        // 홈 → 문제 여러 개 → 한 번에 홈. 풀던 묶음은 이어서 풀 수 있다
+        await page.getByRole("button", { name: "바로 풀기" }).click();
+        await solving(page, 1, 5);
+        await answer(page);
+        await answer(page);
+        await solving(page, 3, 5);
+        await exit(page, how);
+        await at(page, "home");
+        await expect(page.getByText("5문제 중 3번째")).toBeVisible();
+
+        // 노트 → 문제 → 노트의 보던 줄
+        await menu(page, "노트");
+        await page.getByRole("link", { name: "1. 사과" }).click();
+        await page.getByRole("button", { name: "24회 2번" }).scrollIntoViewIfNeeded();
+        const scroll = () => page.locator(".note main").evaluate((e) => e.scrollTop);
+        const before = await scroll();
+        expect(before).toBeGreaterThan(200);
+        await page.getByRole("button", { name: "24회 2번" }).click();
+        await solving(page);
+        await exit(page, how);
+        await at(page, "note-1-1");
+        await expect.poll(scroll).toBeCloseTo(before, -1);
+
+        // 노트의 퀴즈 → 문제를 풀고 결과까지 → 보던 탭과 퀴즈
+        await page.getByRole("button", { name: "퀴즈" }).click();
+        await page.getByRole("button", { name: "맞다", exact: true }).click();
+        await page.getByRole("button", { name: "이 문제 풀기" }).click();
+        await solving(page);
+        await answer(page, true);
+        await at(page, /^#result-/);
+        // 결과에서 다시 풀어도 들어온 곳은 그대로다
+        await page.getByRole("button", { name: "이 문제만 다시 풀기" }).click();
+        await solving(page);
+        await answer(page, true);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("1문제 중 0개 맞음");
+        await page.reload();
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("1문제 중 0개 맞음");
+        await exit(page, how, "노트로 돌아가기");
+        await at(page, "note-1-1");
+        await expect(page.getByText("정답은 O. 익으면 빨갛다")).toBeVisible();
+        if (how === "X" && name !== "iPad") await page.getByRole("button", { name: "뒤로", exact: true }).click();
+        else await page.goBack();
+        await at(page, "notes");
+        await page.goBack();
+        await at(page, "home");
+        // 노트에서 한 문제를 풀었어도 원래 풀던 묶음이 남아 있다
+        await expect(page.getByText("5문제 중 3번째")).toBeVisible();
+        await page.getByRole("button", { name: "이어서 풀기" }).click();
+        await solving(page, 3, 5);
+        await page.reload();
+        await solving(page, 3, 5);
+        await exit(page, how);
+        await at(page, "home");
+
+        // 성취도 → 단원 → 노트 → 문제, 한 칸씩
+        await menu(page, "성취도");
+        await page.getByRole("link", { name: /1\. 사과/ }).click();
+        await page.getByRole("link", { name: "노트 보기" }).click();
+        await page.getByRole("button", { name: "24회 1번" }).click();
+        await solving(page);
+        await exit(page, how);
+        await at(page, "note-1-1");
+        await exit(page, how, "뒤로");
+        await at(page, "chapter-1-1");
+        await page.getByRole("button", { name: /이 단원 \d문제 풀기/ }).click();
+        await solving(page, 1, 5);
+        await exit(page, how);
+        await at(page, "chapter-1-1");
+        await exit(page, how, "뒤로");
+        await at(page, "progress");
+
+        // 즐겨찾기 → 문제 → 고른 조건 그대로
+        server.sql("insert into study_states (who, question_id, favorite_at) values ('study', '24-01-06', '2026-12-13') on conflict do update set favorite_at = excluded.favorite_at");
+        await menu(page, "즐겨찾기");
+        await page.getByRole("button", { name: /^정렬:/ }).click();
+        await page.getByRole("option", { name: "단원 순" }).click();
+        await page.getByRole("button", { name: /6번 과일 문제/ }).click();
+        await solving(page);
+        await exit(page, how);
+        await at(page, "saved");
+        await expect(page.getByRole("button", { name: /^정렬:/ })).toContainText("단원 순");
+
+        // 고르기 → 문제
+        await menu(page, "풀기");
+        await page.getByRole("button", { name: "5문제 시작" }).click();
+        await solving(page, 1, 5);
+        await exit(page, how);
+        await at(page, "pick");
+        // 메뉴를 여러 번 오갔어도 뒤로 한 번이면 홈
+        await page.goBack();
+        await at(page, "home");
+        expect(errors).toEqual([]);
+      });
+
+    test("바로 연 화면은 윗단계로 나간다", async ({ page, context }) => {
+      const errors: string[] = [];
+      await open(page, errors);
+      await page.getByRole("button", { name: "바로 풀기" }).click();
+      await solving(page, 1, 5);
+      const link = page.url();
+      const enter = async (url: string) => {
+        const fresh = await context.newPage();
+        await fresh.goto(url);
+        return fresh;
+      };
+      for (const how of ["X", "뒤로"]) {
+        const solve = await enter(link);
+        await solving(solve, 1, 5);
+        await exit(solve, how);
+        await at(solve, /^#chapter-1-[12]$/);
+        await exit(solve, how, "뒤로");
+        await at(solve, "progress");
+        await solve.goBack();
+        await at(solve, "home");
+        await solve.close();
+        const note = await enter(`${server.origin}/study#note-1-1`);
+        await expect(note.getByRole("heading", { level: 1, name: "사과" })).toBeVisible();
+        if (how === "X" && name !== "iPad") await note.getByRole("button", { name: "뒤로", exact: true }).click();
+        else await note.goBack();
+        await at(note, "notes");
+        await note.close();
+      }
+      // 예전 주소로 열면 홈
+      const old = await enter(`${server.origin}/study#solve`);
+      await expect(old.getByRole("button", { name: "바로 풀기" })).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+
+    test("일 / 공부를 여러 번 오가도 뒤로 가기가 쌓이지 않는다", async ({ page }) => {
+      const errors: string[] = [];
+      await open(page, errors, "owner");
+      const to = (label: string) => page.getByRole("group", { name: "일과 공부 전환" }).getByRole("link", { name: label }).click();
+      const length = () => page.evaluate(() => history.length);
+      await menu(page, "노트");
+      await page.getByRole("link", { name: "1. 사과" }).click();
+      const deep = await length();
+      for (let i = 0; i < 3; i++) {
+        await to("일");
+        await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+        await to("공부");
+        await expect(page.getByRole("heading", { level: 1 })).toContainText(/남았어요|오늘이에요|수고했어요/);
+        await at(page, "home");
+        await menu(page, "노트");
+        await page.getByRole("link", { name: "1. 사과" }).click();
+        await at(page, "note-1-1");
+      }
+      expect(await length()).toBe(deep);
+      await page.goBack();
+      await at(page, "notes");
+      await page.goBack();
+      await at(page, "home");
       expect(errors).toEqual([]);
     });
   });

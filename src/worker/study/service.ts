@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { Answer, Chapter, Favorite, Freq, NotePage, Overview, Question, Scope, Session, SessionResult, StartRequest, Subject } from "@/modules/study/types";
+import { DONT_KNOW, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
 import { HttpError } from "../http";
 import { koreaDate, nextReview, shuffle } from "./review";
 
@@ -11,6 +11,9 @@ import { koreaDate, nextReview, shuffle } from "./review";
 const NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
 /* ───────── 한눈에 보기 ───────── */
+
+/** 풀다 만 묶음을 '이어서 풀기'로 보여 주는 기간 */
+const RESUME_DAYS = 7;
 
 type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote"> & { t0: number; t3: number; t4: number; w0: number; w3: number; w4: number; note: number };
 
@@ -31,14 +34,18 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
       )
       .bind(who),
     db.prepare("select count(*) due from study_states where who = ? and due <= ?").bind(who, koreaDate(now)),
-    db.prepare("select id, json_array_length(results) pos, json_array_length(ids) size from study_sessions where who = ? order by created_at desc limit 1").bind(who),
+    db
+      .prepare(
+        `select id, json_array_length(results) pos, json_array_length(ids) size from study_sessions
+         where who = ? and created_at >= ? and pos > 0 and pos < size order by created_at desc limit 1`,
+      )
+      .bind(who, new Date(now.getTime() - RESUME_DAYS * 86_400_000).toISOString().slice(0, 10)),
   ]);
-  const last = (current.results as { id: string; pos: number; size: number }[])[0];
   return {
     subjects: subjects.results as unknown as Subject[],
     chapters: (chapters.results as unknown as ChapterRow[]).map(({ t0, t3, t4, w0, w3, w4, note, ...c }) => ({ ...c, total: [t0, t3, t4], wrong: [w0, w3, w4], hasNote: !!note })),
     due: (mine.results as { due: number }[])[0].due,
-    current: last && last.pos < last.size ? last : null,
+    current: (current.results as unknown as Overview["current"][])[0] ?? null,
   };
 }
 
@@ -179,7 +186,7 @@ export async function saveAnswer(db: D1Database, who: string, a: Answer, now = n
   // 앞 문제의 답이 아직 안 왔거나, 다른 기기에서 이미 푼 자리
   if (row.done !== a.pos) throw new HttpError(409, "풀던 묶음과 맞지 않아요");
   const review = nextReview(row, ok, a.unsure, now);
-  const result: SessionResult = { id: a.questionId, ok, unsure: a.unsure };
+  const result: SessionResult = { id: a.questionId, ok, unsure: a.unsure, ...(a.picked === DONT_KNOW && { unknown: true }) };
   // 푼 기록이 들어갔을 때만 나머지를 고친다 (같은 답이 동시에 와도 한 번)
   const fresh = "(select json_array_length(results) from study_sessions where id = ?1) = ?2";
   await db.batch([
@@ -220,12 +227,15 @@ export const setReported = (db: D1Database, who: string, questionId: string, on:
 export async function favorites(db: D1Database, who: string): Promise<Favorite[]> {
   const { results } = await db
     .prepare(
-      `select q.id, q.subject, q.chapter, q.stem, q.freq, coalesce(s.last_ok = 0, 0) wrong
-       from study_states s join study_questions q on q.id = s.question_id where s.who = ? and s.favorite_at is not null order by s.favorite_at desc`,
+      // max()와 함께 고른 picked는 마지막 기록의 것이다 (SQLite)
+      `select q.id, q.subject, q.chapter, q.stem, q.freq, coalesce(s.last_ok = 0, 0) wrong, coalesce(s.last_ok = 0 and a.picked = ?2, 0) unknown
+       from study_states s join study_questions q on q.id = s.question_id
+       left join (select question_id, picked, max(created_at) from study_attempts where who = ?1 group by question_id) a on a.question_id = s.question_id
+       where s.who = ?1 and s.favorite_at is not null order by s.favorite_at desc`,
     )
-    .bind(who)
-    .all<Omit<Favorite, "wrong"> & { wrong: number }>();
-  return results.map((f) => ({ ...f, wrong: !!f.wrong }));
+    .bind(who, DONT_KNOW)
+    .all<Omit<Favorite, "wrong" | "unknown"> & { wrong: number; unknown: number }>();
+  return results.map((f) => ({ ...f, wrong: !!f.wrong, unknown: !!f.unknown }));
 }
 
 /* ───────── 정리 노트 ───────── */

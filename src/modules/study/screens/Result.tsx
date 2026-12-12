@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "../client";
+import { kindOf, leave } from "../nav";
 import { useStudy } from "../StudyApp";
 import type { Question, Session } from "../types";
 import { Head, primary, secondary } from "../ui";
 
 const SHOWN = 20;
+/** 들어온 화면마다 나가는 버튼의 글 */
+const BACK: Record<string, string> = { pick: "새로 고르기", saved: "즐겨찾기로 돌아가기", note: "노트로 돌아가기", chapter: "단원으로 돌아가기" };
 
 export function Result({ session }: { session: Session }) {
-  const { start, starting } = useStudy();
+  const { start, starting, trail } = useStudy();
   const { results } = session;
   const again = results.filter((r) => !r.ok || r.unsure);
   const [stems, setStems] = useState<Record<string, Question>>({});
@@ -34,9 +37,9 @@ export function Result({ session }: { session: Session }) {
                 이 문제만 다시 풀기
               </button>
             )}
-            <a className={again.length ? secondary : primary} href="#pick">
-              새로 고르기
-            </a>
+            <button type="button" className={again.length ? secondary : primary} onClick={leave}>
+              {BACK[kindOf(trail.at(-2))] ?? "홈으로"}
+            </button>
           </div>
         </div>
         <div>
@@ -50,7 +53,7 @@ export function Result({ session }: { session: Session }) {
                       <span>
                         {stems[r.id]?.stem ?? "…"}
                         <br />
-                        <small>{r.ok ? "맞았지만 헷갈림" : "틀림"}</small>
+                        <small>{r.ok ? "맞았지만 헷갈림" : r.unknown ? "모름" : "틀림"}</small>
                       </span>
                     </div>
                   </li>
