@@ -151,6 +151,7 @@ function BottomTabs() {
 /** 화면의 틀: 넓으면 왼쪽 메뉴, 폰이면 아래 탭. 일 / 공부 전환은 늘 오른쪽 위 같은 자리 */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
+  const wiki = isActive(usePathname(), "/wiki");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -173,8 +174,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <ModeToggle />
         </div>
-        {/* 넓은 모니터에서 무한히 늘어나지 않도록 최대 폭 */}
-        <main className="mx-auto w-full max-w-[1480px]">{children}</main>
+        {/* 넓은 모니터에서 무한히 늘어나지 않도록 최대 폭. 위키는 목차 칸이 메뉴에 붙어야 해서 본문 쪽에서 따로 막는다 */}
+        <main className={clsx("w-full", !wiki && "mx-auto max-w-[1480px]")}>{children}</main>
       </div>
       <BottomTabs />
     </div>

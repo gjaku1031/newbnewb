@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import clsx from "clsx";
+import { Group } from "@/components/ui";
+
+/** 문서 오른쪽 칸의 한 줄 */
+export const asideRow = "flex min-h-10 items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[15px] leading-snug hover:bg-sunken";
 
 /** 오른쪽 '이 페이지에서' 목차 — 스크롤 위치에 따라 현재 절을 강조 */
 export function OnThisPage({ headings }: { headings: { id: string; text: string }[] }) {
@@ -28,23 +32,16 @@ export function OnThisPage({ headings }: { headings: { id: string; text: string 
   if (headings.length === 0) return null;
 
   return (
-    <div>
-      <div className="mb-2 text-[12.5px] font-semibold text-ink">이 페이지에서</div>
-      <ul className="space-y-1.5 text-[13px]">
+    <Group title="이 페이지에서">
+      <ul className="-mx-2.5">
         {headings.map((h) => (
           <li key={h.id}>
-            <a
-              href={`#${h.id}`}
-              className={clsx(
-                "block leading-snug transition-colors",
-                active === h.id ? "font-medium text-accent-ink" : "text-muted hover:text-ink",
-              )}
-            >
+            <a href={`#${h.id}`} aria-current={active === h.id ? "location" : undefined} className={clsx(asideRow, "aria-[current]:font-semibold")}>
               {h.text}
             </a>
           </li>
         ))}
       </ul>
-    </div>
+    </Group>
   );
 }

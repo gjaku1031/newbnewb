@@ -3,171 +3,111 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import clsx from "clsx";
-import { ChevronDown, ChevronRight, Home, Menu, Search, ShieldAlert, X } from "lucide-react";
+import { ChevronDown, ChevronRight, House, List, Search, ShieldAlert } from "lucide-react";
+import { Sheet } from "@/components/Sheet";
+import { Button, fieldClass, Pill } from "@/components/ui";
+import { isDue, useCautions } from "@/lib/cautionStore";
 import { navData } from "./structure";
 import { pendingRevisions, useWiki } from "./store";
-import { isDue, useCautions } from "@/lib/cautionStore";
 
-/** Next.js 문서 스타일 왼쪽 내비게이션 (검색 + 접는 장 + 페이지 트리) */
+export function WikiSearch({ value, onChange, className }: { value: string; onChange: (value: string) => void; className?: string }) {
+  return (
+    <label className={`relative block ${className ?? ""}`}>
+      <Search aria-hidden className="absolute top-3.5 left-3.5 size-5 text-muted" strokeWidth={1.6} />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder="위키 검색" aria-label="위키 검색" className={`${fieldClass} pl-11`} />
+    </label>
+  );
+}
+
+const row = "flex min-h-10 w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[15px] -outline-offset-2 hover:bg-sunken aria-[current]:bg-accent-soft aria-[current]:font-semibold";
+
+/** 위키 목차: 검색 + 접는 장 + 페이지 */
 function NavTree({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const current = pathname.startsWith("/wiki/") ? decodeURIComponent(pathname.slice(6)) : null;
   const wiki = useWiki();
-  const chapters = navData(wiki.pages);
   const dueCautions = useCautions().filter(isDue).length;
   const pending = new Set(pendingRevisions(wiki).map((r) => r.slug));
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<Set<string>>(new Set());
 
   const q = query.trim().toLowerCase();
-  const filtered = chapters
+  const chapters = navData(wiki.pages)
     .map((c) => ({ ...c, pages: q ? c.pages.filter((p) => p.title.toLowerCase().includes(q)) : c.pages }))
     .filter((c) => c.pages.length > 0);
 
-  const toggle = (cat: string) =>
+  const toggle = (category: string) =>
     setClosed((s) => {
       const next = new Set(s);
-      if (next.has(cat)) next.delete(cat);
-      else next.add(cat);
+      if (!next.delete(category)) next.add(category);
       return next;
     });
 
   return (
-    <nav className="px-4 py-5 text-[14px]">
-      <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="위키 검색"
-          className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8 text-[14px] outline-none placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15"
-        />
-      </div>
-
-      <Link
-        href="/wiki"
-        onClick={onNavigate}
-        className={clsx(
-          "mt-4 flex items-center gap-2 rounded-md px-2 py-1.5",
-          pathname === "/wiki" ? "font-semibold text-accent-ink" : "text-muted hover:text-ink",
-        )}
-      >
-        <Home className="size-4" />
+    <nav aria-label="위키 목차">
+      <WikiSearch value={query} onChange={setQuery} className="mb-2.5" />
+      <Link href="/wiki" onClick={onNavigate} aria-current={pathname === "/wiki" ? "page" : undefined} className={row}>
+        <House aria-hidden className="size-5 shrink-0" strokeWidth={1.6} />
         위키 홈
       </Link>
-      <Link
-        href="/wiki/cautions"
-        onClick={onNavigate}
-        className={clsx(
-          "flex items-center gap-2 rounded-md px-2 py-1.5",
-          pathname === "/wiki/cautions" ? "font-semibold text-accent-ink" : "text-muted hover:text-ink",
-        )}
-      >
-        <ShieldAlert className="size-4" />
+      <Link href="/wiki/cautions" onClick={onNavigate} aria-current={pathname === "/wiki/cautions" ? "page" : undefined} className={`${row} mb-2.5`}>
+        <ShieldAlert aria-hidden className="size-5 shrink-0" strokeWidth={1.6} />
         <span className="flex-1">주의할 점</span>
-        {dueCautions > 0 && (
-          <span className="rounded-full bg-warn-soft px-1.5 text-[11.5px] font-semibold text-warn tabular">
-            {dueCautions}
-          </span>
-        )}
+        {dueCautions > 0 && <Pill tone="accent">{dueCautions}</Pill>}
       </Link>
 
-      <div className="mt-3 space-y-4">
-        {filtered.length === 0 && <p className="px-2 text-[13px] text-faint">찾는 페이지가 없어요</p>}
-        {filtered.map((c) => {
-          const hasCurrent = c.pages.some((p) => p.slug === current);
-          const open = q ? true : hasCurrent || !closed.has(c.category);
-          return (
-            <div key={c.category}>
-              <button
-                type="button"
-                onClick={() => toggle(c.category)}
-                className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-[13.5px] font-semibold text-ink hover:bg-sunken"
-                aria-expanded={open}
-              >
-                <span>
-                  <span className="mr-1.5 text-faint tabular">{c.no}</span>
-                  {c.category}
-                </span>
-                {open ? <ChevronDown className="size-3.5 text-faint" /> : <ChevronRight className="size-3.5 text-faint" />}
-              </button>
-              {open && (
-                <ul className="mt-1 ml-2 border-l border-line">
-                  {c.pages.map((p) => {
-                    const active = p.slug === current;
-                    return (
-                      <li key={p.slug}>
-                        <Link
-                          href={`/wiki/${p.slug}`}
-                          onClick={onNavigate}
-                          className={clsx(
-                            "-ml-px flex items-center gap-2 border-l py-[5px] pr-2 pl-3.5 text-[13.5px] leading-snug transition-colors",
-                            active
-                              ? "border-accent font-semibold text-accent-ink"
-                              : "border-transparent text-muted hover:border-line-strong hover:text-ink",
-                          )}
-                        >
-                          <span className="min-w-0 flex-1">{p.title}</span>
-                          {pending.has(p.slug) && (
-                            <span className="size-1.5 shrink-0 rounded-full bg-info" title="확인 대기" />
-                          )}
-                          {p.hasIssue && <span className="size-1.5 shrink-0 rounded-full bg-warn" title="점검 필요" />}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {chapters.length === 0 && q && <p className="p-2.5 text-[15px] text-muted">찾는 페이지가 없어요</p>}
+      {chapters.map((c) => {
+        const open = !!q || c.pages.some((p) => p.slug === current) || !closed.has(c.category);
+        const Chevron = open ? ChevronDown : ChevronRight;
+        return (
+          <div key={c.category}>
+            <button type="button" onClick={() => toggle(c.category)} aria-expanded={open} className={`${row} font-semibold`}>
+              <span className="text-muted tabular">{c.no}</span>
+              <span className="flex-1">{c.category}</span>
+              <Chevron aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.6} />
+            </button>
+            {open && (
+              <ul className="mb-2 ml-2 border-l border-line pl-2">
+                {c.pages.map((p) => (
+                  <li key={p.slug}>
+                    <Link href={`/wiki/${p.slug}`} onClick={onNavigate} aria-current={p.slug === current ? "page" : undefined} className={`${row} leading-snug`}>
+                      <span className="min-w-0 flex-1">{p.title}</span>
+                      {pending.has(p.slug) ? <Pill tone="accent">확인</Pill> : p.hasIssue && <Pill tone="warn">점검</Pill>}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
     </nav>
   );
 }
 
-/** 데스크톱: 고정 사이드바 */
+/** 넓은 화면: 늘 보이는 목차 칸 */
 export function WikiSidebar() {
   return (
-    <aside className="hidden w-[264px] shrink-0 border-r border-line lg:block">
-      <div className="sticky top-0 h-dvh overflow-y-auto">
-        <NavTree />
-      </div>
-    </aside>
+    <div className="sticky top-0 h-dvh w-[264px] shrink-0 overflow-y-auto border-r border-line px-3.5 py-8 max-xl:hidden">
+      <NavTree />
+    </div>
   );
 }
 
-/** 태블릿·모바일: 상단 '위키 목차' 버튼 → 서랍 */
-export function WikiMobileNav() {
+/** 목차 칸이 없는 폭: 버튼으로 여는 목차 */
+export function WikiTocButton() {
   const [open, setOpen] = useState(false);
   return (
-    <div className="border-b border-line px-6 py-2 lg:hidden">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13.5px] font-medium text-muted hover:bg-sunken hover:text-ink"
-      >
-        <Menu className="size-4" /> 위키 목차
-      </button>
+    <>
+      <Button size="sm" onClick={() => setOpen(true)} className="xl:hidden">
+        <List /> 목차
+      </Button>
       {open && (
-        <div className="fixed inset-0 z-40">
-          <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-[300px] max-w-[85vw] overflow-y-auto bg-bg shadow-pop">
-            <button
-              type="button"
-              aria-label="목차 닫기"
-              onClick={() => setOpen(false)}
-              className="absolute top-3 right-3 grid size-8 place-items-center rounded-md hover:bg-sunken"
-            >
-              <X className="size-4" />
-            </button>
-            <div className="pt-8">
-              <NavTree onNavigate={() => setOpen(false)} />
-            </div>
-          </div>
-        </div>
+        <Sheet title="위키 목차" closeButton onClose={() => setOpen(false)}>
+          <NavTree onNavigate={() => setOpen(false)} />
+        </Sheet>
       )}
-    </div>
+    </>
   );
 }

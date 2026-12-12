@@ -33,3 +33,6 @@ export function isRealDate(v: string): boolean {
   const dt = new Date(Date.UTC(y, mo - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
+
+/** "10월 29일". 올해가 아니면 해도 붙인다 */
+export const dayLabel = (day: string) => fmt(day, day.slice(0, 4) === TODAY.slice(0, 4) ? "M월 d일" : "yyyy년 M월 d일");

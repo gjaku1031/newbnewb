@@ -3,16 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { Check, ChevronDown, ChevronRight, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { Caution } from "@/lib/types";
-import { fmt } from "@/lib/date";
+import { dayLabel } from "@/lib/date";
 import { useTags } from "@/lib/itemStore";
 import { useWikiPages } from "@/components/workspace/hooks";
 import { MultiDropdown } from "@/components/Dropdown";
 import { Sheet } from "@/components/Sheet";
-import { Button, fieldClass, ItemTagChip } from "@/components/ui";
+import { Button, EmptyState, fieldClass, Group, IconButton, ItemTagChip, PageBody, PageHeader, smallClass } from "@/components/ui";
 import { tagOptions, wikiOptions } from "@/components/item/options";
-import { IntervalPill } from "@/components/wiki/badges";
 import { addCaution, deleteCaution, isDue, reviewCaution, updateCaution, useCautions } from "@/lib/cautionStore";
 
 const SOURCE_LABEL: Record<Caution["source"]["kind"], string> = {
@@ -46,7 +45,7 @@ export function CautionBoard() {
   useEffect(() => {
     if (!hash) return;
     const t = window.setTimeout(
-      () => document.getElementById(hash)?.scrollIntoView({ behavior: "smooth", block: "center" }),
+      () => document.getElementById(hash)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }),
       50,
     );
     return () => window.clearTimeout(t);
@@ -59,80 +58,49 @@ export function CautionBoard() {
   // 익힌 것으로 바로 들어오면 펼쳐서 보여준다
   const archivedOpen = showArchived || archived.some((c) => c.id === hash);
 
+  const cards = (cautions: Caution[], isDueList = false) => (
+    <ul className="flex flex-col gap-2.5">
+      {cautions.map((c) => (
+        <CautionCard key={c.id} c={c} due={isDueList} highlight={hash === c.id} />
+      ))}
+    </ul>
+  );
+  const Chevron = archivedOpen ? ChevronDown : ChevronRight;
+
   return (
-    <div className="max-w-[860px] px-6 pt-8 pb-20 lg:px-12 lg:pt-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
-        <div>
-          <h1 className="flex items-center gap-2.5 text-[32px] leading-tight font-bold tracking-[-0.025em]">
-            <ShieldAlert className="size-7 text-warn" />
-            주의할 점
-          </h1>
-          <div className="mt-2 flex gap-3 text-[13px] text-faint tabular">
-            <span>{active.length}개</span>
-            {archived.length > 0 && (
-              <>
-                <span>·</span>
-                <span>익힌 것 {archived.length}</span>
-              </>
-            )}
-          </div>
-        </div>
-        <Button variant="primary" onClick={() => setAdding(true)}>
-          <Plus /> 추가
-        </Button>
-      </div>
-
-      {adding && <AddSheet onClose={() => setAdding(false)} />}
-
-      {due.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-[15px] font-semibold">
-            오늘 다시 볼 것 <span className="text-[13px] font-normal text-faint tabular">{due.length}</span>
-          </h2>
-          <ul className="mt-3 space-y-3">
-            {due.map((c) => (
-              <CautionCard key={c.id} c={c} due highlight={hash === c.id} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {rest.length > 0 && (
-        <section className="mt-10">
-          <h2 className="text-[15px] font-semibold">
-            모두 <span className="text-[13px] font-normal text-faint tabular">{rest.length}</span>
-          </h2>
-          <ul className="mt-3 space-y-3">
-            {rest.map((c) => (
-              <CautionCard key={c.id} c={c} highlight={hash === c.id} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {active.length === 0 && <p className="mt-10 text-[14px] text-muted">아직 없어요.</p>}
-
-      {archived.length > 0 && (
-        <section className="mt-10">
-          <button
-            type="button"
-            onClick={() => setShowArchived(!archivedOpen)}
-            aria-expanded={archivedOpen}
-            className="flex items-center gap-1.5 text-[15px] font-semibold"
-          >
-            {archivedOpen ? <ChevronDown className="size-4 text-faint" /> : <ChevronRight className="size-4 text-faint" />}
-            익힌 것 <span className="text-[13px] font-normal text-faint tabular">{archived.length}</span>
-          </button>
-          {archivedOpen && (
-            <ul className="mt-3 space-y-3">
-              {archived.map((c) => (
-                <CautionCard key={c.id} c={c} highlight={hash === c.id} />
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-    </div>
+    <>
+      <PageHeader
+        eyebrow={
+          <Link href="/wiki" className="-ml-1.5 inline-flex min-h-11 items-center gap-1 rounded-[10px] px-1.5 hover:bg-sunken xl:hidden">
+            <ChevronLeft aria-hidden className="size-[18px]" strokeWidth={1.6} />
+            위키
+          </Link>
+        }
+        title="주의할 점"
+        actions={
+          <>
+            <span className={clsx(smallClass, "tabular")}>{active.length}개</span>
+            <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+              <Plus /> 추가
+            </Button>
+          </>
+        }
+      />
+      <PageBody className="flex flex-col gap-7">
+        {adding && <AddSheet onClose={() => setAdding(false)} />}
+        {due.length > 0 && <Group title={`오늘 다시 볼 것 ${due.length}`}>{cards(due, true)}</Group>}
+        {rest.length > 0 && <Group title={`모두 ${rest.length}`}>{cards(rest)}</Group>}
+        {active.length === 0 && <EmptyState title="아직 없어요" />}
+        {archived.length > 0 && (
+          <section className="flex flex-col gap-2.5">
+            <Button size="sm" variant="ghost" onClick={() => setShowArchived(!archivedOpen)} aria-expanded={archivedOpen} className="self-start">
+              <Chevron /> 익힌 것 {archived.length}
+            </Button>
+            {archivedOpen && cards(archived)}
+          </section>
+        )}
+      </PageBody>
+    </>
   );
 }
 
@@ -144,30 +112,16 @@ function CautionCard({ c, due, highlight }: { c: Caution; due?: boolean; highlig
   const chips = c.tags.map((t) => tags.find((x) => x.id === t)).filter((t) => t !== undefined);
 
   return (
-    <li
-      id={c.id}
-      className={clsx(
-        "scroll-mt-24 rounded-xl border bg-surface px-5 py-4 transition-shadow",
-        highlight ? "border-warn ring-3 ring-warn/20" : "border-line",
-        c.archived && "opacity-70",
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-[15.5px] leading-snug font-semibold">{c.point}</div>
-          {c.wrong && <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">{c.wrong}</p>}
-        </div>
-        {!c.archived && <IntervalPill days={c.review.intervalDays} />}
+    <li id={c.id} className={clsx("flex scroll-mt-24 flex-col gap-3 rounded-card border bg-surface px-5 py-4.5", highlight ? "border-accent" : "border-line")}>
+      <div>
+        <p className="font-semibold">{c.point}</p>
+        {c.wrong && <p className="text-muted">{c.wrong}</p>}
       </div>
 
       {(wikis.length > 0 || chips.length > 0) && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-muted">
           {wikis.map((w) => (
-            <Link
-              key={w.slug}
-              href={`/wiki/${w.slug}`}
-              className="inline-flex h-[22px] items-center rounded-md border border-line px-2 text-[12px] hover:bg-sunken"
-            >
+            <Link key={w.slug} href={`/wiki/${w.slug}`} className="underline underline-offset-3 hover:text-ink">
               {w.title}
             </Link>
           ))}
@@ -177,47 +131,38 @@ function CautionCard({ c, due, highlight }: { c: Caution; due?: boolean; highlig
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-faint">
-          {c.by && <span>{c.by}</span>}
-          {c.by && <span>·</span>}
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <p className={clsx(smallClass, "flex-1 max-md:basis-full")}>
+          {c.by && `${c.by} · `}
           {href ? (
-            <Link href={href} className="hover:text-ink hover:underline">
+            <Link href={href} className="underline underline-offset-3 hover:text-ink">
               {SOURCE_LABEL[c.source.kind]}
             </Link>
           ) : (
-            <span>{SOURCE_LABEL[c.source.kind]}</span>
+            SOURCE_LABEL[c.source.kind]
           )}
-          <span>·</span>
-          <span className="tabular">{fmt(c.createdAt, "M월 d일")}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {c.archived ? (
-            <Button size="sm" variant="ghost" onClick={() => updateCaution(c.id, (x) => ({ ...x, archived: false }))}>
-              <RotateCcw className="size-3.5" /> 다시 알리기
-            </Button>
-          ) : (
-            <>
-              {due && (
-                <Button size="sm" onClick={() => reviewCaution(c.id)}>
-                  <Check className="size-3.5" /> 다시 봤어요
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => updateCaution(c.id, (x) => ({ ...x, archived: true }))}>
-                익혔어요
+          {` · ${dayLabel(c.createdAt)}`}
+          {!c.archived && ` · ${c.review.intervalDays}일마다`}
+        </p>
+        {c.archived ? (
+          <Button size="sm" onClick={() => updateCaution(c.id, (x) => ({ ...x, archived: false }))}>
+            <RotateCcw /> 다시 알리기
+          </Button>
+        ) : (
+          <>
+            {due && (
+              <Button size="sm" onClick={() => reviewCaution(c.id)}>
+                <Check /> 다시 봤어요
               </Button>
-            </>
-          )}
-          <button
-            type="button"
-            aria-label="삭제"
-            title="삭제"
-            onClick={() => deleteCaution(c.id)}
-            className="grid size-8 place-items-center rounded-md text-faint hover:bg-sunken hover:text-danger"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
-        </div>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => updateCaution(c.id, (x) => ({ ...x, archived: true }))}>
+              익혔어요
+            </Button>
+          </>
+        )}
+        <IconButton label="삭제" onClick={() => deleteCaution(c.id)} className="-mr-2">
+          <Trash2 />
+        </IconButton>
       </div>
     </li>
   );

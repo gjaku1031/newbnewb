@@ -3,65 +3,43 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { Bot, Check, ChevronDown, ChevronRight, Loader2, MessageSquarePlus, X } from "lucide-react";
-import type { Source, WikiPage } from "@/lib/types";
-import { FileIcon, SourceTypeBadge, fileLabel } from "./badges";
+import { Check, ChevronLeft, ChevronRight, Loader2, MessageSquarePlus, TriangleAlert, X } from "lucide-react";
 import { CautionBox } from "@/components/caution/CautionBox";
-import { cautionsForWiki, useCautions } from "@/lib/cautionStore";
-import type { Revision, RevisionStatus, RevisionSummary, WikiComment } from "@/lib/wikiTypes";
-import { fmt } from "@/lib/date";
-import { diffLines, diffStats } from "@/lib/diff";
-import { Markdown, extractHeadings } from "@/lib/markdown";
-import { Button } from "@/components/ui";
+import { Button, Group, IconButton, listClass, Note, Pill, rowClass, smallClass } from "@/components/ui";
 import { useClaudeEnabled, useSources, useTitleOf } from "@/components/workspace/hooks";
-import { DiffView } from "./DiffView";
+import { cautionsForWiki, useCautions } from "@/lib/cautionStore";
+import { dayLabel, fmt } from "@/lib/date";
+import { extractHeadings, Markdown } from "@/lib/markdown";
+import type { Source, WikiPage } from "@/lib/types";
+import type { Revision, RevisionStatus, RevisionSummary, WikiComment } from "@/lib/wikiTypes";
+import { SourceName } from "./badges";
+import { CommentsPanel, type Draft } from "./CommentsPanel";
+import { diffCount, DiffView } from "./DiffView";
+import { loadHistory, useHistory } from "./history";
 import { IssueBox } from "./IssueBox";
 import { OnThisPage } from "./OnThisPage";
-import { CommentsPanel, type Draft } from "./CommentsPanel";
-import {
-  applyRevision,
-  cancelRevision,
-  commentsOf,
-  effectivePage,
-  openComments,
-  pendingRevisions,
-  requestClaudeEdit,
-  useWiki,
-} from "./store";
-import { loadHistory, useHistory } from "./history";
+import { applyRevision, cancelRevision, commentsOf, effectivePage, openComments, pendingRevisions, requestClaudeEdit, useWiki } from "./store";
+import { WikiTocButton } from "./WikiNav";
 
-const STATUS: Record<RevisionStatus, { label: string; cls: string }> = {
-  applied: { label: "반영됨", cls: "bg-ok-soft text-ok" },
-  pending: { label: "확인 대기", cls: "bg-warn-soft text-warn" },
-  reviewing: { label: "검토 중", cls: "bg-info-soft text-info" },
-  cancelled: { label: "취소", cls: "bg-sunken text-faint" },
+const STATUS: Record<RevisionStatus, readonly [label: string, tone?: "ok" | "danger"]> = {
+  applied: ["반영됨", "ok"],
+  pending: ["확인 대기", "danger"],
+  reviewing: ["검토 중"],
+  cancelled: ["취소"],
 };
-
-function StatusPill({ status }: { status: RevisionStatus }) {
-  const s = STATUS[status];
-  return (
-    <span
-      className={clsx(
-        "inline-flex h-[20px] shrink-0 items-center rounded-full px-2 text-[11.5px] font-semibold",
-        s.cls,
-      )}
-    >
-      {s.label}
-    </span>
-  );
-}
 
 const author = (r: Revision) => (r.author === "me" ? "나" : "Claude");
 
-/* 넓은 화면이면 주석 목록을 오른쪽 열에, 아니면 본문 아래에 */
+/** 오른쪽 칸이 있는 폭인지 (globals.css의 2xl). 주석 목록을 오른쪽 칸에, 아니면 본문 아래에 둔다 */
+const WIDE = "(width >= 82.5rem)";
 function useWide() {
   return useSyncExternalStore(
     (cb) => {
-      const mq = window.matchMedia("(min-width: 1280px)");
+      const mq = window.matchMedia(WIDE);
       mq.addEventListener("change", cb);
       return () => mq.removeEventListener("change", cb);
     },
-    () => window.matchMedia("(min-width: 1280px)").matches,
+    () => window.matchMedia(WIDE).matches,
     () => true,
   );
 }
@@ -126,7 +104,8 @@ export function WikiArticle({
   const [requesting, setRequesting] = useState(false);
   const [justApplied, setJustApplied] = useState<string | null>(null);
   const [sel, setSel] = useState<{ quote: string; line: number; x: number; y: number } | null>(null);
-  const [hover, setHover] = useState<{ line: number; top: number; text: string } | null>(null);
+  /** 눌러서 '주석' 버튼을 띄운 문단 (터치 화면에는 올려놓기가 없다) */
+  const [picked, setPicked] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   // 본문에서 글자를 선택하면 '주석' 버튼 (마우스·터치 모두)
@@ -182,6 +161,7 @@ export function WikiArticle({
   const startComment = (anchor: WikiComment["anchor"]) => {
     setDraft({ anchor, text: "" });
     setSel(null);
+    setPicked(null);
     window.getSelection()?.removeAllRanges();
   };
 
@@ -198,7 +178,7 @@ export function WikiArticle({
     if (!c.anchor) return;
     bodyRef.current
       ?.querySelector(`[data-line="${c.anchor.line}"]`)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      ?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
   };
 
   const applied = justApplied ? revs.find((r) => r.id === justApplied && r.status === "applied") : undefined;
@@ -213,169 +193,138 @@ export function WikiArticle({
       onFocus={focusComment}
       requesting={requesting}
       onRequest={request}
+      blocked={claude ? undefined : "Claude API 키가 없어 반영할 수 없어요 (설정 → Claude API)"}
     />
   );
 
+  const link = "underline underline-offset-3";
+  const spinner = <Loader2 aria-hidden className="size-5 shrink-0 motion-safe:animate-spin" strokeWidth={1.6} />;
+
   return (
-    <div className="flex gap-10 px-6 pt-8 pb-20 lg:px-12 lg:pt-10">
-      {/* 하이라이트 색 */}
-      <style>{`::highlight(wiki-comment){background-color:color-mix(in srgb,var(--warn) 26%,transparent)}::highlight(wiki-comment-active){background-color:color-mix(in srgb,var(--warn) 55%,transparent)}`}</style>
+    <div className="px-5 pt-3 pb-[calc(120px+env(safe-area-inset-bottom))] md:px-8 md:pt-6 md:pb-25 lg:px-12 lg:pt-8">
+      <style>{`::highlight(wiki-comment){background-color:color-mix(in srgb,var(--accent) 30%,transparent)}::highlight(wiki-comment-active){background-color:color-mix(in srgb,var(--accent) 58%,transparent)}`}</style>
 
-      <article className="min-w-0 max-w-[720px] flex-1">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <nav aria-label="위치" className="flex flex-wrap items-center gap-1 text-[13px] text-muted">
-            <Link href="/wiki" className="hover:text-ink">
-              위키
-            </Link>
-            <ChevronRight className="size-3.5 text-faint" />
-            <span>{page.category}</span>
-            <ChevronRight className="size-3.5 text-faint" />
-            <span className="text-ink">{page.title}</span>
-          </nav>
-          <div className="flex shrink-0 gap-2">
-            <Button size="sm" onClick={() => startComment(null)}>
-              <MessageSquarePlus className="size-3.5" /> 주석
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={request}
-              disabled={open.length === 0 || requesting || !claude}
-              title={claude ? undefined : "Claude API 키가 없어 반영할 수 없어요 (설정 → Claude API)"}
-            >
-              {requesting ? <Loader2 className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
-              Claude에게 반영 요청{open.length > 0 && <span className="tabular">({open.length})</span>}
-            </Button>
-          </div>
-        </div>
+      <div className="mb-5 flex min-h-11 items-center gap-1.5 text-[15px] text-muted md:pr-[150px]">
+        <nav aria-label="위치" className="flex min-w-0 flex-1 items-center gap-1.5">
+          <Link href="/wiki" className="-ml-1.5 inline-flex min-h-11 items-center gap-1 rounded-[10px] px-1.5 hover:bg-sunken">
+            <ChevronLeft aria-hidden className="size-[18px] md:hidden" strokeWidth={1.6} />
+            위키
+          </Link>
+          <ChevronRight aria-hidden className="size-[18px] max-md:hidden" strokeWidth={1.6} />
+          <span className="max-md:hidden">{page.category}</span>
+        </nav>
+        <WikiTocButton />
+      </div>
 
-        <h1 className="mt-4 text-[32px] leading-tight font-bold tracking-[-0.025em]">
-          {number && <span className="mr-2.5 text-faint tabular">{number}</span>}
-          {page.title}
-        </h1>
-        <p className="mt-3 text-[17px] leading-relaxed text-muted">{page.summary}</p>
-        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-5 text-[12.5px] text-faint">
-          <span>{fmt(page.updatedAt, "yyyy년 M월 d일")} 갱신</span>
-          {latestApplied && (
-            <>
-              <span>·</span>
-              <span className="tabular">v{latestApplied.version}</span>
-            </>
+      <div className="flex flex-col gap-7.5 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_300px] 2xl:items-start 2xl:gap-12">
+        <article className="flex min-w-0 flex-col gap-6.5">
+          <header>
+            <h1 className="text-[28px] md:text-[34px]">
+              {number && <span className="text-muted tabular">{number} </span>}
+              {page.title}
+            </h1>
+            <p className="mt-2 text-[1.06em] text-muted">{page.summary}</p>
+            <div className="mt-2.5 flex flex-wrap gap-x-3.5 gap-y-0.5 text-[14px] text-muted">
+              <span>{dayLabel(page.updatedAt)} 갱신</span>
+              {latestApplied && <span className="tabular">v{latestApplied.version}</span>}
+              {page.sourceIds.length > 0 && (
+                <a href="#sources" className={link}>
+                  근거 {page.sourceIds.length}개
+                </a>
+              )}
+              <a href="#comments" className={link}>
+                주석 {open.length}개
+              </a>
+              <span>
+                다음 복습 {dayLabel(page.review.nextReview)} ({page.review.intervalDays}일마다)
+              </span>
+            </div>
+          </header>
+
+          {requesting && (
+            <Note tone="accent" role="status">
+              <p className="flex items-center gap-2.5">{spinner} Claude가 주석 {open.length}개를 읽고 고치는 중이에요</p>
+            </Note>
           )}
-          <span>·</span>
-          <a href="#sources" className="hover:text-ink hover:underline">
-            근거 {page.sourceIds.length}개
-          </a>
-          <span>·</span>
-          <span>
-            다음 복습 {fmt(page.review.nextReview, "M월 d일")} ({page.review.intervalDays}일마다)
-          </span>
-        </div>
 
-        {requesting && (
-          <div className="mt-6 flex items-center gap-2.5 rounded-xl border border-info/30 bg-info-soft px-4 py-3 text-[13.5px] text-info">
-            <Loader2 className="size-4 animate-spin" />
-            <span className="font-semibold">Claude 수정 중</span>
-            <span className="text-muted">· 주석 {open.length}개</span>
-          </div>
-        )}
+          {inFlight.map((r) => (
+            <ReviewCard
+              key={r.id}
+              r={r}
+              full={revs.find((x) => x.id === r.id)}
+              comments={s.comments}
+              onApply={() => {
+                applyRevision(r.id);
+                setJustApplied(r.id);
+              }}
+              onCancel={() => cancelRevision(r.id)}
+            />
+          ))}
 
-        {inFlight.map((r) => (
-          <ReviewCard
-            key={r.id}
-            r={r}
-            full={revs.find((x) => x.id === r.id)}
-            comments={s.comments}
-            onApply={() => {
-              applyRevision(r.id);
-              setJustApplied(r.id);
+          {applied && (
+            <Note tone="ok" role="status">
+              <p className="flex items-center gap-2.5">
+                <Check aria-hidden className="size-5 shrink-0 text-ok" strokeWidth={1.6} />
+                <span className="min-w-0 flex-1">
+                  v{applied.version} 반영됨 · {applied.message}
+                </span>
+                <IconButton label="닫기" onClick={() => setJustApplied(null)} className="-my-2 -mr-2">
+                  <X />
+                </IconButton>
+              </p>
+            </Note>
+          )}
+
+          {page.issues?.map((issue, i) => <IssueBox key={i} issue={issue} />)}
+
+          <CautionBox list={cautions} />
+
+          {/* 글자를 선택하거나 문단을 가리키면 '주석' 버튼이 나온다 */}
+          <div
+            ref={bodyRef}
+            onClick={(e) => {
+              if ((e.target as Element).closest("a, button") || !window.getSelection()?.isCollapsed) return;
+              const line = (e.target as Element).closest<HTMLElement>("[data-line]")?.dataset.line;
+              setPicked(line === undefined || Number(line) === picked ? null : Number(line));
             }}
-            onCancel={() => cancelRevision(r.id)}
-          />
-        ))}
-
-        {applied && (
-          <div className="mt-6 flex items-center gap-2 rounded-xl border border-ok/30 bg-ok-soft px-4 py-3 text-[13.5px] text-ok">
-            <Check className="size-4" />
-            <span className="font-semibold">반영됨</span>
-            <span className="tabular">v{applied.version}</span>
-            <span className="text-muted">· {applied.message}</span>
-            <button
-              type="button"
-              aria-label="닫기"
-              onClick={() => setJustApplied(null)}
-              className="ml-auto grid size-6 place-items-center rounded text-muted hover:text-ink"
-            >
-              <X className="size-3.5" />
-            </button>
+          >
+            <Markdown
+              source={page.body}
+              picked={picked}
+              active={comments.find((c) => c.id === activeId)?.anchor?.line}
+              tool={(line, quote) => (
+                <button type="button" aria-label={`‘${quote.length > 24 ? `${quote.slice(0, 24)}…` : quote}’에 주석`} onClick={() => startComment({ quote, line })} className="comment-here">
+                  <MessageSquarePlus aria-hidden className="size-4" strokeWidth={1.6} /> 주석
+                </button>
+              )}
+            />
           </div>
-        )}
 
-        {page.issues?.length ? (
-          <div className="mt-6 space-y-2">
-            {page.issues.map((issue, i) => (
-              <IssueBox key={i} issue={issue} />
-            ))}
-          </div>
-        ) : null}
+          {!wide && panel}
 
-        <CautionBox list={cautions} />
+          <SourceList ids={page.sourceIds} />
 
-        {/* 본문 — 선택하면 주석, 문단에 마우스를 올리면 말풍선 */}
-        <div
-          ref={bodyRef}
-          className="relative mt-7 text-[15.5px]"
-          onMouseMove={(e) => {
-            const block = (e.target as Element).closest?.("[data-line]") as HTMLElement | null;
-            if (!block || !bodyRef.current?.contains(block)) return;
-            const line = Number(block.dataset.line);
-            if (hover?.line === line) return;
-            const top = block.getBoundingClientRect().top - bodyRef.current.getBoundingClientRect().top;
-            setHover({ line, top, text: (block.textContent ?? "").trim() });
-          }}
-          onMouseLeave={() => setHover(null)}
-        >
-          <Markdown source={page.body} />
-          {hover && (
-            <button
-              type="button"
-              aria-label="이 문단에 주석"
-              onClick={() => startComment({ quote: hover.text, line: hover.line })}
-              style={{ top: hover.top }}
-              className="absolute -left-10 hidden size-7 place-items-center rounded-md border border-line bg-surface text-muted shadow-card hover:text-accent-ink md:grid"
-            >
-              <MessageSquarePlus className="size-3.5" />
-            </button>
-          )}
-        </div>
+          <History revs={history.revisions} failed={history.failed} onRetry={() => loadHistory(base.slug)} comments={s.comments} />
 
-        <SourceList ids={page.sourceIds} />
+          {after}
+        </article>
 
-        {!wide && <div className="mt-10">{panel}</div>}
-
-        <History revs={history.revisions} failed={history.failed} onRetry={() => loadHistory(base.slug)} comments={s.comments} />
-
-        {after}
-      </article>
-
-      <aside className="hidden w-[300px] shrink-0 xl:block">
-        <div className="sticky top-8 max-h-[calc(100dvh-4rem)] space-y-7 overflow-y-auto pb-6">
+        <aside className="flex flex-col gap-6.5 2xl:sticky 2xl:top-8 2xl:-m-1 2xl:max-h-[calc(100dvh-4rem)] 2xl:overflow-y-auto 2xl:p-1">
           {wide && panel}
           <OnThisPage headings={extractHeadings(page.body, titleOf)} />
           {aside}
-        </div>
-      </aside>
+        </aside>
+      </div>
 
-      {/* 선택 영역 아래 '주석' 버튼 */}
       {sel && (
         <button
           type="button"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => startComment({ quote: sel.quote, line: sel.line })}
-          style={{ left: sel.x, top: sel.y + 8 }}
-          className="fixed z-40 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-lg bg-ink px-3 text-[13.5px] font-medium text-bg shadow-pop"
+          style={{ left: `clamp(60px, ${sel.x}px, calc(100vw - 60px))`, top: sel.y + 8 }}
+          className="fixed z-30 inline-flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-xl bg-btn px-3.5 text-[15px] font-medium text-on-btn"
         >
-          <MessageSquarePlus className="size-4" /> 주석
+          <MessageSquarePlus aria-hidden className="size-5" strokeWidth={1.6} /> 주석
         </button>
       )}
     </div>
@@ -394,50 +343,34 @@ function SourceList({ ids }: { ids: string[] }) {
     .sort((a, b) => TRUST_ORDER.indexOf(a.type) - TRUST_ORDER.indexOf(b.type));
   if (list.length === 0) return null;
   return (
-    <section id="sources" className="mt-12 scroll-mt-20 lg:scroll-mt-6">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold">
-        원본 문서 <span className="text-[13px] font-normal text-faint tabular">{list.length}</span>
-      </h2>
-      <ul className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
+    <Group id="sources" title={`원본 문서 ${list.length}`} className="scroll-mt-6">
+      <ul className={listClass}>
         {list.map((s) => (
-          <li key={s.id} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
-            <FileIcon type={s.fileType} />
-            <span className="min-w-0 flex-1">
-              {s.hasText ? (
-                <a href={`/api/sources/${s.id}/text`} title="저장한 글자 내려받기" className="block truncate text-[13.5px] font-medium hover:text-accent-ink hover:underline">
-                  {s.title}
-                </a>
-              ) : (
-                <span className="block truncate text-[13.5px] font-medium">{s.title}</span>
-              )}
-              <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-faint">
-                <SourceTypeBadge type={s.type} />
-                <span>{fileLabel(s.fileType)}</span>
-                <span>·</span>
-                <span className="tabular">{fmt(s.addedAt, "yyyy. M. d.")}</span>
-              </span>
-            </span>
+          <li key={s.id} className={rowClass}>
+            <div className="min-w-0 flex-1">
+              <SourceName source={s} day={dayLabel(s.addedAt)} />
+            </div>
           </li>
         ))}
       </ul>
-    </section>
+    </Group>
   );
 }
 
+/** 주석마다 무엇을 어떻게 고쳤는지 */
 function EditNotes({ r, comments }: { r: Revision; comments: WikiComment[] }) {
   if (!r.edits?.length) return null;
   return (
-    <ul className="space-y-1.5">
+    <ul className="flex flex-col gap-2">
       {r.edits.map((e) => {
-        const c = comments.find((x) => x.id === e.commentId);
+        const comment = comments.find((x) => x.id === e.commentId);
+        const Icon = e.applied ? Check : X;
         return (
-          <li key={e.commentId} className="flex gap-2 text-[12.5px]">
-            <span className={clsx("mt-0.5 shrink-0", e.applied ? "text-ok" : "text-faint")}>
-              {e.applied ? <Check className="size-3.5" /> : <X className="size-3.5" />}
-            </span>
+          <li key={e.commentId} className="flex gap-2.5">
+            <Icon aria-label={e.applied ? "반영함" : "반영 안 함"} className={clsx("mt-1 size-[18px] shrink-0", e.applied ? "text-ok" : "text-muted")} strokeWidth={1.6} />
             <span className="min-w-0">
-              {c && <span className="text-muted">“{c.text}” </span>}
-              <span className={e.applied ? "text-ink" : "text-faint"}>{e.note}</span>
+              {comment && <span className={clsx(smallClass, "block")}>“{comment.text}”</span>}
+              <span className={clsx(!e.applied && "text-muted")}>{e.note}</span>
             </span>
           </li>
         );
@@ -445,6 +378,8 @@ function EditNotes({ r, comments }: { r: Revision; comments: WikiComment[] }) {
     </ul>
   );
 }
+
+const REF = { source: "원본", self: "이 페이지", page: "위키" } as const;
 
 function ReviewCard({
   r,
@@ -462,71 +397,63 @@ function ReviewCard({
 }) {
   const [showDiff, setShowDiff] = useState(false);
 
-  if (r.status === "reviewing") {
+  if (r.status === "reviewing")
     return (
-      <div className="mt-6 flex items-center gap-2.5 rounded-xl border border-info/30 bg-info-soft px-4 py-3 text-[13.5px] text-info">
-        <Loader2 className="size-4 animate-spin" />
-        <span className="font-semibold">Claude 검토 중</span>
-        <span className="tabular">v{r.version}</span>
-        <span className="text-muted">· {r.message}</span>
-      </div>
+      <Note tone="accent" role="status">
+        <p className="flex items-center gap-2.5">
+          <Loader2 aria-hidden className="size-5 shrink-0 motion-safe:animate-spin" strokeWidth={1.6} />
+          <span>
+            Claude가 v{r.version} 검토 중 · {r.message}
+          </span>
+        </p>
+      </Note>
     );
-  }
 
   return (
-    <section className="mt-6 overflow-hidden rounded-xl border border-warn/40 bg-surface">
-      <div className="flex flex-wrap items-center gap-2 bg-warn-soft px-4 py-2.5 text-[13.5px]">
-        <span className="font-semibold text-warn">모순 {r.conflicts.length}건 · 반영 보류</span>
-        <span className="text-warn tabular">v{r.version}</span>
-        <span className="text-muted">· {r.message}</span>
-      </div>
-
-      <ul className="divide-y divide-line">
-        {r.conflicts.map((c, i) => (
-          <li key={i} className="px-4 py-3 text-[13px]">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="rounded bg-sunken px-1.5 py-0.5 text-[11.5px] text-muted">
-                {c.ref.kind === "source" ? "원본" : c.ref.kind === "self" ? "이 페이지" : "위키"}
-              </span>
-              {c.ref.kind === "page" && c.ref.slug ? (
-                <Link href={`/wiki/${c.ref.slug}`} className="font-medium hover:text-accent-ink hover:underline">
-                  {c.ref.title}
-                </Link>
-              ) : (
-                <span className="font-medium">{c.ref.title}</span>
-              )}
-              <span className="font-semibold text-warn">{c.reason}</span>
+    <Note tone="danger" icon={TriangleAlert} title={`모순 ${r.conflicts.length}건이 있어 반영하지 않았어요`} aria-label="변경 확인">
+      <p className={smallClass}>
+        v{r.version} · {r.message}
+      </p>
+      {r.conflicts.map((c, i) => (
+        <div key={i} className="flex flex-col gap-2">
+          <p>
+            <Pill>{REF[c.ref.kind]}</Pill>{" "}
+            {c.ref.kind === "page" && c.ref.slug ? (
+              <Link href={`/wiki/${c.ref.slug}`} className="underline underline-offset-3">
+                {c.ref.title}
+              </Link>
+            ) : (
+              c.ref.title
+            )}{" "}
+            — {c.reason}
+          </p>
+          {[
+            ["지금 근거", c.excerpt],
+            ["바꾸려는 내용", c.changed],
+          ].map(([label, text]) => (
+            <div key={label} className="rounded-[10px] bg-surface px-3 py-2.5">
+              <span className="block text-[14px] font-medium text-muted">{label}</span>
+              {text}
             </div>
-            <div className="mt-2 grid gap-1">
-              <div className="rounded bg-sunken px-2.5 py-1.5 text-muted">{c.excerpt}</div>
-              <div className="rounded bg-warn-soft px-2.5 py-1.5">{c.changed}</div>
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      <div className="space-y-2 border-t border-line px-4 py-3">
-        {full && <EditNotes r={full} comments={comments} />}
-        <button
-          type="button"
-          onClick={() => setShowDiff((v) => !v)}
-          className="inline-flex items-center gap-1 text-[12.5px] font-medium text-muted hover:text-ink"
-        >
-          {showDiff ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          변경 내용
-        </button>
-        {showDiff && full && <DiffView before={full.before} after={full.after} />}
-      </div>
-
-      <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-sunken/40 px-4 py-3">
-        <Button variant="ghost" onClick={onCancel}>
+          ))}
+        </div>
+      ))}
+      {full && <EditNotes r={full} comments={comments} />}
+      {showDiff && full && <DiffView before={full.before} after={full.after} />}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button size="sm" variant="ghost" onClick={() => setShowDiff((v) => !v)} aria-expanded={showDiff} disabled={!full} className="max-md:w-full">
+          변경 내용 {showDiff ? "접기" : "보기"}
+          {full && <span className="tabular">({diffCount(full.before, full.after)})</span>}
+        </Button>
+        <span className="flex-1 max-md:hidden" />
+        <Button size="sm" onClick={onCancel} className="max-md:flex-1">
           취소
         </Button>
-        <Button variant="primary" onClick={onApply}>
-          <Check className="size-4" /> 그래도 반영
+        <Button size="sm" variant="primary" onClick={onApply} className="max-md:flex-1">
+          그래도 반영
         </Button>
       </div>
-    </section>
+    </Note>
   );
 }
 
@@ -544,65 +471,47 @@ function History({
 }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <section className="mt-12">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold">
-        변경 이력 {revs && <span className="text-[13px] font-normal text-faint tabular">{revs.length}</span>}
-      </h2>
+    <Group title={revs ? `변경 이력 ${revs.length}` : "변경 이력"}>
       {failed && (
-        <p role="alert" className="mt-3 flex items-center gap-2 text-[13px] text-danger">
-          변경 이력을 불러오지 못했어요.
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="text-danger">변경 이력을 불러오지 못했어요.</p>
           <Button size="sm" onClick={onRetry}>
             다시 불러오기
           </Button>
-        </p>
+        </div>
       )}
-      <ol className={clsx("mt-3 overflow-hidden rounded-xl border border-line bg-surface", !revs?.length && "hidden")}>
-        {(revs ?? []).map((r) => {
-          const isOpen = open === r.id;
-          const st = diffStats(diffLines(r.before.body, r.after.body));
-          return (
-            <li key={r.id} className="border-b border-line last:border-b-0">
-              <button
-                type="button"
-                onClick={() => setOpen(isOpen ? null : r.id)}
-                aria-expanded={isOpen}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] hover:bg-sunken/60"
-              >
-                {isOpen ? (
-                  <ChevronDown className="size-3.5 shrink-0 text-faint" />
-                ) : (
-                  <ChevronRight className="size-3.5 shrink-0 text-faint" />
-                )}
-                <span className="w-7 shrink-0 font-mono text-[12px] text-muted">v{r.version}</span>
-                <StatusPill status={r.status} />
-                <span
-                  className={clsx("min-w-0 flex-1 truncate", r.status === "cancelled" && "text-faint line-through")}
+      {!!revs?.length && (
+        <ol className={listClass}>
+          {revs.map((r) => {
+            const isOpen = open === r.id;
+            const [label, tone] = STATUS[r.status];
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => setOpen(isOpen ? null : r.id)}
+                  aria-expanded={isOpen}
+                  className="flex min-h-14 w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2 text-left text-[15px] -outline-offset-2 hover:bg-sunken"
                 >
-                  {r.message}
-                </span>
-                {!!r.commentIds?.length && (
-                  <span className="hidden shrink-0 rounded bg-sunken px-1.5 text-[11.5px] text-muted sm:inline">
-                    주석 {r.commentIds.length}
+                  <ChevronRight aria-hidden className={clsx("size-[18px] shrink-0 text-muted transition-transform", isOpen && "rotate-90")} strokeWidth={1.6} />
+                  <span className="tabular">v{r.version}</span>
+                  <span className={clsx("min-w-[140px] flex-1", r.status === "cancelled" && "text-muted line-through")}>{r.message}</span>
+                  <Pill tone={tone}>{label}</Pill>
+                  <span className={clsx(smallClass, "tabular max-md:w-full max-md:pl-7")}>
+                    {[r.commentIds?.length ? `주석 ${r.commentIds.length}` : "", diffCount(r.before, r.after), author(r), fmt(r.at, "M/d HH:mm")].filter(Boolean).join(" · ")}
                   </span>
+                </button>
+                {isOpen && (
+                  <div className="flex flex-col gap-2.5 px-3.5 pt-1 pb-4">
+                    <EditNotes r={r} comments={comments} />
+                    <DiffView before={r.before} after={r.after} />
+                  </div>
                 )}
-                <span className="shrink-0 text-[12px] tabular">
-                  <span className="text-ok">+{st.add}</span> <span className="text-danger">−{st.del}</span>
-                </span>
-                <span className="w-12 shrink-0 text-right text-[12px] text-muted">{author(r)}</span>
-                <span className="hidden w-[76px] shrink-0 text-right text-[12px] text-faint tabular sm:inline">
-                  {fmt(r.at, "M/d HH:mm")}
-                </span>
-              </button>
-              {isOpen && (
-                <div className="space-y-3 px-4 pb-4">
-                  <EditNotes r={r} comments={comments} />
-                  <DiffView before={r.before} after={r.after} />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Group>
   );
 }

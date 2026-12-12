@@ -68,20 +68,20 @@ test("위키: 확인 대기인 변경을 펼쳐 보고 반영하면 문서·이�
   await expect(page.getByRole("heading", { name: /확인 대기/ })).toContainText("4");
   await page.goto(`${server.origin}/wiki/${REPORT}`);
   const article = page.locator("article");
-  await expect(article.getByText("모순 1건 · 반영 보류")).toBeVisible();
+  await expect(article.getByText("모순 1건이 있어 반영하지 않았어요")).toBeVisible();
   await expect(history(page).getByRole("listitem")).toHaveCount(3);
-  await expect(history(page).getByRole("button", { name: /v3 확인 대기/ })).toContainText(/\+[1-9]/);
+  await expect(history(page).getByRole("button", { name: /v3.*확인 대기/ })).toContainText(/\+[1-9]/);
   await article.getByRole("button", { name: "변경 내용" }).click();
   await expect(article.getByText("마감 시각을 고쳤어요").first()).toBeVisible();
   await shot(page, "6-위키-확인-대기");
 
   await saves(page, "applyRevision", () => page.getByRole("button", { name: "그래도 반영" }).click());
-  await expect(article.getByText("반영 보류")).toHaveCount(0);
-  await expect(history(page).getByRole("button", { name: /v3 반영됨/ })).toBeVisible();
+  await expect(article.getByText("반영하지 않았어요")).toHaveCount(0);
+  await expect(history(page).getByRole("button", { name: /v3.*반영됨/ })).toBeVisible();
   await page.reload();
   await expect(article.getByText("v3").first()).toBeVisible();
   await expect(article).toContainText("16:30");
-  await history(page).getByRole("button", { name: /v3 반영됨/ }).click();
+  await history(page).getByRole("button", { name: /v3.*반영됨/ }).click();
   await history(page).scrollIntoViewIfNeeded();
   await expect(history(page).getByText("본문 변경 없음")).toHaveCount(0);
   await shot(page, "7-위키-반영-뒤-이력");
@@ -92,7 +92,7 @@ test("위키: 확인 대기인 변경을 펼쳐 보고 반영하면 문서·이�
 test("위키: 같은 문서의 변경 두 개 — 하나를 반영하면 나머지는 덮어쓰지 않고, 취소할 수 있다", async ({ app: page }) => {
   await page.goto(`${server.origin}/wiki/${CARD}`);
   const article = page.locator("article");
-  const card = (message: string) => article.locator("section").filter({ hasText: "반영 보류" }).filter({ hasText: message });
+  const card = (message: string) => article.locator("section").filter({ hasText: "반영하지 않았어요" }).filter({ hasText: message });
   await saves(page, "applyRevision", () => card("첫째").getByRole("button", { name: "그래도 반영" }).click());
   await expect(card("첫째")).toHaveCount(0);
   await saves(page, "applyRevision", () => card("둘째").getByRole("button", { name: "그래도 반영" }).click());
@@ -105,14 +105,14 @@ test("위키: 같은 문서의 변경 두 개 — 하나를 반영하면 나머�
 
   await saves(page, "cancelRevision", () => card("둘째").getByRole("button", { name: "취소" }).click());
   await page.reload();
-  await expect(history(page).getByRole("button", { name: /취소 둘째/ })).toBeVisible();
+  await expect(history(page).getByRole("button", { name: /둘째.*취소/ })).toBeVisible();
   await expect(article).toContainText("첫째 변경");
-  await expect(article.getByText("반영 보류")).toHaveCount(0);
+  await expect(article.getByText("반영하지 않았어요")).toHaveCount(0);
 });
 
 test("위키: 검토 중이면 가볍게 묻기만 하다가, 끝나면 화면이 바뀐다", async ({ app: page }) => {
   await page.goto(`${server.origin}/wiki/${ERP}`);
-  await expect(page.getByText("Claude 검토 중")).toBeVisible();
+  await expect(page.getByText(/Claude가 v\d+ 검토 중/)).toBeVisible();
   let heavy = 0;
   let light = 0;
   page.on("request", (r) => {
@@ -122,7 +122,7 @@ test("위키: 검토 중이면 가볍게 묻기만 하다가, 끝나면 화면�
   await expect.poll(() => light, { timeout: 15_000 }).toBeGreaterThan(2);
   expect(heavy).toBe(0);
   server.sql("update wiki_revisions set status = 'pending', updated_at = '2999-01-01 00:00:00.000' where id = 'rev-reviewing'");
-  await expect(page.getByText("반영 보류")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("반영하지 않았어요")).toBeVisible({ timeout: 15_000 });
   expect(heavy).toBe(1);
   // 이력도 새로 받는다
   await expect(history(page).getByRole("button", { name: /확인 대기/ })).toBeVisible();
@@ -145,7 +145,7 @@ test("위키: 이력을 못 받으면 알리고 다시 받을 수 있다", async
 test("주석: 달고 고치고 지운다", async ({ app: page }) => {
   await page.goto(`${server.origin}/wiki/${REPORT}`);
   const panel = page.getByRole("region", { name: "주석" });
-  await page.locator("article").getByRole("button", { name: "주석", exact: true }).click();
+  await panel.getByRole("button", { name: "문서에 주석" }).click();
   await panel.getByLabel("주석 내용").fill("예시를 하나 더 넣어 주세요");
   await saves(page, "addComment", () => panel.getByRole("button", { name: "추가", exact: true }).click());
   await page.reload();

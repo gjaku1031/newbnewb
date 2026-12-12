@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import clsx from "clsx";
-import { Bot, Check, Loader2, Pencil, Trash2 } from "lucide-react";
-import type { CommentStatus, WikiComment } from "@/lib/wikiTypes";
+import { Loader2, MessageSquarePlus, Pencil, Trash2 } from "lucide-react";
+import { Sheet } from "@/components/Sheet";
+import { Button, fieldClass, IconButton, Pill, smallClass } from "@/components/ui";
+import { usePhone } from "@/components/usePhone";
 import { fmt } from "@/lib/date";
-import { Button } from "@/components/ui";
+import type { WikiComment } from "@/lib/wikiTypes";
 import { addComment, deleteComment, updateComment } from "./store";
 
 export interface Draft {
@@ -15,22 +17,10 @@ export interface Draft {
   id?: string;
 }
 
-const STATUS: Record<CommentStatus, { label: string; cls: string } | null> = {
-  open: null,
-  requested: { label: "반영 요청됨", cls: "bg-info-soft text-info" },
-  applied: { label: "반영됨", cls: "bg-ok-soft text-ok" },
-};
+const quoteOf = (anchor: WikiComment["anchor"]) => <span className="line-clamp-2 text-[14px] text-accent-ink">{anchor ? anchor.quote : "문서 전체"}</span>;
+const box = "flex flex-col gap-1.5 rounded-btn border bg-surface px-3.5 py-3";
 
-function Quote({ anchor }: { anchor: WikiComment["anchor"] }) {
-  if (!anchor) return <span className="inline-flex rounded bg-sunken px-1.5 text-[11.5px] text-muted">문서 전체</span>;
-  return (
-    <div className="line-clamp-2 border-l-2 border-warn/70 pl-2 text-[12.5px] leading-snug text-muted">
-      {anchor.quote}
-    </div>
-  );
-}
-
-/** 구글 독스 댓글처럼: 주석 목록 + 작성창 + 한 번에 Claude에게 반영 요청 */
+/** 주석 목록 + 작성창(폰은 시트) + 한 번에 Claude에게 반영 요청 */
 export function CommentsPanel({
   slug,
   comments,
@@ -40,6 +30,7 @@ export function CommentsPanel({
   onFocus,
   requesting,
   onRequest,
+  blocked,
 }: {
   slug: string;
   comments: WikiComment[];
@@ -49,109 +40,78 @@ export function CommentsPanel({
   onFocus: (c: WikiComment) => void;
   requesting: boolean;
   onRequest: () => void;
+  /** 반영 요청을 할 수 없는 까닭 */
+  blocked?: string;
 }) {
+  const phone = usePhone();
   const [showClosed, setShowClosed] = useState(false);
   const open = comments.filter((c) => c.status === "open");
   const requested = comments.filter((c) => c.status === "requested");
   const closed = comments.filter((c) => c.status === "applied");
   const list = [...open, ...requested, ...(showClosed ? closed : [])];
+  const composer = draft && <Composer key={`${draft.id ?? "new"}-${draft.anchor?.line ?? "doc"}-${draft.anchor?.quote ?? ""}`} draft={draft} slug={slug} onDraft={onDraft} />;
 
   return (
-    <section aria-label="주석">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold">
-          주석 <span className="font-normal text-faint tabular">{open.length}</span>
-        </h2>
-        <Button size="sm" variant="primary" onClick={onRequest} disabled={open.length === 0 || requesting}>
-          {requesting ? <Loader2 className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
-          반영 요청
+    <section id="comments" aria-label="주석" className="flex scroll-mt-6 flex-col gap-2.5">
+      <div className="flex items-center gap-2">
+        <h2 className="flex-1 text-[15px] font-medium text-muted">주석 {open.length}</h2>
+        <Button size="sm" onClick={() => onDraft({ anchor: null, text: "" })}>
+          <MessageSquarePlus /> 문서에 주석
         </Button>
       </div>
 
-      <div className="mt-3 space-y-2">
-        {draft && !draft.id && (
-          <Composer
-            key={`new-${draft.anchor?.line ?? "doc"}-${draft.anchor?.quote ?? ""}`}
-            draft={draft}
-            slug={slug}
-            onDraft={onDraft}
-          />
-        )}
+      {phone && composer && (
+        <Sheet title="주석" onClose={() => onDraft(null)}>
+          {composer}
+        </Sheet>
+      )}
+      {!phone && draft && !draft.id && composer}
 
-        {list.map((c) =>
-          draft?.id === c.id ? (
-            <Composer key={c.id} draft={draft} slug={slug} onDraft={onDraft} />
-          ) : (
-            <div
-              key={c.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => onFocus(c)}
-              onKeyDown={(e) => e.key === "Enter" && onFocus(c)}
-              className={clsx(
-                "group cursor-pointer rounded-lg border bg-surface px-3 py-2.5 transition-colors",
-                activeId === c.id ? "border-warn/60 shadow-card" : "border-line hover:border-line-strong",
-                c.status === "applied" && "opacity-60",
+      {list.map((c) =>
+        !phone && draft?.id === c.id ? (
+          composer
+        ) : (
+          <div key={c.id} className={clsx(box, activeId === c.id ? "border-accent" : "border-line")}>
+            <button type="button" onClick={() => onFocus(c)} className="flex flex-col gap-1.5 text-left">
+              {quoteOf(c.anchor)}
+              <span className="whitespace-pre-wrap">{c.text}</span>
+            </button>
+            {c.note && <p className="text-[14px] text-warn">{c.note}</p>}
+            <div className="flex min-h-8 items-center gap-1.5 text-[14px] text-muted">
+              <span className="tabular">{fmt(c.at, "M/d HH:mm")}</span>
+              {c.status === "requested" && <Pill>반영 요청됨</Pill>}
+              {c.status === "applied" && <Pill tone="ok">반영됨</Pill>}
+              {c.status === "open" && (
+                <span className="-my-1.5 -mr-2 ml-auto flex">
+                  <IconButton label="주석 수정" onClick={() => onDraft({ id: c.id, anchor: c.anchor, text: c.text })}>
+                    <Pencil />
+                  </IconButton>
+                  <IconButton label="주석 삭제" onClick={() => deleteComment(c.id)}>
+                    <Trash2 />
+                  </IconButton>
+                </span>
               )}
-            >
-              <Quote anchor={c.anchor} />
-              <p className="mt-1.5 text-[13.5px] leading-snug whitespace-pre-wrap">{c.text}</p>
-              {c.note && <p className="mt-1 text-[12px] text-warn">{c.note}</p>}
-              <div className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
-                <span className="tabular">{fmt(c.at, "M/d HH:mm")}</span>
-                {STATUS[c.status] && (
-                  <span className={clsx("rounded-full px-1.5 py-px font-semibold", STATUS[c.status]!.cls)}>
-                    {STATUS[c.status]!.label}
-                  </span>
-                )}
-                {c.status === "open" && (
-                  <span className="ml-auto flex gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100">
-                    <button
-                      type="button"
-                      aria-label="주석 수정"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDraft({ id: c.id, anchor: c.anchor, text: c.text });
-                      }}
-                      className="grid size-6 place-items-center rounded hover:bg-sunken hover:text-ink"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="주석 삭제"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteComment(c.id);
-                      }}
-                      className="grid size-6 place-items-center rounded hover:bg-sunken hover:text-danger"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </span>
-                )}
-              </div>
             </div>
-          ),
-        )}
+          </div>
+        ),
+      )}
+      {list.length === 0 && !draft && <p className="text-muted">주석 없음</p>}
 
-        {list.length === 0 && !draft && (
-          <p className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-faint">
-            주석 없음
-          </p>
+      <Button variant="primary" onClick={onRequest} disabled={open.length === 0 || requesting || !!blocked}>
+        {requesting ? (
+          <>
+            <Loader2 className="motion-safe:animate-spin" /> Claude 수정 중
+          </>
+        ) : (
+          `Claude에게 반영 요청${open.length ? ` (${open.length})` : ""}`
         )}
-
-        {closed.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowClosed((v) => !v)}
-            className="inline-flex items-center gap-1 px-1 text-[12px] font-medium text-muted hover:text-ink"
-          >
-            <Check className="size-3.5" />
-            반영됨 {closed.length} {showClosed ? "숨기기" : "보기"}
-          </button>
-        )}
-      </div>
+      </Button>
+      {blocked && open.length > 0 && <p className={smallClass}>{blocked}</p>}
+      {closed.length > 0 && (
+        <Button size="sm" variant="ghost" onClick={() => setShowClosed((v) => !v)} aria-expanded={showClosed} className="self-start">
+          반영됨 {closed.length} {showClosed ? "숨기기" : "보기"}
+        </Button>
+      )}
     </section>
   );
 }
@@ -165,10 +125,11 @@ function Composer({ draft, slug, onDraft }: { draft: Draft; slug: string; onDraf
     onDraft(null);
   };
   return (
-    <div className="rounded-lg border border-accent/50 bg-surface px-3 py-2.5 shadow-card">
-      <Quote anchor={draft.anchor} />
+    <div className={clsx(box, "border-accent")}>
+      {quoteOf(draft.anchor)}
       <textarea
         autoFocus
+        data-autofocus
         aria-label="주석 내용"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -178,9 +139,9 @@ function Composer({ draft, slug, onDraft }: { draft: Draft; slug: string; onDraf
         }}
         rows={3}
         placeholder="어떻게 고쳐야 하는지"
-        className="mt-2 w-full resize-y rounded-md border border-line bg-bg px-2.5 py-2 text-[16px] leading-snug outline-none focus:border-accent md:text-[13.5px]"
+        className={clsx(fieldClass, "resize-y")}
       />
-      <div className="mt-2 flex justify-end gap-1.5">
+      <div className="flex justify-end gap-2.5">
         <Button size="sm" variant="ghost" onClick={() => onDraft(null)}>
           취소
         </Button>

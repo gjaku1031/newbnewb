@@ -49,7 +49,8 @@ test("형식마다 글자를 뽑아 저장하고, 새로고침 뒤에도 보이�
   await choose(page, Object.fromEntries(Object.entries(files).map(([name, [b]]) => [name, b])));
   for (const [name, [, text]] of Object.entries(files)) await expect(row(page, name)).toContainText(`글자 ${text.length}자`);
   await page.screenshot({ path: `${SHOTS}/13-문서-고른-뒤.png` });
-  await dialog(page).getByRole("button", { name: "동료 조언" }).click();
+  await dialog(page).getByRole("button", { name: /^자료 종류/ }).click();
+  await page.getByRole("option", { name: "동료 조언" }).click();
   await dialog(page).getByRole("button", { name: "7개 저장" }).click();
   await expect(dialog(page)).toContainText("문서 7개의 글자를 저장했어요");
   await expect(dialog(page)).toContainText("아직 위키로 정리하지는 않았어요");
@@ -122,7 +123,8 @@ test("읽는 데 끝이 없는 파일이어도 화면은 움직이고, 1분이 �
   await expect(row(page, "끝없는.docx")).toContainText("글자를 읽는 중");
   // 읽는 동안에도 누르면 바로 반응한다
   const started = Date.now();
-  await dialog(page).getByRole("button", { name: "메모", exact: true }).click();
+  await dialog(page).getByRole("button", { name: /^자료 종류/ }).click();
+  await page.getByRole("option", { name: "메모", exact: true }).click();
   expect(Date.now() - started).toBeLessThan(2_000);
   await new Promise((r) => setTimeout(r, 2_000));
   await expect(row(page, "끝없는.docx")).toContainText("글자를 읽는 중");
