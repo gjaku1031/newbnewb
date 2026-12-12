@@ -10,7 +10,7 @@ export interface RunnerKind<In = unknown, S extends z.ZodType = z.ZodType> {
   effort: "low" | "medium" | "high";
   /** 안 적으면 기본 모델 (claude.ts) */
   model?: string;
-  /** Claude가 Read로 읽을 수 있는 폴더 하나 (~ 가능). 안 적으면 도구가 하나도 없다 */
+  /** Claude가 Read로 읽을 수 있는 폴더 하나 (~ 가능). 홈이나 그 위 폴더는 거절된다. 안 적으면 도구가 하나도 없다 */
   readDir?: string;
   system: string;
   schema: S;
