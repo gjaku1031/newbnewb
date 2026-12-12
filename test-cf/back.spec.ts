@@ -162,6 +162,34 @@ test.describe("폰", () => {
     await title(page, "메모");
   });
 
+  test("드롭다운을 닫자마자 다시 열어도, 앞 것을 치우는 뒤로 가기에 새 것이 닫히지 않는다", async ({ app: page }) => {
+    // 바쁜 기기에서는 뒤로 가기가 늦게 끝난다
+    await page.addInitScript(() => {
+      const back = window.history.back.bind(window.history);
+      window.history.back = () => void setTimeout(back, 80);
+    });
+    await page.reload();
+    await tab(page, "작업");
+    await title(page, "작업");
+    for (const wait of [0, 1, 3, 8, 20, 60]) {
+      await page.getByRole("button", { name: /^보일 유형/ }).click();
+      await expect(page.getByRole("listbox", { name: "보일 유형" })).toBeVisible();
+      await page.waitForTimeout(100);
+      await page.evaluate((ms) => {
+        document.querySelector("dialog")!.close();
+        const next = [...document.querySelectorAll<HTMLElement>("main button")].find((b) => b.textContent!.startsWith("보일 진행"))!;
+        setTimeout(() => next.click(), ms);
+      }, wait);
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("listbox", { name: "보일 진행" }), `${wait}ms 뒤에 다시 열기`).toBeVisible();
+      await page.goBack();
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+      await at(page, "/tasks");
+    }
+    await page.goBack();
+    await title(page, "10월 30일 금요일");
+  });
+
   test("시트 안의 링크로 간 화면에서 뒤로 가면, 시트 없는 앞 화면이다", async ({ app: page }) => {
     await tab(page, "메모");
     await title(page, "메모");

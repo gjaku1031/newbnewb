@@ -4,7 +4,7 @@ import { useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { deleteItem, updateItem, useItem, useTags } from "@/lib/itemStore";
-import { isPlainClick, setSearch, useTrail } from "@/lib/trail";
+import { goBack, isPlainClick, setSearch, useTrail } from "@/lib/trail";
 import { toast } from "@/components/Toast";
 import { DetailPanel } from "./DetailPanel";
 
@@ -76,7 +76,7 @@ function Peek({ id }: { id: string }) {
     if (closing.current) return;
     closing.current = true;
     const [before, search] = from?.split("?") ?? [];
-    if (before === pathname && !new URLSearchParams(search).has(PARAM)) return window.history.back();
+    if (before === pathname && !new URLSearchParams(search).has(PARAM)) return goBack();
     const params = new URLSearchParams(window.location.search);
     params.delete(PARAM);
     setSearch(params);

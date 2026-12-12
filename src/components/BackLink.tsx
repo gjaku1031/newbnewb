@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { isPlainClick, useTrail } from "@/lib/trail";
+import { goBack, isPlainClick, useTrail } from "@/lib/trail";
 
 /** 들어온 곳의 이름. 여기 없으면(문서·질문 하나) '뒤로' */
 const PLACES: Record<string, string> = {
@@ -27,7 +27,7 @@ export function BackLink({ href, className }: { href: "/wiki" | "/questions"; cl
       onClick={(e) => {
         if (!inside || !isPlainClick(e)) return;
         e.preventDefault();
-        window.history.back();
+        goBack();
       }}
       className={clsx("-ml-1.5 inline-flex min-h-11 items-center gap-1 rounded-[10px] px-1.5 hover:bg-sunken", className)}
     >
