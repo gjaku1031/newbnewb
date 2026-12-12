@@ -23,7 +23,7 @@
 | `npm run cf:build` | 정적 화면 만들기 (`out/`) |
 | `npm run cf:migrate` | 로컬 D1에 표 만들기 |
 | `npm run cf:dev` | 로컬 workerd로 전체 띄우기 — http://localhost:8787 |
-| `npm run cf:invite` | 첫 Passkey용 초대 링크 (로컬 D1) |
+| `npm run cf:invite -- --role owner` | 첫 Passkey용 초대 링크 (로컬 D1) |
 | `npm run cf:generate` | `src/worker/db/schema.ts`를 고친 뒤 마이그레이션 SQL 만들기 |
 | `npm run test:cf` / `test:cf:e2e` | D1·HTTP 시험 / 브라우저 시험 (둘 다 먼저 `cf:build`, Docker 필요 없음) |
 | `npm run measure:cf` | 요청별 CPU 재기 (Linux) |
@@ -36,7 +36,7 @@
 ```bash
 APP_ORIGIN=http://localhost:3000 npm run cf:dev   # 데이터
 npm run dev                                       # 화면
-APP_ORIGIN=http://localhost:3000 npm run cf:invite
+APP_ORIGIN=http://localhost:3000 npm run cf:invite -- --role owner
 ```
 
 ## D1에서 지킬 것
@@ -74,8 +74,8 @@ APP_ORIGIN=http://localhost:3000 npm run cf:invite
 **초대 만들기** — 권한은 초대에 적혀 있고 등록하는 사람이 바꿀 수 없다. 링크는 한 번, 30분.
 
 ```bash
-npm run cf:invite -- --role study   # 공부만. 가운데 -- 를 빼면 오류로 멈춘다
-npm run cf:invite                   # 주인
+npm run cf:invite -- --role study   # 공부만. 권한이나 가운데 -- 를 빼면 멈춘다
+npm run cf:invite -- --role owner   # 주인
 ```
 
 **마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`, `0003_study`, `0004_jobs`까지 있다. 다음 번호는 `0005`.
@@ -105,7 +105,7 @@ npx wrangler d1 migrations apply newb --remote              # 배포보다 먼�
 npx wrangler d1 execute newb --remote --file <폴더>/study.sql   # 공부 자료 (저장소 밖). 넣는 동안 DB가 잠깐 멈춘다
 npx wrangler d1 execute newb --remote --json --command "$(cat <폴더>/study-check.sql)"   # 모든 줄의 ok가 1
 npx wrangler deploy
-APP_ORIGIN=https://newb.maekr.cloud npm run cf:invite -- --remote                  # 주인
+APP_ORIGIN=https://newb.maekr.cloud npm run cf:invite -- --remote --role owner     # 주인
 APP_ORIGIN=https://newb.maekr.cloud npm run cf:invite -- --remote --role study     # 공부만
 ```
 
