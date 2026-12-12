@@ -41,7 +41,7 @@ const test = base.extend<{ app: Page }>({
   app: async ({ page }, run) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => m.type() === "error" && !(m.location().url.endsWith("/api/workspace") && m.text().includes("401")) && errors.push(`${m.text()} ${m.location().url}`));
+    page.on("console", (m) => m.type() === "error" && !(m.location().url.endsWith("/api/auth/me") && m.text().includes("401")) && errors.push(`${m.text()} ${m.location().url}`));
     await addVirtualAuthenticator(page);
     await page.goto(`${server.origin}/?invite=${server.invite()}`);
     await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();

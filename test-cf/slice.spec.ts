@@ -36,8 +36,8 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
-    // 로그인 전 401은 정상
-    if (m.type() === "error" && !/\/api\/workspace/.test(m.location().url)) errors.push(`${m.text()} ${m.location().url}`);
+    // 로그인 전에 누구인지 묻는 요청의 401만 정상 (로그인 전에는 작업공간을 부르지 않는다)
+    if (m.type() === "error" && !(m.location().url.endsWith("/api/auth/me") && m.text().includes("401"))) errors.push(`${m.text()} ${m.location().url}`);
   });
   await addVirtualAuthenticator(page);
 
