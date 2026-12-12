@@ -111,7 +111,7 @@ export function TableView({
     ),
     tags: i.tags.flatMap((id) => tags.filter((t) => t.id === id)).map((t) => <ItemTagChip key={t.id} label={t.label} color={t.color} />),
     progress: i.subItems.length > 0 && (
-      <span className="flex items-center gap-2.5 text-[14px] text-muted tabular">
+      <span className="flex items-center gap-2.5 text-[14px] whitespace-nowrap text-muted tabular">
         <ProgressBar value={progress(i) ?? 0} className="md:w-16" />
         {i.subItems.filter((s) => s.done).length}/{i.subItems.length}
       </span>
