@@ -24,6 +24,7 @@
 | `npm run cf:generate` | `src/worker/db/schema.ts`를 고친 뒤 마이그레이션 SQL 만들기 |
 | `npm run test:cf` / `test:cf:e2e` | D1·HTTP 시험 / 브라우저 시험 (먼저 `cf:build`, Docker 필요 없음) |
 | `npm run measure:cf` | 요청별 CPU 재기 (Linux) |
+| `npm run measure:cf:login` | 새로 뜬 직후와 평소의 로그인 CPU 재기 (Linux) |
 
 `src/server`와 `src/app`의 `route.ts`·`ServerConsent.tsx`는 2단계에서 옮길 원본이다. 빌드에는 들어가지 않는다. 예전 `npm run test:e2e`는 서버가 화면을 그리던 때의 것이라 이제 맞지 않는다 (F에서 옮김).
 
@@ -83,6 +84,7 @@ A·B·C는 서로 다른 파일이라 나눠서 동시에 할 수 있다 (`rpc.t
 
 ## 위험한 곳
 
+- **새로 뜬 뒤 첫 로그인.** 무거운 것은 서명 계산(0.2ms 안팎)이 아니라 처음 부르는 코드를 준비하는 일이다. 그래서 로그인·세션 확인은 SQL을 직접 쓰고(drizzle·zod를 안 거침), 검증 라이브러리는 Worker가 뜰 때 미리 한 번 돌려 둔다 (`src/worker/warmup.ts`, 시작 CPU는 요청과 따로 1초까지). 로컬에서 같은 방법으로 잰 로그인 마침: 새로 뜬 직후 24.6 → 9.0ms, 평소 6.4 → 3.9ms (로컬 실행기·SQLite 몫 포함). 실제 주소에서는 다시 재야 한다.
 - **작업공간 응답 크기.** CPU가 데이터 양을 따라 는다. 가장 큰 몫은 모든 문서의 변경 이력 전문(before·after)이다 → B에서 문서를 열 때 따로 받게 바꾼다. 처리 중에 1.5초마다 전체를 다시 받는 것도 "바뀌었나"만 묻는 가벼운 요청으로 바꾼다.
 - **무거운 계산.** docx·hwp 글자 뽑기, zip 만들기는 요청당 10ms 안에 안 끝난다 → 브라우저에서 한다.
 - **Workflows도 단계당 CPU 10ms.** 읽기·Claude 호출·쓰기를 단계로 나눈다. Claude SDK와 큰 응답을 다루는 CPU를 먼저 재 본다. 단계가 주고받는 값은 1MiB까지라 원본 파일은 id로 넘긴다.

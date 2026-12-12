@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
@@ -8,8 +9,19 @@ import { connect } from "@/worker/db/client";
 import type { Env } from "@/worker/env";
 import { seedDemo } from "./seed";
 
+/** 이 번호부터 비어 있는 포트 — 다른 작업 폴더에서 같은 시험이 돌고 있으면 그쪽 서버에 요청을 보내게 된다 */
+async function freePort(from: number): Promise<number> {
+  const free = await new Promise<boolean>((done) => {
+    const probe = createServer();
+    probe.once("error", () => done(false));
+    probe.listen(from, "127.0.0.1", () => probe.close(() => done(true)));
+  });
+  return free ? from : freePort(from + 20);
+}
+
 /** 빈 D1과 함께 진짜 Worker를 로컬 workerd로 띄운다 (wrangler dev). 화면 파일(out/)은 먼저 빌드돼 있어야 한다. seed: 목데이터를 몇 벌 넣을지 (0 = 빈 DB) */
-export async function startServer(port: number, { seed = 0, args = [] }: { seed?: number; args?: string[] } = {}) {
+export async function startServer(preferredPort: number, { seed = 0, args = [] }: { seed?: number; args?: string[] } = {}) {
+  const port = await freePort(preferredPort);
   const state = mkdtempSync(join(tmpdir(), "newb-cf-"));
   const origin = `http://localhost:${port}`;
   const wrangler = (...args: string[]) =>

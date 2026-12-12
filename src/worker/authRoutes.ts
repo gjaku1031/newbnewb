@@ -22,10 +22,21 @@ const Credential = z.looseObject({
 });
 const RegisterStart = z.object({ invite: Invite });
 const RegisterFinish = z.object({ challengeId: ChallengeId, response: Credential, invite: Invite });
-const LoginFinish = z.object({ challengeId: ChallengeId, response: Credential });
+
+/** 위의 Credential과 같은 확인을 zod 없이 — 첫 로그인의 CPU를 아끼려고 (서명·도전값·주소는 SimpleWebAuthn이 검증) */
+export function parseLoginFinish(body: unknown) {
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const isId = (v: unknown) => typeof v === "string" && v.length >= 1 && v.length <= 1400;
+  if (!isObject(body) || typeof body.challengeId !== "string" || !/^[0-9a-f]{32}$/.test(body.challengeId)) return null;
+  const r = body.response;
+  if (!isObject(r) || !isId(r.id) || !isId(r.rawId) || r.type !== "public-key" || !isObject(r.clientExtensionResults)) return null;
+  if (!isObject(r.response) || typeof r.response.clientDataJSON !== "string" || r.response.clientDataJSON.length > 10_000) return null;
+  return { challengeId: body.challengeId, response: r as unknown as AuthenticationResponseJSON };
+}
 
 /** 로그인 전에도 부를 수 있어 본문을 작게 제한한다 */
 const MAX_AUTH_BODY = 64_000;
+const BAD_FORMAT = "요청 형식이 올바르지 않아요.";
 
 const routes: Record<string, (c: Ctx) => Promise<Response>> = {
   async "register/start"(c) {
@@ -45,7 +56,7 @@ const routes: Record<string, (c: Ctx) => Promise<Response>> = {
       deviceName: auth.deviceName(c.request.headers.get("User-Agent")),
     });
     // 초대로 등록했으면 바로 로그인
-    return signedIn ? ok(null) : startSession(c, passkeyId);
+    return signedIn ? ok(null) : sessionStarted(c, await auth.createSession(c.db, passkeyId));
   },
 
   async "login/start"(c) {
@@ -53,12 +64,10 @@ const routes: Record<string, (c: Ctx) => Promise<Response>> = {
   },
 
   async "login/finish"(c) {
-    const input = LoginFinish.parse(await readJson(c.request, MAX_AUTH_BODY));
-    const passkeyId = await auth.finishLogin(c.db, auth.relyingParty(c.env.APP_ORIGIN), {
-      challengeId: input.challengeId,
-      response: input.response as unknown as AuthenticationResponseJSON,
-    });
-    return startSession(c, passkeyId);
+    const input = parseLoginFinish(await readJson(c.request, MAX_AUTH_BODY));
+    if (!input) throw new auth.AuthError(BAD_FORMAT);
+    const { token } = await auth.finishLogin(c.db, auth.relyingParty(c.env.APP_ORIGIN), input);
+    return sessionStarted(c, token);
   },
 
   async logout(c) {
@@ -69,10 +78,7 @@ const routes: Record<string, (c: Ctx) => Promise<Response>> = {
 
 const ok = (data: unknown, cookie?: string) => json({ ok: true, data }, cookie ? { headers: { "Set-Cookie": cookie } } : {});
 
-async function startSession(c: Ctx, passkeyId: string) {
-  const token = await auth.createSession(c.db, passkeyId);
-  return ok(null, setSession(c.env.APP_ORIGIN, token, auth.SESSION_DAYS * 24 * 60 * 60));
-}
+const sessionStarted = (c: Ctx, token: string) => ok(null, setSession(c.env.APP_ORIGIN, token, auth.SESSION_DAYS * 24 * 60 * 60));
 
 /** 이 경로가 아니면 undefined */
 export async function authRoute(c: Ctx, path: string): Promise<Response | undefined> {
@@ -81,7 +87,7 @@ export async function authRoute(c: Ctx, path: string): Promise<Response | undefi
     return await routes[path](c);
   } catch (error) {
     if (error instanceof auth.AuthError) return json({ ok: false, error: error.message });
-    if (error instanceof z.ZodError) return json({ ok: false, error: "요청 형식이 올바르지 않아요." });
+    if (error instanceof z.ZodError) return json({ ok: false, error: BAD_FORMAT });
     throw error;
   }
 }

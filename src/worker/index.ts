@@ -9,6 +9,9 @@ import { callRpc } from "./rpc";
 import { sessionPasskey } from "./services/auth";
 import { settingsDetails } from "./services/settings";
 import { loadWorkspace } from "./services/workspace";
+import { warmUpLogin } from "./warmup";
+
+void warmUpLogin();
 
 /**
  * newb 서버 — 데이터만 다룬다. 화면은 정적 파일(out/)이고 여기서 그리지 않는다.

@@ -87,7 +87,7 @@ describe("도전값", () => {
     const { challengeId, options } = await auth.startLogin(db, rp);
     const response = device.login(options.challenge) as unknown as AuthenticationResponseJSON;
     const results = await Promise.allSettled(Array.from({ length: 5 }, () => auth.finishLogin(db, rp, { challengeId, response })));
-    expect(results.filter((r) => r.status === "fulfilled").map((r) => r.value)).toEqual([device.id]);
+    expect(results.filter((r) => r.status === "fulfilled").map((r) => r.value.passkeyId)).toEqual([device.id]);
   });
 
   it("등록용 도전값이나 만료된 도전값으로 로그인할 수 없다", async () => {

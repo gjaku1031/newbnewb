@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -10,15 +10,18 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { authChallenges, authInvites, authSessions, passkeys } from "../db/schema";
+import { authInvites, authSessions, passkeys } from "../db/schema";
 import { statement, type Db } from "../db/client";
-import { inSeconds, NOW } from "../db/time";
+import { inSeconds, inSecondsSql, NOW, NOW_SQL } from "../db/time";
 
 /**
  * Passkey 로그인 (1인용).
  * - 첫 Passkey는 CLI(npm run cf:invite)로 만든 1회용 초대로만 등록한다 — 공개 주소라 아무나 먼저 등록하지 못하게
  * - 그 뒤 기기 추가는 로그인한 상태에서
  * - 세션은 쿠키에 무작위 값, DB에는 그 SHA-256만 저장
+ *
+ * 로그인과 세션 확인은 SQL을 직접 쓴다. Worker가 새로 뜬 뒤 첫 로그인에서 가장 큰 몫이 서명 검증이 아니라
+ * drizzle로 문장을 조립하는 코드의 첫 실행이었다 (npm run measure:cf:login). 왕복도 시작 1번, 마침 2번으로 묶는다.
  */
 
 export class AuthError extends Error {}
@@ -69,26 +72,27 @@ const INVITE_INVALID = "초대 링크가 없거나 이미 쓰였거나 만료됐
 /* ───────── 도전값 ───────── */
 
 async function saveChallenge(db: Db, purpose: "register" | "login", challenge: string) {
+  const d1 = db.$client;
   const id = randomBytes(16).toString("hex");
   // 세는 것과 넣는 것을 한 문장으로 — 동시에 몰려도 한도를 넘지 않는다
-  const [, saved] = await db.batch([
-    db.delete(authChallenges).where(lte(authChallenges.expiresAt, NOW)),
-    statement(db, sql`insert into ${authChallenges} (id, challenge, purpose, expires_at)
-      select ${id}, ${challenge}, ${purpose}, ${inSeconds(CHALLENGE_MINUTES * 60)}
-      where (select count(*) from ${authChallenges}) < ${MAX_LIVE_CHALLENGES}`),
+  const [, saved] = await d1.batch([
+    d1.prepare(`delete from auth_challenges where expires_at <= ${NOW_SQL}`),
+    d1
+      .prepare(
+        `insert into auth_challenges (id, challenge, purpose, expires_at)
+         select ?, ?, ?, ${inSecondsSql(CHALLENGE_MINUTES * 60)} where (select count(*) from auth_challenges) < ${MAX_LIVE_CHALLENGES}`,
+      )
+      .bind(id, challenge, purpose),
   ]);
   if (saved.meta.changes !== 1) throw new AuthError("요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요.");
   return id;
 }
 
-/** 도전값을 꺼내면서 지운다 — 한 문장이라 같은 응답이 동시에 두 번 와도 한쪽만 값을 받는다 */
-async function takeChallenge(db: Db, id: string, purpose: "register" | "login") {
-  const [row] = await db
-    .delete(authChallenges)
-    .where(and(eq(authChallenges.id, id), eq(authChallenges.purpose, purpose), gt(authChallenges.expiresAt, NOW)))
-    .returning({ challenge: authChallenges.challenge });
-  return row?.challenge ?? null;
-}
+/** 도전값을 꺼내면서 지우는 문장 — 한 문장이라 같은 응답이 동시에 두 번 와도 한쪽만 값을 받는다 */
+const takeChallenge = (db: Db, id: string, purpose: "register" | "login") =>
+  db.$client
+    .prepare(`delete from auth_challenges where id = ? and purpose = ? and expires_at > ${NOW_SQL} returning challenge`)
+    .bind(id, purpose);
 
 const CHALLENGE_GONE = "시간이 지났어요. 처음부터 다시 시도해 주세요.";
 
@@ -128,7 +132,7 @@ export async function finishRegistration(
   input: { challengeId: string; response: RegistrationResponseJSON; signedIn: boolean; invite?: string; deviceName: string },
 ) {
   if (!input.signedIn && !(await inviteUsable(db, input.invite))) throw new AuthError(INVITE_INVALID);
-  const challenge = await takeChallenge(db, input.challengeId, "register");
+  const challenge = await takeChallenge(db, input.challengeId, "register").first<string>("challenge");
   if (!challenge) throw new AuthError(CHALLENGE_GONE);
 
   const result = await verifyRegistrationResponse({
@@ -199,16 +203,27 @@ export async function startLogin(db: Db, rp: RelyingParty): Promise<Started<Publ
   return { challengeId: await saveChallenge(db, "login", options.challenge), options };
 }
 
-/** 로그인 확인 → 사용한 Passkey id */
+interface PasskeyRow {
+  id: string;
+  public_key: string;
+  counter: number;
+  transports: string | null;
+}
+
+/** 로그인 확인 → 새 세션. 쿠키에 넣을 token은 여기서만 나오고 DB에는 해시만 남는다 */
 export async function finishLogin(
   db: Db,
   rp: RelyingParty,
   input: { challengeId: string; response: AuthenticationResponseJSON },
 ) {
-  const challenge = await takeChallenge(db, input.challengeId, "login");
+  const d1 = db.$client;
+  const [taken, found] = await d1.batch([
+    takeChallenge(db, input.challengeId, "login"),
+    d1.prepare("select id, public_key, counter, transports from passkeys where id = ?").bind(input.response.id),
+  ]);
+  const challenge = (taken.results[0] as { challenge: string } | undefined)?.challenge;
   if (!challenge) throw new AuthError(CHALLENGE_GONE);
-
-  const [pk] = await db.select().from(passkeys).where(eq(passkeys.id, input.response.id));
+  const pk = found.results[0] as PasskeyRow | undefined;
   if (!pk) throw new AuthError("등록되지 않은 Passkey예요. 다른 Passkey를 고르거나 설정에서 이 기기를 추가해 주세요.");
 
   const result = await verifyAuthenticationResponse({
@@ -218,9 +233,9 @@ export async function finishLogin(
     expectedRPID: rp.id,
     credential: {
       id: pk.id,
-      publicKey: new Uint8Array(Buffer.from(pk.publicKey, "base64url")),
+      publicKey: new Uint8Array(Buffer.from(pk.public_key, "base64url")),
       counter: pk.counter,
-      transports: pk.transports ?? undefined,
+      transports: pk.transports ? JSON.parse(pk.transports) : undefined,
     },
     requireUserVerification: true,
   }).catch((error: unknown) => {
@@ -229,40 +244,41 @@ export async function finishLogin(
   });
   if (!result?.verified) throw new AuthError("Passkey를 확인하지 못했어요. 다시 시도해 주세요.");
 
-  await db
-    .update(passkeys)
-    .set({
-      counter: result.authenticationInfo.newCounter,
-      backedUp: result.authenticationInfo.credentialBackedUp,
-      lastUsedAt: NOW,
-    })
-    .where(eq(passkeys.id, pk.id));
-  return pk.id;
+  const { newCounter, credentialBackedUp } = result.authenticationInfo;
+  const session = newSession(db, pk.id);
+  await d1.batch([
+    d1.prepare(`update passkeys set counter = ?, backed_up = ?, last_used_at = ${NOW_SQL} where id = ?`).bind(newCounter, credentialBackedUp ? 1 : 0, pk.id),
+    ...session.statements,
+  ]);
+  return { passkeyId: pk.id, token: session.token };
 }
 
 /* ───────── 세션 ───────── */
 
-export async function createSession(db: Db, passkeyId: string) {
+function newSession(db: Db, passkeyId: string) {
   const token = newToken();
-  await db.batch([
-    db.delete(authSessions).where(lte(authSessions.expiresAt, NOW)),
-    db.insert(authSessions).values({
-      idHash: sha256(token),
-      passkeyId,
-      expiresAt: inSeconds(SESSION_DAYS * 24 * 60 * 60),
-    }),
-  ]);
+  const statements = [
+    db.$client.prepare(`delete from auth_sessions where expires_at <= ${NOW_SQL}`),
+    db.$client
+      .prepare(`insert into auth_sessions (id_hash, passkey_id, expires_at) values (?, ?, ${inSecondsSql(SESSION_DAYS * 24 * 60 * 60)})`)
+      .bind(sha256(token), passkeyId),
+  ];
+  return { token, statements };
+}
+
+export async function createSession(db: Db, passkeyId: string) {
+  const { token, statements } = newSession(db, passkeyId);
+  await db.$client.batch(statements);
   return token;
 }
 
 /** 유효한 세션이면 그 세션을 연 Passkey id */
 export async function sessionPasskey(db: Db, token: string | undefined) {
   if (!token || token.length > 128) return null;
-  const [row] = await db
-    .select({ passkeyId: authSessions.passkeyId })
-    .from(authSessions)
-    .where(and(eq(authSessions.idHash, sha256(token)), gt(authSessions.expiresAt, NOW)));
-  return row?.passkeyId ?? null;
+  return db.$client
+    .prepare(`select passkey_id from auth_sessions where id_hash = ? and expires_at > ${NOW_SQL}`)
+    .bind(sha256(token))
+    .first<string>("passkey_id");
 }
 
 export async function deleteSession(db: Db, token: string | undefined) {
