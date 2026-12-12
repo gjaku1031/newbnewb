@@ -6,6 +6,7 @@ import { api, onConflict, reason, sendAnswers, useWaiting } from "./client";
 import { Home } from "./screens/Home";
 import { NoteList, NoteView } from "./screens/Notes";
 import { Pick } from "./screens/Pick";
+import { Logout } from "./Logout";
 import { ChapterView, Progress } from "./screens/Progress";
 import { Result } from "./screens/Result";
 import { Saved } from "./screens/Saved";
@@ -70,10 +71,11 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
     [],
   );
 
+  const ready = overview !== null;
   const solving = hash === "solve";
   useEffect(() => {
-    if (!solving) void refresh();
-  }, [solving, refresh]);
+    if (!solving || !ready) void refresh();
+  }, [solving, ready, refresh]);
 
   // 못 보낸 답은 인터넷이 돌아오거나 화면을 다시 열 때 보낸다
   useEffect(() => {
@@ -94,7 +96,6 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
   }, []);
 
   // 화면이 바뀌면 제목으로 초점을 옮긴다 (화면 읽기 프로그램과 키보드)
-  const ready = overview !== null;
   useEffect(() => {
     if (ready) screen.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [hash, ready]);
@@ -119,6 +120,19 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
       <div className="study">
         <div className="screen">
           <main aria-busy={!error}>{error ? <Failed message={error} onRetry={refresh} /> : <p className="tag">불러오는 중</p>}</main>
+        </div>
+      </div>
+    );
+
+  if (!overview.subjects.length)
+    return (
+      <div className="study">
+        <div className="screen" ref={screen}>
+          <main>
+            <h1 tabIndex={-1}>공부</h1>
+            <p>아직 문제를 넣지 않았어요.</p>
+            <Logout />
+          </main>
         </div>
       </div>
     );

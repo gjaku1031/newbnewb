@@ -403,8 +403,8 @@ function SourceList({ ids }: { ids: string[] }) {
           <li key={s.id} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
             <FileIcon type={s.fileType} />
             <span className="min-w-0 flex-1">
-              {s.hasFile ? (
-                <a href={`/api/sources/${s.id}/file`} className="block truncate text-[13.5px] font-medium hover:text-accent-ink hover:underline">
+              {s.hasText ? (
+                <a href={`/api/sources/${s.id}/text`} title="저장한 글자 내려받기" className="block truncate text-[13.5px] font-medium hover:text-accent-ink hover:underline">
                   {s.title}
                 </a>
               ) : (

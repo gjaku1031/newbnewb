@@ -1,46 +1,46 @@
 /*
  * 공부 화면의 모양. 값은 Claude 디자인 시스템을 따른다 (그림자 없음, 강조색은 Clay 하나, 제목은 명조).
- * 모두 .study 안에만 걸린다. newb에 공용 색·글꼴·조각이 들어오면 위쪽 변수부터 그것으로 바꾼다.
+ * 모두 .study 안에만 걸린다. 아래 변수는 newb의 globals.css와 같은 이름이다. 거기에 새 값이 들어오면 여기 것은 지운다 (--full만 공부 화면의 것).
  * 폰이 기본이고, 1000px부터 iPad 가로 화면(왼쪽 메뉴, 두 단)이다.
  */
 .study {
   --bg: #faf9f5;
-  --card: #ffffff;
-  --tint: #f0eee6;
+  --surface: #ffffff;
+  --sunken: #f0eee6;
   --ink: #141413;
-  --mute: #5e5d59;
+  --muted: #5e5d59;
   --line: rgb(31 30 29 / 0.15);
-  --line2: rgb(31 30 29 / 0.3);
-  --clay: #d97757;
-  --clayink: #9c4526;
-  --claysoft: #f7e9e2;
+  --line-strong: rgb(31 30 29 / 0.3);
+  --accent: #d97757;
+  --accent-ink: #9c4526;
+  --accent-soft: #f7e9e2;
   --ok: #3e6b2c;
-  --oksoft: #eaf1e3;
-  --no: #a23b2a;
-  --nosoft: #f8e7e2;
+  --ok-soft: #eaf1e3;
+  --danger: #a23b2a;
+  --danger-soft: #f8e7e2;
   --btn: #141413;
-  --onbtn: #faf9f5;
+  --on-btn: #faf9f5;
   --full: #8f3f22;
-  --onfull: #ffffff;
+  --on-full: #ffffff;
   --serif: "Anthropic Serif", "Noto Serif KR", Georgia, "AppleMyungjo", serif;
   @media (prefers-color-scheme: dark) {
     --bg: #262624;
-    --card: #30302e;
-    --tint: #3d3d3a;
+    --surface: #30302e;
+    --sunken: #3d3d3a;
     --ink: #faf9f5;
-    --mute: #b0aea5;
+    --muted: #b0aea5;
     --line: rgb(250 249 245 / 0.16);
-    --line2: rgb(250 249 245 / 0.32);
-    --clayink: #eda98f;
-    --claysoft: #48332b;
+    --line-strong: rgb(250 249 245 / 0.32);
+    --accent-ink: #eda98f;
+    --accent-soft: #48332b;
     --ok: #a9cc97;
-    --oksoft: #33402c;
-    --no: #f0a497;
-    --nosoft: #4a302b;
+    --ok-soft: #33402c;
+    --danger: #f0a497;
+    --danger-soft: #4a302b;
     --btn: #faf9f5;
-    --onbtn: #141413;
+    --on-btn: #141413;
     --full: #eda98f;
-    --onfull: #141413;
+    --on-full: #141413;
   }
 
   height: 100dvh;
@@ -74,7 +74,7 @@
     outline: 0;
   }
   :focus-visible {
-    outline: 2px solid var(--clay);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   button {
@@ -89,7 +89,7 @@
   }
   small {
     font-size: 14px;
-    color: var(--mute);
+    color: var(--muted);
   }
 
   /* ───────── 틀 ───────── */
@@ -125,13 +125,13 @@
       gap: 3px;
       border-radius: 12px;
       font-size: 13px;
-      color: var(--mute);
+      color: var(--muted);
     }
     a[aria-current] {
       color: var(--ink);
       font-weight: 600;
       svg {
-        color: var(--clay);
+        color: var(--accent);
       }
     }
   }
@@ -173,7 +173,7 @@
   .status {
     padding: 10px 20px;
     border-top: 1px solid var(--line);
-    background: var(--tint);
+    background: var(--sunken);
     font-size: 15px;
     text-align: center;
   }
@@ -194,7 +194,7 @@
     font-family: inherit;
     font-size: 15px;
     line-height: 1.5;
-    color: var(--mute);
+    color: var(--muted);
   }
   .name {
     display: block;
@@ -209,29 +209,29 @@
     padding: 8px 18px;
     border-radius: 14px;
     background: var(--btn);
-    color: var(--onbtn);
+    color: var(--on-btn);
     font-size: 18px;
     font-weight: 500;
     text-align: center;
   }
   .btn:disabled {
-    background: var(--tint);
-    color: var(--mute);
+    background: var(--sunken);
+    color: var(--muted);
   }
   .btn.sub {
-    background: var(--card);
+    background: var(--surface);
     color: var(--ink);
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     font-size: 17px;
   }
   .btn.sub[aria-pressed="true"] {
-    background: var(--claysoft);
-    border-color: var(--clay);
+    background: var(--accent-soft);
+    border-color: var(--accent);
   }
   .quiet {
     min-height: 44px;
     align-self: flex-start;
-    color: var(--mute);
+    color: var(--muted);
     text-decoration: underline;
     text-underline-offset: 4px;
   }
@@ -253,7 +253,7 @@
     padding: 20px;
     border: 1px solid var(--line);
     border-radius: 18px;
-    background: var(--card);
+    background: var(--surface);
   }
   .part {
     margin-bottom: 9px;
@@ -266,7 +266,7 @@
   .list {
     border: 1px solid var(--line);
     border-radius: 18px;
-    background: var(--card);
+    background: var(--surface);
     overflow: hidden;
     > li + li {
       border-top: 1px solid var(--line);
@@ -286,19 +286,19 @@
     }
     .it:disabled,
     .off {
-      color: var(--mute);
+      color: var(--muted);
     }
   }
   .bar {
     position: relative;
     height: 6px;
     border-radius: 3px;
-    background: var(--tint);
+    background: var(--sunken);
     > i {
       display: block;
       height: 100%;
       border-radius: 3px;
-      background: var(--clay);
+      background: var(--accent);
     }
     > b {
       position: absolute;
@@ -315,16 +315,16 @@
     gap: 4px;
     padding: 4px;
     border-radius: 14px;
-    background: var(--tint);
+    background: var(--sunken);
     button {
       min-height: 44px;
       border-radius: 10px;
       font-size: 16px;
       text-align: center;
-      color: var(--mute);
+      color: var(--muted);
     }
     button[aria-pressed="true"] {
-      background: var(--card);
+      background: var(--surface);
       color: var(--ink);
       font-weight: 600;
       box-shadow: 0 0 0 1px var(--line);
@@ -340,9 +340,9 @@
     align-items: center;
     gap: 8px;
     padding: 6px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     border-radius: 16px;
-    background: var(--card);
+    background: var(--surface);
     p {
       flex: 1;
       display: flex;
@@ -358,8 +358,8 @@
       margin-left: 6px;
       padding: 2px 9px;
       border-radius: 10px;
-      background: var(--claysoft);
-      color: var(--clayink);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
       font-size: 14px;
       font-weight: 600;
     }
@@ -369,11 +369,11 @@
       display: grid;
       place-items: center;
       border-radius: 11px;
-      background: var(--tint);
+      background: var(--sunken);
     }
     button[aria-disabled="true"] {
       background: none;
-      color: var(--mute);
+      color: var(--muted);
       opacity: 0.45;
       cursor: default;
     }
@@ -384,19 +384,19 @@
     align-items: center;
     gap: 6px;
     padding: 0 14px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     border-radius: 22px;
     font-size: 15px;
     white-space: nowrap;
   }
   .chip[aria-pressed="true"] {
-    background: var(--claysoft);
-    border-color: var(--clay);
-    color: var(--clayink);
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-ink);
     font-weight: 600;
   }
   .star[aria-pressed="true"] {
-    color: var(--clay);
+    color: var(--accent);
     svg {
       fill: currentColor;
     }
@@ -413,18 +413,18 @@
     align-items: center;
     gap: 10px;
     padding: 8px 14px 8px 16px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     border-radius: 14px;
-    background: var(--card);
+    background: var(--surface);
     > span {
       flex: 1;
     }
     svg {
-      color: var(--mute);
+      color: var(--muted);
     }
   }
   .ddb[aria-expanded="true"] {
-    border-color: var(--clay);
+    border-color: var(--accent);
     svg {
       transform: rotate(180deg);
     }
@@ -443,9 +443,9 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 20px 12px max(26px, env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line2);
+    border-top: 1px solid var(--line-strong);
     border-radius: 24px 24px 0 0;
-    background: var(--card);
+    background: var(--surface);
     > p {
       padding: 8px 14px 10px;
       font: 500 20px/1.4 var(--serif);
@@ -464,11 +464,11 @@
       flex: 1;
     }
     svg {
-      color: var(--clayink);
+      color: var(--accent-ink);
     }
   }
   .ddo[aria-selected="true"] {
-    background: var(--claysoft);
+    background: var(--accent-soft);
     font-weight: 600;
   }
   .ddo:focus-visible {
@@ -521,15 +521,15 @@
     align-items: center;
     gap: 14px;
     padding: 10px 16px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     border-radius: 14px;
-    background: var(--card);
+    background: var(--surface);
     font-size: 18px;
     em {
       width: 16px;
       font-style: normal;
       text-align: center;
-      color: var(--mute);
+      color: var(--muted);
     }
     > span,
     > div {
@@ -537,9 +537,9 @@
     }
   }
   .opt[aria-pressed="true"] {
-    border-color: var(--clay);
-    box-shadow: inset 0 0 0 1px var(--clay);
-    background: var(--claysoft);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: var(--accent-soft);
   }
   li.opt {
     align-items: flex-start;
@@ -548,25 +548,25 @@
   .opt.ok {
     border-color: var(--ok);
     box-shadow: inset 0 0 0 1px var(--ok);
-    background: var(--oksoft);
+    background: var(--ok-soft);
     small {
       color: var(--ok);
       font-weight: 600;
     }
   }
   .opt.no {
-    border-color: var(--no);
-    box-shadow: inset 0 0 0 1px var(--no);
-    background: var(--nosoft);
+    border-color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
+    background: var(--danger-soft);
     small {
-      color: var(--no);
+      color: var(--danger);
       font-weight: 600;
     }
   }
   .why {
     margin-top: 4px;
     font-size: 16px;
-    color: var(--mute);
+    color: var(--muted);
   }
   .foot {
     display: flex;
@@ -579,7 +579,7 @@
     padding-bottom: max(20px, env(safe-area-inset-bottom));
   }
   .solve.done .foot {
-    background: var(--card);
+    background: var(--surface);
   }
   .verdict {
     display: flex;
@@ -591,7 +591,7 @@
     color: var(--ok);
   }
   .verdict.no {
-    color: var(--no);
+    color: var(--danger);
   }
   .sv {
     display: flex;
@@ -607,7 +607,7 @@
   /* ───────── 해설과 발췌 ───────── */
   .hl {
     font-weight: 600;
-    background: linear-gradient(transparent 58%, var(--claysoft) 58%);
+    background: linear-gradient(transparent 58%, var(--accent-soft) 58%);
   }
   .opt.ok .hl,
   .opt.no .hl,
@@ -621,7 +621,7 @@
     font-weight: 600;
     line-height: 1;
     vertical-align: super;
-    color: var(--clayink);
+    color: var(--accent-ink);
   }
   /* 손가락으로 누르기 쉽게 글자보다 넓게 */
   .fn::after,
@@ -637,7 +637,7 @@
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: 14px;
-    background: var(--card);
+    background: var(--surface);
   }
   .ex {
     display: flex;
@@ -650,7 +650,7 @@
     .memo {
       font-size: 16px;
       line-height: 1.65;
-      color: var(--mute);
+      color: var(--muted);
       strong {
         display: block;
         font-weight: 600;
@@ -672,13 +672,13 @@
     gap: 10px;
     padding: 16px;
     border-radius: 14px;
-    background: var(--nosoft);
+    background: var(--danger-soft);
     strong {
       display: flex;
       align-items: center;
       gap: 8px;
       font-weight: 600;
-      color: var(--no);
+      color: var(--danger);
     }
     p small {
       display: block;
@@ -717,7 +717,7 @@
       display: flex;
       align-items: center;
       cursor: pointer;
-      color: var(--mute);
+      color: var(--muted);
       text-decoration: underline;
       text-underline-offset: 4px;
     }
@@ -729,7 +729,7 @@
     overflow-x: auto;
     border: 1px solid var(--line);
     border-radius: 12px;
-    background: var(--card);
+    background: var(--surface);
   }
   table {
     width: 100%;
@@ -750,7 +750,7 @@
     font-weight: 600;
   }
   thead th {
-    background: var(--tint);
+    background: var(--sunken);
   }
   thead th:first-child {
     width: 24%;
@@ -764,7 +764,7 @@
     max-height: 76dvh;
     margin: auto 0 0;
     border-radius: 24px 24px 0 0;
-    background: var(--card);
+    background: var(--surface);
     color: var(--ink);
     overflow-y: auto;
     .inner {
@@ -826,11 +826,11 @@
       display: block;
       quotes: none;
       font-size: 15px;
-      color: var(--clayink);
+      color: var(--accent-ink);
     }
   }
   .ln[data-open="true"] {
-    background: var(--claysoft);
+    background: var(--accent-soft);
   }
   .qs {
     display: flex;
@@ -842,10 +842,10 @@
     position: relative;
     min-height: 30px;
     padding: 0 10px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     border-radius: 15px;
     font-size: 13px;
-    color: var(--mute);
+    color: var(--muted);
   }
   .qb::after {
     inset: -7px 0;
@@ -854,9 +854,9 @@
     width: 100%;
     min-height: 92px;
     padding: 12px 14px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--line-strong);
     border-radius: 12px;
-    background: var(--card);
+    background: var(--surface);
     font-size: 17px;
     resize: vertical;
   }
@@ -888,20 +888,20 @@
     }
   }
   .l0 {
-    background: var(--card);
+    background: var(--surface);
   }
   .l1 {
-    background: color-mix(in srgb, var(--clay) 14%, var(--bg));
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg));
   }
   .l2 {
-    background: color-mix(in srgb, var(--clay) 28%, var(--bg));
+    background: color-mix(in srgb, var(--accent) 28%, var(--bg));
   }
   .l3 {
-    background: color-mix(in srgb, var(--clay) 46%, var(--bg));
+    background: color-mix(in srgb, var(--accent) 46%, var(--bg));
   }
   .l4 {
     background: var(--full);
-    color: var(--onfull);
+    color: var(--on-full);
   }
 
   @media (hover: hover) {
@@ -912,11 +912,11 @@
     .ddo:hover,
     .ln:hover,
     .subs button:hover {
-      background: var(--tint);
+      background: var(--sunken);
     }
     .ddo[aria-selected="true"]:hover,
     .ln[data-open="true"]:hover {
-      background: var(--claysoft);
+      background: var(--accent-soft);
     }
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -1014,7 +1014,7 @@
       border-radius: 10px;
     }
     .subs button[aria-pressed="true"] {
-      background: var(--tint);
+      background: var(--sunken);
       font-weight: 600;
     }
 
@@ -1027,7 +1027,7 @@
       inset: calc(100% + 6px) 0 auto;
       max-height: 430px;
       padding: 6px;
-      border: 1px solid var(--line2);
+      border: 1px solid var(--line-strong);
       border-radius: 16px;
       animation: none;
       > p {
@@ -1059,7 +1059,7 @@
         padding: 40px 44px;
         border-top: 0;
         border-left: 1px solid var(--line);
-        background: var(--card);
+        background: var(--surface);
         .btn {
           max-width: none;
         }
@@ -1100,7 +1100,7 @@
             font-size: 16px;
           }
           a[aria-current] {
-            background: var(--tint);
+            background: var(--sunken);
             font-weight: 600;
           }
         }

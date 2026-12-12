@@ -40,7 +40,8 @@ export interface WorkspaceSnapshot {
 export interface WikiData {
   /** historyAt: 이 문서의 변경 이력이 마지막으로 바뀐 때 (화면이 이력을 다시 받을지 정하는 데만 쓴다) */
   pages: (WikiPage & { historyAt?: string })[];
-  sources: (Source & { hasFile: boolean })[];
+  /** hasText: 저장한 글자가 있는지 (내려받을 수 있음) */
+  sources: (Source & { hasText: boolean })[];
   /** 검토 중·확인 대기인 변경과, 메모가 가리키는 변경만 */
   revisions: RevisionSummary[];
   comments: WikiComment[];

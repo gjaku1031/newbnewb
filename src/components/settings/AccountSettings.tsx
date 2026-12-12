@@ -1,6 +1,7 @@
-import { Database, Download, KeyRound } from "lucide-react";
+import { Database, KeyRound } from "lucide-react";
 import { utcToKst } from "@/lib/kst";
 import type { SettingsDetails } from "@/lib/settingsDetails";
+import { ExportWikiButton } from "./ExportWikiButton";
 import { Row, SettingsSection } from "./Section";
 import { PasskeyControls, type PasskeyRow } from "./PasskeyControls";
 
@@ -13,6 +14,7 @@ export function AccountSettings({ passkeys, onChange }: Pick<SettingsDetails, "p
     lastUsed: utcToKst(p.lastUsedAt),
     synced: p.backedUp,
     current: p.current,
+    role: p.role,
   }));
   return (
     <SettingsSection
@@ -33,22 +35,15 @@ function formatBytes(n: number) {
   return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
-/** 올린 원본 문서 수·용량 (DB 기준) */
+/** 저장한 원본 문서 수·글자 용량 */
 export function DataSettings({ count, bytes }: SettingsDetails["sources"]) {
   const usage = count === 0 ? "아직 없어요" : `${count}개 · ${formatBytes(bytes)}`;
   return (
     <SettingsSection id="data" title="데이터" icon={<Database className="size-4" />}>
       <Row label="위키 내보내기" hint="모든 페이지를 마크다운 파일로 묶은 zip">
-        <a
-          href="/api/wiki/export"
-          download
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken"
-        >
-          <Download className="size-3.5" />
-          내보내기
-        </a>
+        <ExportWikiButton />
       </Row>
-      <Row label="원본 문서">
+      <Row label="원본 문서" hint="글자만 저장하고 원본 파일은 보관하지 않아요">
         <span className="text-[13px] text-muted tabular">{usage}</span>
       </Row>
     </SettingsSection>

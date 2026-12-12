@@ -199,7 +199,7 @@ test("질문: 피드백과 알아온 답이 남는다", async ({ app: page }) =>
   await page.goto(`${server.origin}/questions/${q.id}`);
   await saves(page, "setQuestionFeedback", () => page.getByRole("button", { name: "맞았어요" }).first().click());
   await page.getByLabel("알아온 답 입력").first().fill("표준 단가표만 넣어도 된대요");
-  await saves(page, "answerMissing", () => page.getByRole("button", { name: "위키에 반영하고 다시 판정" }).first().click());
+  await saves(page, "answerMissing", () => page.getByRole("button", { name: "답 저장" }).first().click());
   await page.reload();
   await expect(page.getByText("표준 단가표만 넣어도 된대요")).toBeVisible();
   await shot(page, "11-질문-알아온-답");

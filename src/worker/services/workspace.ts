@@ -55,7 +55,7 @@ const LISTS = {
   ),
   sources: rows(
     {
-      id: "id", title: "title", type: "type", fileType: "file_type", addedAt: "added_on", hasFile: bool("object_key is not null"),
+      id: "id", title: "title", type: "type", fileType: "file_type", addedAt: "added_on", hasText: bool("exists(select 1 from source_texts t where t.source_id = sources.id)"),
       wiki: "iif(wiki_status is null, null, json_patch(json_object('status', wiki_status), coalesce(wiki_result, '{}')))",
     },
     "sources order by added_on, created_at",

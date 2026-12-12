@@ -8,6 +8,7 @@ import * as cautions from "./services/cautions";
 import * as items from "./services/items";
 import * as records from "./services/records";
 import { saveSettings } from "./services/settings";
+import * as sources from "./services/sources";
 import * as wiki from "./services/wiki";
 
 /**
@@ -30,6 +31,9 @@ const handlers: Record<string, Handler> = {
   markReviewed: (c, [slug]) => wiki.markReviewed(c.db, v.Slug.parse(slug)),
   setReview: (c, [slug, review]) => wiki.setReview(c.db, v.Slug.parse(slug), v.ReviewInput.parse(review)),
 
+  addSourceText: (c, [id, part, text]) => sources.addSourceText(c.db, v.Id.parse(id), v.SourcePart.parse(part), v.SourceTextPart.parse(text)),
+  addSource: (c, [source]) => sources.addSource(c.db, v.SourceInput.parse(source)),
+
   setQuestionFeedback: (c, [id, feedback]) => records.setQuestionFeedback(c.db, v.Id.parse(id), v.Feedback.parse(feedback)),
   answerMissing: (c, [id, index, answer]) => records.answerMissing(c.db, v.Id.parse(id), v.MissingIndex.parse(index), v.AnswerText.parse(answer)),
   applyReschedule: (c, [id, accepted]) => records.applyReschedule(c.db, v.Id.parse(id), v.AcceptedIds.parse(accepted)),
@@ -51,6 +55,9 @@ const handlers: Record<string, Handler> = {
     }
   },
 };
+
+/** 시험이 모든 이름을 불러 보는 데 쓴다 */
+export const RPC_NAMES = Object.keys(handlers);
 
 export async function callRpc(c: Ctx, name: string, args: unknown, user: SessionUser) {
   // 2단계에서 옮길 기능도 여기로 온다 — 성공한 척하지 않고 분명히 실패시킨다

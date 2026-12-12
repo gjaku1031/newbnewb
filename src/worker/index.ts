@@ -1,19 +1,19 @@
 import { z } from "zod";
-import { Slug } from "@/server/validation";
 import { authRoute } from "./authRoutes";
 import type { Ctx } from "./context";
 import { connect } from "./db/client";
 import type { Env } from "./env";
-import { assertSameOrigin, HttpError, json, rawJson, readJson, readSession } from "./http";
+import { assertSameOrigin, HttpError, json, readSession } from "./http";
 import { page } from "./pages";
-import { callRpc } from "./rpc";
-import { sessionPasskey } from "./services/auth";
-import { settingsDetails } from "./services/settings";
-import { loadHistory, loadWork, loadWorkspace } from "./services/workspace";
+import { callRoute } from "./routes";
+import { sessionUser } from "./services/auth";
+import { warmUpLogin } from "./warmup";
+
+void warmUpLogin();
 
 /**
  * newb 서버 — 데이터만 다룬다. 화면은 정적 파일(out/)이고 여기서 그리지 않는다.
- * /api/auth/* 말고는 모두 로그인해야 한다 (없는 경로도 로그인 전에는 401).
+ * 로그인(authRoutes.ts) 말고는 모두 로그인해야 하고(없는 경로도 로그인 전에는 401), 누가 쓸 수 있는지는 routes.ts의 표가 정한다.
  */
 async function api(c: Ctx, path: string): Promise<Response> {
   const { method } = c.request;
@@ -26,17 +26,7 @@ async function api(c: Ctx, path: string): Promise<Response> {
 
   const user = await c.user();
   if (!user) throw new HttpError(401, "로그인이 필요해요");
-
-  if (method === "GET") {
-    if (path === "workspace") return rawJson(await loadWorkspace(c.env.DB, !!c.env.ANTHROPIC_API_KEY));
-    if (path === "work") return rawJson(await loadWork(c.env.DB));
-    const history = /^wiki\/([^/]+)\/revisions$/.exec(path);
-    if (history) return rawJson(await loadHistory(c.env.DB, Slug.parse(history[1])));
-    if (path === "settings") return json(await settingsDetails(c.db, c.env, user));
-    if (path === "auth/me") return json({ user: { id: "owner", name: "나" } });
-  }
-  if (method === "POST" && path.startsWith("rpc/")) return json(await callRpc(c, path.slice("rpc/".length), await readJson(c.request), user));
-  throw new HttpError(404, "없는 주소예요");
+  return callRoute(c, path, user);
 }
 
 function context(request: Request, env: Env): Ctx {
@@ -46,7 +36,7 @@ function context(request: Request, env: Env): Ctx {
     request,
     env,
     db,
-    user: () => (user ??= sessionPasskey(db, readSession(request, env.APP_ORIGIN)).then((passkeyId) => (passkeyId ? { passkeyId } : null))),
+    user: () => (user ??= sessionUser(db, readSession(request, env.APP_ORIGIN))),
   };
 }
 

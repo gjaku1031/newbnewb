@@ -48,7 +48,7 @@ it("넣은 데이터가 화면 모양 그대로 나온다", async () => {
   const tagIds = new Set(ws.tags.map((t) => t.id));
   expect(byId(ws.items)).toEqual(byId(plain(items.map((i) => ({ ...i, allDay: i.allDay || undefined, tags: i.tags.filter((t) => tagIds.has(t)), wikiRefs: i.wikiRefs.filter((w) => slugs.has(w)) })))));
   expect(ws.wiki.pages.map(({ historyAt, ...p }) => (expect(historyAt).toBeTruthy(), p)).sort((a, b) => a.slug.localeCompare(b.slug))).toEqual(plain([...wikiPages].sort((a, b) => a.slug.localeCompare(b.slug))));
-  expect(byId(ws.wiki.sources)).toEqual(byId(sources.map((x) => ({ ...plain(x), hasFile: false }))));
+  expect(byId(ws.wiki.sources)).toEqual(byId(sources.map((x) => ({ ...plain(x), hasText: false }))));
   // 시드의 변경은 모두 끝난 것이라 오지 않는다 (이력은 wiki.test.ts에서)
   expect(ws.wiki.revisions).toEqual([]);
   expect(byId(ws.memos)).toEqual(byId(plain(memos)));
@@ -71,7 +71,9 @@ it("드문 값: 주석 위치 없음, 원본 정리 결과, 연결된 Claude, �
   await db.batch([
     db.insert(s.wikiComments).values({ id: "c1", slug, anchor: null, text: "전체", at: "2026-12-01 09:00:00", status: "open" }),
     db.insert(s.wikiComments).values({ id: "c2", slug, anchor: { quote: "q", line: 3 }, text: "줄", at: "2026-12-01 10:00:00", status: "open", note: "메모" }),
-    db.insert(s.sources).values({ id: "up", title: "올린 것", type: "note", fileType: "pdf", addedOn: "2026-12-01", objectKey: "k", text: "비공개 글자", wikiStatus: "done", wikiResult: { created: ["a"], updated: [], note: undefined } }),
+    db.insert(s.sources).values({ id: "up", title: "올린 것", type: "note", fileType: "pdf", addedOn: "2026-12-01", objectKey: "k", wikiStatus: "done", wikiResult: { created: ["a"], updated: [], note: undefined } }),
+    db.insert(s.sources).values({ id: "new", title: "방금 저장한 것", type: "note", fileType: "docx", addedOn: "2026-12-02", wikiStatus: "waiting" }),
+    db.insert(s.sourceTexts).values([{ sourceId: "up", part: 0, text: "비공개 글자" }, { sourceId: "new", part: 0, text: "비공개 글자" }, { sourceId: "new", part: 1, text: "비공개 글자" }]),
     db.insert(s.oauthClients).values({ id: "c", name: "Claude", redirectUris: [] }),
     db.insert(s.oauthTokens).values({ ...token, tokenHash: "1", grantId: "g1", lastUsedAt: "2026-12-02 00:00:00.000" }),
     db.insert(s.oauthTokens).values({ ...token, tokenHash: "2", grantId: "g1" }),
@@ -89,7 +91,10 @@ it("드문 값: 주석 위치 없음, 원본 정리 결과, 연결된 Claude, �
     { id: "c2", slug, anchor: { quote: "q", line: 3 }, text: "줄", at: "2026-12-01T10:00", status: "open", note: "메모" },
   ]);
   expect(ws.wiki.sources.find((x) => x.id === "up")).toEqual({
-    id: "up", title: "올린 것", type: "note", fileType: "pdf", addedAt: "2026-12-01", hasFile: true, wiki: { status: "done", created: ["a"], updated: [] },
+    id: "up", title: "올린 것", type: "note", fileType: "pdf", addedAt: "2026-12-01", hasText: true, wiki: { status: "done", created: ["a"], updated: [] },
+  });
+  expect(ws.wiki.sources.find((x) => x.id === "new")).toEqual({
+    id: "new", title: "방금 저장한 것", type: "note", fileType: "docx", addedAt: "2026-12-02", hasText: true, wiki: { status: "waiting" },
   });
   expect(ws.mcp).toEqual({ connections: 2, lastUsedAt: "2026-12-03 00:00:00.000" });
   const caution = ws.cautions.find((c) => c.id === cautions[0].id);

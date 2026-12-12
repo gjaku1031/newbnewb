@@ -80,6 +80,19 @@ export const MemoInput = z.object({ id: Id, text: z.string().trim().min(1).max(5
 
 export const SourceTypeInput = z.enum(["manual", "guideline", "boss_answer", "peer_advice", "note"]);
 
+/** 글자는 한 조각 4만 자(120KB)씩 */
+export const SourcePart = z.number().int().min(0).max(7);
+export const SourceTextPart = z.string().min(1).max(40_000);
+export const SourceInput = z.object({
+  id: Id,
+  title: z.string().trim().min(1).max(255),
+  type: SourceTypeInput,
+  fileType: z.enum(["docx", "xlsx", "pptx", "hwp", "hwpx", "text"]),
+  /** 문서 전체의 글자 수 (저장한 글자보다 많으면 앞부분만 온 것) */
+  total: z.number().int().positive(),
+  parts: z.number().int().min(1).max(8),
+});
+
 export const CautionInput = z.object({
   id: Id,
   point: z.string().trim().min(1).max(500),

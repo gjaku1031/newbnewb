@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
-import { logout } from "@/components/auth/passkeyClient";
+import { Logout } from "../Logout";
 import { ENOUGH, level, LEVELS, percent, score } from "../logic";
 import { useStudy } from "../StudyApp";
 import type { Chapter } from "../types";
@@ -35,7 +35,6 @@ let last = 1;
 export function Progress() {
   const { overview } = useStudy();
   const [subject, setSubject] = useState(last);
-  const [error, setError] = useState<string | null>(null);
   const choose = (id: number) => setSubject((last = id));
   return (
     <main>
@@ -68,18 +67,7 @@ export function Progress() {
                 </a>
               ))}
           </div>
-          <button
-            type="button"
-            className="quiet"
-            onClick={async () => {
-              const failed = await logout();
-              if (failed) setError(failed);
-              else window.location.reload();
-            }}
-          >
-            로그아웃
-          </button>
-          {error && <p role="alert">{error}</p>}
+          <Logout />
         </div>
       </div>
     </main>

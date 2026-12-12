@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, Clock, PencilLine, Unlink } from "lucide-react";
+import { AlertTriangle, Check, Clock, Info, PencilLine, Unlink } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { WikiPage } from "@/lib/types";
 
@@ -21,8 +21,8 @@ export function IssueBox({ issue }: { issue: Issue }) {
   if (resolved) {
     return (
       <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-3 text-[13.5px] text-muted">
-        <Check className="size-4 text-ok" />
-        {resolved === "ok" ? "확인 완료로 기록했어요. 판정할 때 이 내용을 더 믿고 쓸게요." : "수정 요청을 남겼어요. 다음에 정리할 때 반영할게요."}
+        <Info className="size-4 shrink-0" />
+        {resolved === "ok" ? "지금 화면에서만 숨겼어요. 저장되지 않아 다시 열면 또 보여요." : "수정 요청은 저장되지 않아요. 고칠 내용은 이 문서에 주석으로 남겨 주세요."}
       </div>
     );
   }

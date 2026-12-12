@@ -1,15 +1,28 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { connect, type Db } from "@/worker/db/client";
+import type { Role } from "@/lib/role";
 import type { Env } from "@/worker/env";
 import { seedDemo } from "./seed";
 
+/** 이 번호부터 비어 있는 포트 — 다른 작업 폴더에서 같은 시험이 돌고 있으면 그쪽 서버에 요청을 보내게 된다 */
+async function freePort(from: number): Promise<number> {
+  const free = await new Promise<boolean>((done) => {
+    const probe = createServer();
+    probe.once("error", () => done(false));
+    probe.listen(from, "127.0.0.1", () => probe.close(() => done(true)));
+  });
+  return free ? from : freePort(from + 20);
+}
+
 /** 빈 D1과 함께 진짜 Worker를 로컬 workerd로 띄운다 (wrangler dev). 화면 파일(out/)은 먼저 빌드돼 있어야 한다. seed: 목데이터를 몇 벌 넣을지 (0 = 빈 DB), prepare: 그 뒤 더 넣을 것 */
-export async function startServer(port: number, { seed = 0, prepare, args = [] }: { seed?: number; prepare?: (db: Db) => Promise<void>; args?: string[] } = {}) {
+export async function startServer(preferredPort: number, { seed = 0, prepare, args = [] }: { seed?: number; prepare?: (db: Db) => Promise<void>; args?: string[] } = {}) {
+  const port = await freePort(preferredPort);
   const state = mkdtempSync(join(tmpdir(), "newb-cf-"));
   const origin = `http://localhost:${port}`;
   const wrangler = (...args: string[]) =>
@@ -53,10 +66,10 @@ export async function startServer(port: number, { seed = 0, prepare, args = [] }
     stop,
     sql,
     log: () => log,
-    invite() {
+    invite(role: Role = "owner") {
       const token = randomBytes(32).toString("base64url");
       const hash = createHash("sha256").update(token).digest("hex");
-      sql(`insert into auth_invites (token_hash, expires_at) values ('${hash}', strftime('%Y-%m-%d %H:%M:%f', 'now', '+30 minutes'))`);
+      sql(`insert into auth_invites (token_hash, role, expires_at) values ('${hash}', '${role}', strftime('%Y-%m-%d %H:%M:%f', 'now', '+30 minutes'))`);
       return token;
     },
   };

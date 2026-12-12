@@ -128,6 +128,18 @@ describe("요청별 CPU", () => {
     await run("문서 이력 (버전 3개)", () => c.call("/api/wiki/corporate-card/revisions"));
     await run("문서 이력 (버전 101개)", () => c.call("/api/wiki/ppt-template-rules/revisions"));
     await run("settings", () => c.call("/api/settings"));
+    const line = "법인카드는 1회 50만원을 넘으면 사전 품의가 필요해요. ";
+    const text = (chars: number) => line.repeat(Math.ceil(chars / line.length)).slice(0, chars);
+    const send = (kind: string, chars: number) => (i: number) => c.call("/api/rpc/addSourceText", [`${kind}${i}`, 0, text(chars)]);
+    await run("올리기: 조각 (2천 자)", send("s", 2_000));
+    await run("올리기: 조각 (4만 자, 가장 큰 조각)", send("l", 40_000));
+    // 30만 자(거의 1MB) 문서: 조각 8개를 미리 넣어 두고 마무리 요청만 잰다
+    for (const i of [...Array(50).keys(), ...Array.from({ length: N }, (_, n) => 1000 + n)])
+      for (let part = 0; part < 8; part++) await c.call("/api/rpc/addSourceText", [`f${i}`, part, "가".repeat(part < 7 ? 40_000 : 20_000)]);
+    await run("올리기: 마무리 (30만 자, 879KB)", (i) => c.call("/api/rpc/addSource", [{ id: `f${i}`, title: "측정용", type: "note", fileType: "docx", total: 300_000, parts: 8 }]));
+    await run("글자 내려받기 (30만 자)", () => c.call("/api/sources/f1000/text"));
+    await run("workspace (그런 문서 150개가 쌓인 뒤)", () => c.call("/api/workspace"), sqliteMs(server.state));
+    await run("work (그런 문서 150개가 쌓인 뒤)", () => c.call("/api/work"));
     await run("rpc/saveItem (하위 10개)", (i) =>
       c.call("/api/rpc/saveItem", [
         { id: `m${i}`, title: "측정용", kind: "task", status: "todo", tags: ["report", "focus"], wikiRefs: ["corporate-card"], createdAt: "2026-12-12",

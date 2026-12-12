@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { Answer, Session } from "@/modules/study/types";
+import { bookLines, daysLeft, level, renumber, score, weakest } from "@/modules/study/logic";
 import { koreaDate, nextReview, shuffle } from "@/worker/study/review";
 import * as study from "@/worker/study/service";
 import { testDb } from "./d1";
@@ -203,5 +204,29 @@ describe("정리 노트", () => {
     await memo("l1", "");
     expect((await study.loadNote(d1, ME, 1, 1)).memos).toEqual({});
     await expect(study.loadNote(d1, ME, 1, 2)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("화면의 계산", () => {
+  const chapter = (no: number, seen: number, right: number, total = 20, subject = 1) => ({ subject, no, title: `${no}장`, total: [total, 0, 0] as [number, number, number], wrong: [0, 0, 0] as [number, number, number], seen, right, hasNote: false });
+
+  it("책의 ①~⑤를 섞인 자리로 바꾸고, 선택지 풀이는 그 순서로 늘어놓는다", () => {
+    const order = [4, 2, 0, 1, 3]; // 화면 1번 = 책 ⑤
+    expect(renumber("정답 ③, ①②는 틀림", order)).toBe("정답 ②, ③④는 틀림");
+    expect(bookLines("머리말\n① 가\n② 나\n④ 라\n⑤ 마\n\n맺음말", order)).toEqual(["머리말", "① 마", "③ 가", "④ 나", "⑤ 라", "맺음말"]);
+  });
+
+  it("5문제부터 단계를 매기고, 안 풀었거나 문제가 없는 단원은 약한 단원이 아니다", () => {
+    const chapters = [chapter(1, 4, 0), chapter(2, 10, 6), chapter(3, 10, 2), chapter(4, 10, 10), chapter(5, 0, 0, 0), chapter(6, 3, 3, 3)];
+    expect(chapters.map(level)).toEqual([0, 2, 1, 4, 0, 4]);
+    expect(weakest(chapters).map((c) => c.no)).toEqual([3, 2]);
+  });
+
+  it("과목마다 10문제를 풀어야 점수를 어림한다", () => {
+    const subjects = [1, 2, 3].map((id) => ({ id, period: id, title: "" }));
+    const some = score(subjects, [chapter(1, 10, 8, 20, 1), chapter(1, 9, 9, 20, 2), chapter(1, 20, 10, 20, 3)]);
+    expect(some).toMatchObject({ all: null, missing: 1 });
+    expect(some.periods.map((p) => p.points)).toEqual([20, null, 13]);
+    expect(daysLeft(new Date("2027-01-14T15:00:00Z"))).toBe(1);
   });
 });

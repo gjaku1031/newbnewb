@@ -51,7 +51,7 @@ test("원본 문서를 올리면 저장소에 들어가고, 확장자 기준 형
   await expect.poll(async () => (await workspace(page)).wiki.sources.find((s) => s.title === name), { timeout: 15_000 }).toBeTruthy();
 
   const src = (await workspace(page)).wiki.sources.find((s) => s.title === name)!;
-  expect(src.hasFile).toBe(true);
+  expect(src.hasText).toBe(true);
   const file = await page.request.get(`/api/sources/${src.id}/file`);
   expect(file.status()).toBe(200);
   expect(file.headers()["content-type"]).toContain("text/plain");

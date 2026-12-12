@@ -22,7 +22,7 @@ export const percent = (c: { seen: number; right: number }) => (c.seen ? Math.ro
 export const ENOUGH = 5;
 export const LEVELS = ["더 풀기", "부족", "보통", "잘함", "완성"];
 export function level(c: Chapter) {
-  if (c.seen < Math.min(ENOUGH, c.total[0])) return 0;
+  if (!c.seen || c.seen < Math.min(ENOUGH, c.total[0])) return 0;
   const p = percent(c);
   return p < 45 ? 1 : p < 65 ? 2 : p < 85 ? 3 : 4;
 }

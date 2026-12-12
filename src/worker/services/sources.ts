@@ -1,0 +1,64 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { and, lt, sql } from "drizzle-orm";
+import type { z } from "zod";
+import { MAX_TEXT_CHARS } from "@/lib/extract";
+import { seoulToday } from "@/lib/today";
+import type { SourceInput } from "@/server/validation";
+import type { Db } from "../db/client";
+import { guard, isGuardFailure } from "../db/guard";
+import { sources, sourceTexts } from "../db/schema";
+import { inSeconds } from "../db/time";
+import { HttpError } from "../http";
+
+/**
+ * 원본 문서 — 글자만 저장한다 (원본 파일은 보관하지 않음). 글자는 브라우저가 뽑아 보낸다.
+ * 조각을 모두 보낸 뒤(addSourceText) 문서를 만든다(addSource). 그 전에 끊기면 문서는 보이지 않는다.
+ * 같은 id로 다시 보내도 한 번만 남는다 (응답을 못 받아 다시 누른 경우).
+ * 위키로 정리하는 일은 여기서 하지 않고 'waiting'으로 남긴다.
+ */
+
+export async function addSourceText(db: Db, sourceId: string, part: number, text: string) {
+  await db.insert(sourceTexts).values({ sourceId, part, text }).onConflictDoNothing();
+}
+
+export async function addSource(db: Db, { total, parts, ...meta }: z.infer<typeof SourceInput>) {
+  const note = total > MAX_TEXT_CHARS ? `앞 30만 자만 저장했어요 (전체 ${total.toLocaleString("en")}자)` : undefined;
+  const mine = sql`from source_texts t where t.source_id = ${meta.id}`;
+  try {
+    await db.batch([
+      guard(db, sql`(select count(*) ${mine}) = ${parts}`),
+      db
+        .insert(sources)
+        .values({
+          ...meta,
+          addedOn: seoulToday(),
+          sizeBytes: sql`(select sum(length(cast(t.text as blob))) ${mine})`,
+          wikiStatus: "waiting",
+          wikiResult: note ? { created: [], updated: [], note } : null,
+        })
+        .onConflictDoNothing(),
+      // 올리다 만 조각 치우기
+      db.delete(sourceTexts).where(and(lt(sourceTexts.createdAt, inSeconds(-86_400)), sql`not exists (select 1 from sources s where s.id = ${sourceTexts.sourceId})`)),
+    ]);
+  } catch (error) {
+    if (isGuardFailure(error)) throw new HttpError(409, "글자가 다 오지 않았어요");
+    throw error;
+  }
+}
+
+/** 저장한 글자 내려받기 (GET /api/sources/<id>/text) */
+export async function sourceText(d1: D1Database, id: string) {
+  const { results } = await d1
+    .prepare("select s.title, t.text from sources s join source_texts t on t.source_id = s.id where s.id = ? order by t.part")
+    .bind(id)
+    .all<{ title: string; text: string }>();
+  if (results.length === 0) throw new HttpError(404, "저장된 글자가 없어요");
+  return new Response(results.map((r) => r.text).join(""), {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(`${results[0].title}.txt`)}`,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+    },
+  });
+}
