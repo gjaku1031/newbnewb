@@ -59,7 +59,7 @@ describe("묻고 답하기", () => {
     await ask(owner, user("법인카드가 뭐야?"), bot("회사 카드예요."), user("고마워"));
     const [{ body, headers, url }] = claude.calls;
     expect(url).toMatch(/^\/v1\/messages(\?beta=true)?$/);
-    expect(headers["x-api-key"]).toBe(KEY);
+    expect(headers.authorization).toBe(`Bearer ${KEY}`);
     expect(headers["anthropic-beta"]).toContain("server-side-fallback-2026-07-01");
     expect(body.messages).toEqual([
       { role: "user", content: "법인카드가 뭐야?" },
