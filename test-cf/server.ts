@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { connect } from "@/worker/db/client";
+import type { Role } from "@/lib/role";
 import type { Env } from "@/worker/env";
 import { seedDemo } from "./seed";
 
@@ -64,10 +65,10 @@ export async function startServer(preferredPort: number, { seed = 0, args = [] }
     stop,
     sql,
     log: () => log,
-    invite() {
+    invite(role: Role = "owner") {
       const token = randomBytes(32).toString("base64url");
       const hash = createHash("sha256").update(token).digest("hex");
-      sql(`insert into auth_invites (token_hash, expires_at) values ('${hash}', strftime('%Y-%m-%d %H:%M:%f', 'now', '+30 minutes'))`);
+      sql(`insert into auth_invites (token_hash, role, expires_at) values ('${hash}', '${role}', strftime('%Y-%m-%d %H:%M:%f', 'now', '+30 minutes'))`);
       return token;
     },
   };

@@ -2,6 +2,7 @@ import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from
 import type { MissingItem, QuestionRecord, RescheduleItem, SourceWikiResult, SourceWikiStatus, WikiPage } from "@/lib/types";
 import type { Conflict, EditNote, PageContent, WikiComment } from "@/lib/wikiTypes";
 import type { MemoResult, MemoStatus } from "@/lib/memoTypes";
+import type { Role } from "@/lib/role";
 import { NOW } from "./time";
 
 /*
@@ -320,6 +321,8 @@ export const passkeys = sqliteTable("passkeys", {
   backedUp: integer("backed_up", { mode: "boolean" }).notNull(),
   /** 등록한 기기 이름 (User-Agent로 추정: iPhone, Mac …) */
   name: text("name").notNull(),
+  /** 이 Passkey로 로그인한 사람이 쓸 수 있는 범위 (src/worker/roles.ts). 등록할 때 정해지고 바뀌지 않는다 */
+  role: text("role").$type<Role>().notNull().default("owner"),
   createdAt: createdAt(),
   lastUsedAt: text("last_used_at"),
 });
@@ -359,6 +362,8 @@ export const authInvites = sqliteTable("auth_invites", {
   usedAt: text("used_at"),
   /** 이 초대를 차지한 등록 시도 — 같은 batch 안에서 "내가 차지했을 때만" Passkey를 넣는 데 쓴다 */
   claim: text("claim"),
+  /** 이 초대로 만든 Passkey가 갖는 권한 */
+  role: text("role").$type<Role>().notNull().default("owner"),
 });
 
 /* ───────── 설정·예약 작업 ───────── */

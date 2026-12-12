@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { Ctx } from "./context";
-import { json, readJson, readSession, setSession } from "./http";
+import { HttpError, json, readJson, readSession, setSession } from "./http";
 import * as auth from "./services/auth";
 
 /**
@@ -41,22 +41,20 @@ const BAD_FORMAT = "요청 형식이 올바르지 않아요.";
 const routes: Record<string, (c: Ctx) => Promise<Response>> = {
   async "register/start"(c) {
     const { invite } = RegisterStart.parse(await readJson(c.request, MAX_AUTH_BODY));
-    const signedIn = !!(await c.user());
-    return ok(await auth.startRegistration(c.db, auth.relyingParty(c.env.APP_ORIGIN), { signedIn, invite }));
+    return ok(await auth.startRegistration(c.db, auth.relyingParty(c.env.APP_ORIGIN), { ownerSignedIn: await ownerSignedIn(c), invite }));
   },
 
   async "register/finish"(c) {
     const input = RegisterFinish.parse(await readJson(c.request, MAX_AUTH_BODY));
-    const signedIn = !!(await c.user());
     const passkeyId = await auth.finishRegistration(c.db, auth.relyingParty(c.env.APP_ORIGIN), {
       challengeId: input.challengeId,
       response: input.response as unknown as RegistrationResponseJSON,
-      signedIn,
+      ownerSignedIn: await ownerSignedIn(c),
       invite: input.invite,
       deviceName: auth.deviceName(c.request.headers.get("User-Agent")),
     });
-    // 초대로 등록했으면 바로 로그인
-    return signedIn ? ok(null) : sessionStarted(c, await auth.createSession(c.db, passkeyId));
+    // 초대로 등록했으면 바로 그 Passkey로 로그인
+    return input.invite === undefined ? ok(null) : sessionStarted(c, await auth.createSession(c.db, passkeyId));
   },
 
   async "login/start"(c) {
@@ -80,9 +78,16 @@ const ok = (data: unknown, cookie?: string) => json({ ok: true, data }, cookie ?
 
 const sessionStarted = (c: Ctx, token: string) => ok(null, setSession(c.env.APP_ORIGIN, token, auth.SESSION_DAYS * 24 * 60 * 60));
 
+const ownerSignedIn = async (c: Ctx) => (await c.user())?.role === "owner";
+
+/** study로 로그인한 채로도 부를 수 있는 것. 여기 없으면 막힌다 (Passkey 등록은 주인이거나 로그인 전에 초대로만) */
+const STUDY_CAN = new Set(["login/start", "login/finish", "logout"]);
+export const AUTH_PATHS = Object.keys(routes);
+
 /** 이 경로가 아니면 undefined */
 export async function authRoute(c: Ctx, path: string): Promise<Response | undefined> {
   if (c.request.method !== "POST" || !Object.hasOwn(routes, path)) return undefined;
+  if (!STUDY_CAN.has(path) && (await c.user())?.role === "study") throw new HttpError(403, "쓸 수 없는 주소예요");
   try {
     return await routes[path](c);
   } catch (error) {

@@ -27,6 +27,9 @@ const handlers: Record<string, Handler> = {
   },
 };
 
+/** 시험이 모든 이름을 불러 보는 데 쓴다 */
+export const RPC_NAMES = Object.keys(handlers);
+
 export async function callRpc(c: Ctx, name: string, args: unknown, user: SessionUser) {
   // 2단계에서 옮길 기능도 여기로 온다 — 성공한 척하지 않고 분명히 실패시킨다
   if (!Object.hasOwn(handlers, name)) throw new HttpError(501, "아직 옮기지 않은 기능이에요");

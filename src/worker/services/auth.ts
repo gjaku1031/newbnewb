@@ -10,14 +10,17 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { isRole, type Role } from "@/lib/role";
 import { authInvites, authSessions, passkeys } from "../db/schema";
+import type { SessionUser } from "../context";
 import { statement, type Db } from "../db/client";
 import { inSeconds, inSecondsSql, NOW, NOW_SQL } from "../db/time";
 
 /**
  * Passkey 로그인 (1인용).
  * - 첫 Passkey는 CLI(npm run cf:invite)로 만든 1회용 초대로만 등록한다 — 공개 주소라 아무나 먼저 등록하지 못하게
- * - 그 뒤 기기 추가는 로그인한 상태에서
+ * - 그 뒤 기기 추가는 주인(owner)이 로그인한 상태에서
+ * - Passkey의 권한(owner·study)은 초대를 만들 때 정해져 DB에 있고, 등록하는 쪽이 보낸 값은 쓰지 않는다
  * - 세션은 쿠키에 무작위 값, DB에는 그 SHA-256만 저장
  *
  * 로그인과 세션 확인은 SQL을 직접 쓴다. Worker가 새로 뜬 뒤 첫 로그인에서 가장 큰 몫이 서명 검증이 아니라
@@ -43,8 +46,14 @@ export const SESSION_DAYS = 30;
 const CHALLENGE_MINUTES = 5;
 /** 살아 있는 도전값이 이보다 많으면 새로 만들지 않는다 (공개 주소에서 DB를 채우는 요청 막기) */
 const MAX_LIVE_CHALLENGES = 100;
-/** 1인용 앱의 주인 — 모든 Passkey가 같은 사용자 핸들을 쓴다 (같은 기기에 다시 만들면 덮어씀) */
-const OWNER_HANDLE = new TextEncoder().encode("newb-owner");
+/**
+ * 권한마다 사용자 핸들이 하나다 — 같은 기기에 같은 핸들로 다시 만들면 예전 Passkey를 덮어쓴다.
+ * 둘이 기기나 키체인을 함께 써도 공부용 Passkey가 주인 것을 덮지 않게 나눈다.
+ */
+const ACCOUNT: Record<Role, { handle: Uint8Array<ArrayBuffer>; name: string }> = {
+  owner: { handle: new TextEncoder().encode("newb-owner"), name: "newb" },
+  study: { handle: new TextEncoder().encode("newb-study"), name: "newb 공부" },
+};
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const newToken = () => randomBytes(32).toString("base64url");
@@ -52,19 +61,19 @@ const newToken = () => randomBytes(32).toString("base64url");
 /* ───────── 초대 ───────── */
 
 /** 1회용 초대 토큰 (원래 값은 돌려주기만 하고 DB엔 해시) */
-export async function createInvite(db: Db, minutes = 30) {
+export async function createInvite(db: Db, role: Role, minutes = 30) {
   const token = newToken();
-  await db.insert(authInvites).values({ tokenHash: sha256(token), expiresAt: inSeconds(minutes * 60) });
+  await db.insert(authInvites).values({ tokenHash: sha256(token), role, expiresAt: inSeconds(minutes * 60) });
   return token;
 }
 
-async function inviteUsable(db: Db, token: string | undefined) {
-  if (!token) return false;
+/** 아직 쓸 수 있는 초대면 그 초대의 권한 */
+async function inviteRole(db: Db, token: string): Promise<Role | null> {
   const [row] = await db
-    .select({ tokenHash: authInvites.tokenHash })
+    .select({ role: authInvites.role })
     .from(authInvites)
     .where(and(eq(authInvites.tokenHash, sha256(token)), isNull(authInvites.usedAt), gt(authInvites.expiresAt, NOW)));
-  return !!row;
+  return isRole(row?.role) ? row.role : null;
 }
 
 const INVITE_INVALID = "초대 링크가 없거나 이미 쓰였거나 만료됐어요. 서버에서 새 링크를 만들어 주세요.";
@@ -103,20 +112,34 @@ export interface Started<T> {
   options: T;
 }
 
-/** 로그인하지 않았으면 초대 토큰이 있어야 한다 */
+/**
+ * 누가 등록하는지. 초대가 있으면 로그인과 상관없이 초대를 따른다 — 주인이 로그인한 기기에서 공부용 초대를 열어도 owner가 되지 않게.
+ * 초대가 없으면 주인이 자기 기기를 더하는 것이다.
+ */
+export interface Registrant {
+  ownerSignedIn: boolean;
+  invite?: string;
+}
+
+async function registrantRole(db: Db, by: Registrant): Promise<Role> {
+  const role = by.invite !== undefined ? await inviteRole(db, by.invite) : by.ownerSignedIn ? "owner" : null;
+  if (!role) throw new AuthError(INVITE_INVALID);
+  return role;
+}
+
 export async function startRegistration(
   db: Db,
   rp: RelyingParty,
-  { signedIn, invite }: { signedIn: boolean; invite?: string },
+  by: Registrant,
 ): Promise<Started<PublicKeyCredentialCreationOptionsJSON>> {
-  if (!signedIn && !(await inviteUsable(db, invite))) throw new AuthError(INVITE_INVALID);
-  const existing = await db.select({ id: passkeys.id, transports: passkeys.transports }).from(passkeys);
+  const role = await registrantRole(db, by);
+  const existing = await db.select({ id: passkeys.id, transports: passkeys.transports }).from(passkeys).where(eq(passkeys.role, role));
   const options = await generateRegistrationOptions({
     rpName: rp.name,
     rpID: rp.id,
-    userName: "newb",
-    userDisplayName: "newb",
-    userID: OWNER_HANDLE,
+    userName: ACCOUNT[role].name,
+    userDisplayName: ACCOUNT[role].name,
+    userID: ACCOUNT[role].handle,
     attestationType: "none",
     excludeCredentials: existing.map((p) => ({ id: p.id, transports: p.transports ?? undefined })),
     // 아이디 없이 로그인하려면 기기에 저장되는 Passkey여야 하고, 유일한 로그인 수단이라 본인 확인(생체·PIN)을 요구
@@ -129,9 +152,9 @@ export async function startRegistration(
 export async function finishRegistration(
   db: Db,
   rp: RelyingParty,
-  input: { challengeId: string; response: RegistrationResponseJSON; signedIn: boolean; invite?: string; deviceName: string },
+  input: { challengeId: string; response: RegistrationResponseJSON; deviceName: string } & Registrant,
 ) {
-  if (!input.signedIn && !(await inviteUsable(db, input.invite))) throw new AuthError(INVITE_INVALID);
+  await registrantRole(db, input);
   const challenge = await takeChallenge(db, input.challengeId, "register").first<string>("challenge");
   if (!challenge) throw new AuthError(CHALLENGE_GONE);
 
@@ -161,15 +184,16 @@ export async function finishRegistration(
       backedUp: credentialBackedUp,
       name: input.deviceName.slice(0, 100),
     },
-    input.signedIn ? null : input.invite!,
+    input.invite ?? null,
   );
   return credential.id;
 }
 
-type NewPasskey = Omit<typeof passkeys.$inferInsert, "createdAt" | "lastUsedAt">;
+type NewPasskey = Omit<typeof passkeys.$inferInsert, "createdAt" | "lastUsedAt" | "role">;
 
 /**
- * Passkey 저장. 초대로 등록하면(invite) 초대를 쓴 것으로 표시하는 것과 저장이 함께 되거나 함께 안 된다.
+ * Passkey 저장. 초대가 없으면(null) 주인이 자기 기기를 더하는 것이라 owner다 — 부르기 전에 주인인지 확인해야 한다.
+ * 초대로 등록하면 초대를 쓴 것으로 표시하는 것과 저장이 함께 되거나 함께 안 되고, 권한은 초대 줄에서 그대로 옮겨진다.
  *
  * batch는 순서대로, 다른 쓰기가 끼어들지 않고 돈다. 첫 문장이 아직 안 쓴 초대에만 이 시도의 표(claim)를 남기고,
  * 둘째 문장은 그 표가 남았을 때만 Passkey를 넣는다 → 같은 초대가 동시에 두 번 와도 하나만 저장된다.
@@ -177,7 +201,7 @@ type NewPasskey = Omit<typeof passkeys.$inferInsert, "createdAt" | "lastUsedAt">
  */
 export async function savePasskey(db: Db, passkey: NewPasskey, invite: string | null) {
   if (invite === null) {
-    await db.insert(passkeys).values({ ...passkey, lastUsedAt: NOW });
+    await db.insert(passkeys).values({ ...passkey, role: "owner", lastUsedAt: NOW });
     return;
   }
   const tokenHash = sha256(invite);
@@ -187,10 +211,10 @@ export async function savePasskey(db: Db, passkey: NewPasskey, invite: string | 
       .update(authInvites)
       .set({ usedAt: NOW, claim })
       .where(and(eq(authInvites.tokenHash, tokenHash), isNull(authInvites.usedAt), gt(authInvites.expiresAt, NOW))),
-    statement(db, sql`insert into ${passkeys} (id, public_key, counter, transports, device_type, backed_up, name, last_used_at)
+    statement(db, sql`insert into ${passkeys} (id, public_key, counter, transports, device_type, backed_up, name, role, last_used_at)
       select ${passkey.id}, ${passkey.publicKey}, ${passkey.counter ?? 0}, ${passkey.transports ? JSON.stringify(passkey.transports) : null},
-        ${passkey.deviceType}, ${passkey.backedUp ? 1 : 0}, ${passkey.name}, ${NOW}
-      where exists (select 1 from ${authInvites} where token_hash = ${tokenHash} and claim = ${claim})`),
+        ${passkey.deviceType}, ${passkey.backedUp ? 1 : 0}, ${passkey.name}, role, ${NOW}
+      from ${authInvites} where token_hash = ${tokenHash} and claim = ${claim}`),
   ]);
   if (saved.meta.changes !== 1) throw new AuthError(INVITE_INVALID);
 }
@@ -272,13 +296,17 @@ export async function createSession(db: Db, passkeyId: string) {
   return token;
 }
 
-/** 유효한 세션이면 그 세션을 연 Passkey id */
-export async function sessionPasskey(db: Db, token: string | undefined) {
+/** 유효한 세션이면 그 세션을 연 Passkey와 권한. 권한은 요청마다 DB에서 읽고, 모르는 값이면 로그인하지 않은 것으로 본다 */
+export async function sessionUser(db: Db, token: string | undefined): Promise<SessionUser | null> {
   if (!token || token.length > 128) return null;
-  return db.$client
-    .prepare(`select passkey_id from auth_sessions where id_hash = ? and expires_at > ${NOW_SQL}`)
+  const row = await db.$client
+    .prepare(
+      `select p.id, p.role from auth_sessions s join passkeys p on p.id = s.passkey_id
+       where s.id_hash = ? and s.expires_at > ${NOW_SQL}`,
+    )
     .bind(sha256(token))
-    .first<string>("passkey_id");
+    .first<{ id: string; role: string }>();
+  return row && isRole(row.role) ? { passkeyId: row.id, role: row.role } : null;
 }
 
 export async function deleteSession(db: Db, token: string | undefined) {
@@ -309,20 +337,20 @@ export async function listPasskeys(db: Db): Promise<PasskeyInfo[]> {
     .orderBy(desc(passkeys.createdAt));
 }
 
-export async function passkeyCount(db: Db) {
-  const [{ n }] = await db.select({ n: count() }).from(passkeys);
+export async function passkeyCount(db: Db, role?: Role) {
+  const [{ n }] = await db.select({ n: count() }).from(passkeys).where(role && eq(passkeys.role, role));
   return n;
 }
 
-/** 지금 로그인에 쓴 Passkey와 마지막 하나는 지울 수 없다 (잠기지 않게). 그 Passkey로 연 세션도 함께 끝난다 */
+/** 지금 로그인에 쓴 Passkey와 마지막 주인 Passkey는 지울 수 없다 (잠기지 않게). 그 Passkey로 연 세션도 함께 끝난다 */
 export async function deletePasskey(db: Db, id: string, currentPasskeyId: string | null) {
   if (id === currentPasskeyId) throw new AuthError("지금 이 로그인에 쓴 Passkey는 지울 수 없어요.");
   // 세는 것과 지우는 것을 한 문장으로 — 두 기기에서 동시에 지워도 하나는 남는다
   const gone = await db
     .delete(passkeys)
-    .where(and(eq(passkeys.id, id), gt(sql`(select count(*) from ${passkeys})`, 1)))
+    .where(and(eq(passkeys.id, id), sql`(role <> 'owner' or (select count(*) from ${passkeys} where role = 'owner') > 1)`))
     .returning({ id: passkeys.id });
-  if (gone.length === 0 && (await passkeyCount(db)) <= 1) throw new AuthError("마지막 Passkey는 지울 수 없어요.");
+  if (gone.length === 0 && (await passkeyCount(db, "owner")) <= 1) throw new AuthError("마지막 Passkey는 지울 수 없어요.");
 }
 
 /** User-Agent로 기기 이름 추정 (Passkey 목록에서 구분하는 용도) */
