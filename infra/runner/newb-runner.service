@@ -16,6 +16,14 @@ RestartSec=5
 # 멈출 때 실행기에만 알린다 — 돌던 claude를 끝내고 작업을 되돌려 놓을 시간을 준다
 KillMode=mixed
 TimeoutStopSec=30
+# 다른 일과 같이 쓰는 서버라 자리를 덜 차지하게 한다.
+# 로그인 세션에서 도는 일에는 CPUWeight·Nice가 듣지 않는다(재 보니 같은 코어의 90%를 가져감) → CPUQuota로 코어 반 개까지만.
+# 메모 하나에 CPU 0.7초, 메모리 80MB(claude 실행 파일까지 새로 올리면 300MB쯤)라 넉넉하다.
+CPUWeight=20
+CPUQuota=50%
+MemoryMax=2G
+# 메모리를 넘기면 그 claude만 끝나고 실행기는 남아 다시 한다
+OOMPolicy=continue
 NoNewPrivileges=yes
 UMask=0077
 
