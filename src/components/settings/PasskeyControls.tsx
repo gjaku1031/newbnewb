@@ -5,6 +5,7 @@ import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { logout, registerPasskey } from "@/components/auth/passkeyClient";
 import { removePasskey } from "@/lib/api";
+import type { Role } from "@/lib/role";
 
 export interface PasskeyRow {
   id: string;
@@ -13,6 +14,7 @@ export interface PasskeyRow {
   lastUsed: string | null;
   synced: boolean;
   current: boolean;
+  role: Role;
 }
 
 export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChange: () => void }) {
@@ -27,7 +29,8 @@ export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChan
       else after();
     });
 
-  const onlyOne = rows.length <= 1;
+  /** 주인 Passkey가 하나 남으면 지울 수 없다 (공부용은 언제든) */
+  const lastOwner = (p: PasskeyRow) => p.role === "owner" && rows.filter((r) => r.role === "owner").length <= 1;
   return (
     <>
       {rows.length === 0 ? (
@@ -42,6 +45,7 @@ export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChan
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 text-[14px] font-medium">
                   {p.name}
+                  {p.role === "study" && <span className="rounded bg-sunken px-1.5 py-0.5 text-[11.5px] text-muted">공부만</span>}
                   {p.current && <span className="text-[12px] font-semibold text-accent">지금 이 로그인</span>}
                 </div>
                 <div className="text-[12.5px] text-muted tabular">
@@ -54,8 +58,8 @@ export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChan
                 variant="ghost"
                 size="sm"
                 aria-label={`${p.name} Passkey 삭제`}
-                title={p.current ? "지금 이 로그인에 쓴 Passkey는 지울 수 없어요" : onlyOne ? "마지막 Passkey는 지울 수 없어요" : "삭제"}
-                disabled={pending || p.current || onlyOne}
+                title={p.current ? "지금 이 로그인에 쓴 Passkey는 지울 수 없어요" : lastOwner(p) ? "마지막 Passkey는 지울 수 없어요" : "삭제"}
+                disabled={pending || p.current || lastOwner(p)}
                 onClick={() => {
                   if (!confirm(`${p.name} Passkey를 지울까요? 그 기기에서는 다시 로그인해야 해요.`)) return;
                   act(async () => {

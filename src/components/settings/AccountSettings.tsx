@@ -14,6 +14,7 @@ export function AccountSettings({ passkeys, onChange }: Pick<SettingsDetails, "p
     lastUsed: utcToKst(p.lastUsedAt),
     synced: p.backedUp,
     current: p.current,
+    role: p.role,
   }));
   return (
     <SettingsSection

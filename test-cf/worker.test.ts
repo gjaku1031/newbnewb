@@ -49,6 +49,39 @@ describe("로그인 전", () => {
   });
 });
 
+describe("로그인 마침의 입력", () => {
+  it("형식이 틀린 요청은 거절하고, 남의 주소·바뀐 서명·남의 열쇠로는 로그인되지 않는다", async () => {
+    const { device } = await signedIn();
+    const other = softAuthenticator(server.origin);
+    const evil = softAuthenticator("https://evil.example");
+    const anonymous = client(server.origin);
+    const start = async () => (await anonymous.call("/api/auth/login/start", {})).data.data as { challengeId: string; options: { challenge: string } };
+    const finish = (body: unknown) => anonymous.call("/api/auth/login/finish", body);
+
+    const { challengeId, options } = await start();
+    const good = device.login(options.challenge);
+    for (const body of [null, [], {}, { challengeId }, { challengeId: "x", response: good }, { challengeId, response: { ...good, id: "" } }, { challengeId, response: { ...good, id: "a".repeat(1401) } },
+      { challengeId, response: { ...good, type: "password" } }, { challengeId, response: { ...good, response: { ...good.response, clientDataJSON: 1 } } }, { challengeId, response: { ...good, clientExtensionResults: null } }])
+      expect((await finish(body)).data, JSON.stringify(body)?.slice(0, 60)).toEqual({ ok: false, error: "요청 형식이 올바르지 않아요." });
+
+    // 형식은 맞지만 검증에서 떨어지는 것들 — 시도마다 도전값은 쓰고 없어진다
+    const tries: ((challenge: string) => unknown)[] = [
+      (c) => ({ ...evil.login(c), id: device.id, rawId: device.id }),
+      (c) => ({ ...other.login(c), id: device.id, rawId: device.id }),
+      () => device.login("AAAA"),
+      (c) => { const r = device.login(c); return { ...r, response: { ...r.response, signature: undefined } }; },
+    ];
+    for (const make of tries) {
+      const s = await start();
+      expect((await finish({ challengeId: s.challengeId, response: make(s.options.challenge) })).data).toEqual({ ok: false, error: expect.stringContaining("Passkey를 확인하지 못했어요") });
+      expect((await finish({ challengeId: s.challengeId, response: device.login(s.options.challenge) })).data).toEqual({ ok: false, error: expect.stringContaining("시간이 지났어요") });
+    }
+    expect(anonymous.cookie).toBe("");
+    const s = await start();
+    expect((await finish({ challengeId: s.challengeId, response: other.login(s.options.challenge) })).data.error).toContain("등록되지 않은");
+  });
+});
+
 describe("초대 링크 동시 사용 (HTTP)", () => {
   it("서로 다른 기기가 같은 초대로 동시에 등록을 마쳐도 하나만 로그인된다", async () => {
     for (let round = 0; round < 5; round++) {

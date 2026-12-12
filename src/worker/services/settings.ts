@@ -28,7 +28,7 @@ const connectionQuery = (db: Db) =>
 export async function settingsDetails(db: Db, env: Env, user: SessionUser): Promise<SettingsDetails> {
   const [keys, connections, [usage]] = await db.batch([
     db
-      .select({ id: passkeys.id, name: passkeys.name, createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt, backedUp: passkeys.backedUp })
+      .select({ id: passkeys.id, name: passkeys.name, createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt, backedUp: passkeys.backedUp, role: passkeys.role })
       .from(passkeys)
       .orderBy(desc(passkeys.createdAt)),
     connectionQuery(db),

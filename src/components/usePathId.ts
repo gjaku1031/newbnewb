@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 
 /**
@@ -16,9 +16,19 @@ export function usePathId() {
   }
 }
 
-/** 내용을 받은 뒤에야 아는 화면 제목 */
+/**
+ * 내용을 받은 뒤에야 아는 화면 제목.
+ * 눌러서 이동하면 Next가 빌드 때 정한 제목을 우리보다 늦게 써 넣을 수 있어, 이 화면에 있는 동안은 덮이면 다시 맞춘다.
+ * 다음 화면의 제목까지 덮지 않도록 화면을 떠나는 순간 바로 멈춘다 (그래서 useEffect가 아니라 useLayoutEffect).
+ */
 export function useDocumentTitle(title: string) {
-  useEffect(() => {
-    document.title = title;
-  });
+  useLayoutEffect(() => {
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [title]);
 }

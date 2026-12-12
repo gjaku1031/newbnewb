@@ -9,5 +9,5 @@ export default defineConfig({
       "server-only": fileURLToPath(new URL("./scripts/server-only-stub.mjs", import.meta.url)),
     },
   },
-  test: { include: [process.env.MEASURE ? "test-cf/cpu.measure.ts" : "test-cf/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
+  test: { include: [process.env.MEASURE ? `test-cf/${process.env.MEASURE}.measure.ts` : "test-cf/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
 });

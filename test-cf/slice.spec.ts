@@ -95,6 +95,10 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
   await expect(page).toHaveTitle("ERP 경비 처리 방법 · 위키 · newb");
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("법인카드 사용 규정");
+  // 문서를 떠나면 제목도 다음 화면 것으로
+  await page.getByRole("link", { name: "메모", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/memos$/);
+  await expect(page).not.toHaveTitle(/위키/);
 
   for (const path of ["/", "/tasks", "/wiki/cautions", "/memos", "/questions", "/reschedule"]) {
     expect((await page.goto(server.origin + path))?.status()).toBe(200);

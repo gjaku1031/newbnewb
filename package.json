@@ -25,7 +25,8 @@
     "cf:migrate": "wrangler d1 migrations apply newb --local",
     "cf:invite": "node scripts/cf-invite.mjs",
     "test:cf": "vitest run --config vitest.cf.config.mts",
-    "measure:cf": "MEASURE=1 vitest run --config vitest.cf.config.mts --silent=false",
+    "measure:cf": "MEASURE=cpu vitest run --config vitest.cf.config.mts --silent=false",
+    "measure:cf:login": "MEASURE=login vitest run --config vitest.cf.config.mts --silent=false",
     "test:cf:e2e": "playwright test --config playwright.cf.config.ts"
   },
   "dependencies": {
