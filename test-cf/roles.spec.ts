@@ -34,7 +34,7 @@ test("study 초대로 등록하면 공부 화면만 나오고, 어느 주소를 
   await page.goto(`${server.origin}/study?invite=${server.invite("study")}`);
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
   await expectOnlyStudy(page);
-  await page.screenshot({ path: `${SHOTS}/6-공부-빈-화면.png` });
+  await page.screenshot({ path: `${SHOTS}/6-공부-자료-없음.png` });
 
   for (const path of ["/", "/tasks", "/tasks?item=i1", "/wiki", "/wiki/corporate-card", "/memos", "/questions", "/questions/q1", "/reschedule", "/settings"]) {
     await page.goto(server.origin + path);
@@ -44,7 +44,7 @@ test("study 초대로 등록하면 공부 화면만 나오고, 어느 주소를 
   await page.getByRole("button", { name: "로그아웃" }).click();
   await page.getByRole("button", { name: "Passkey로 로그인" }).click();
   await expectOnlyStudy(page);
-  expect(calls.filter((c) => !c.startsWith("/api/auth/"))).toEqual([]);
+  expect(calls.filter((c) => !/^\/api\/(auth|study)\//.test(c))).toEqual([]);
 });
 
 test("주인은 공부 화면을 열 수 있고, newb로 돌아오면 작업공간이 나온다", async ({ page }) => {

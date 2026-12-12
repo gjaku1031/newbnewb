@@ -1,0 +1,203 @@
+"use client";
+
+import { ChartColumn, House, NotebookText, SquareCheckBig, Star } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api, onConflict, reason, sendAnswers, useWaiting } from "./client";
+import { Home } from "./screens/Home";
+import { NoteList, NoteView } from "./screens/Notes";
+import { Pick } from "./screens/Pick";
+import { Logout } from "./Logout";
+import { ChapterView, Progress } from "./screens/Progress";
+import { Result } from "./screens/Result";
+import { Saved } from "./screens/Saved";
+import { Solve } from "./screens/Solve";
+import type { Chapter, Overview, Session, StartRequest } from "./types";
+import { Corner, Failed, Icon } from "./ui";
+import "./study.css";
+
+/**
+ * 공부 모듈의 화면 전체. 화면은 주소의 # 뒤로 나눈다 (#pick, #note-6-6 …) — 뒤로 가기가 되고, 서버에 다시 묻지 않는다.
+ * 떼어낼 수 있게 newb에서 쓰는 것은 API 부르기(@/lib/api)와 로그아웃뿐이다.
+ */
+
+interface Study {
+  overview: Overview;
+  /** 한눈에 보기를 다시 받는다 (남은 답을 먼저 보내고) */
+  refresh: () => Promise<void>;
+  start: (request: StartRequest) => void;
+  starting: boolean;
+}
+const StudyContext = createContext<Study | null>(null);
+export const useStudy = () => useContext(StudyContext)!;
+
+export const go = (hash: string) => {
+  window.location.hash = hash;
+};
+const watchHash = (changed: () => void) => {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+};
+const useHash = () => useSyncExternalStore(watchHash, () => window.location.hash.slice(1) || "home", () => "home");
+
+const TABS = [
+  ["home", "홈", House],
+  ["pick", "풀기", SquareCheckBig],
+  ["saved", "즐겨찾기", Star],
+  ["notes", "노트", NotebookText],
+  ["progress", "성취도", ChartColumn],
+] as const;
+
+export function StudyApp({ corner }: { corner: ReactNode }) {
+  const hash = useHash();
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const waiting = useWaiting();
+  const screen = useRef<HTMLDivElement>(null);
+
+  const refresh = useCallback(
+    () =>
+      sendAnswers()
+        .then(api.overview)
+        .then(
+          (found) => {
+            setOverview(found);
+            setError(null);
+          },
+          (e: unknown) => setError(reason(e)),
+        ),
+    [],
+  );
+
+  const ready = overview !== null;
+  const solving = hash === "solve";
+  useEffect(() => {
+    if (!solving || !ready) void refresh();
+  }, [solving, ready, refresh]);
+
+  // 못 보낸 답은 인터넷이 돌아오거나 화면을 다시 열 때 보낸다
+  useEffect(() => {
+    const send = () => void sendAnswers();
+    onConflict(() => {
+      setSession(null);
+      setNotice("다른 기기에서 이어서 푼 문제예요. 거기까지 푼 것으로 이어 가요.");
+      go("home");
+    });
+    const timer = setInterval(send, 20_000);
+    window.addEventListener("online", send);
+    document.addEventListener("visibilitychange", send);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", send);
+      document.removeEventListener("visibilitychange", send);
+    };
+  }, []);
+
+  // 화면이 바뀌면 제목으로 초점을 옮긴다 (화면 읽기 프로그램과 키보드)
+  useEffect(() => {
+    if (ready) screen.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  }, [hash, ready]);
+
+  const start = async (request: StartRequest) => {
+    setStarting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await sendAnswers();
+      setSession(await api.start(request));
+      go("solve");
+    } catch (e) {
+      setError(reason(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  if (!overview)
+    return (
+      <div className="study">
+        <div className="screen">
+          <main aria-busy={!error}>{error ? <Failed message={error} onRetry={refresh} /> : <p className="tag">불러오는 중</p>}</main>
+        </div>
+      </div>
+    );
+
+  if (!overview.subjects.length)
+    return (
+      <div className="study">
+        <div className="screen" ref={screen}>
+          <main>
+            <h1 tabIndex={-1}>공부</h1>
+            <p>아직 문제를 넣지 않았어요.</p>
+            <Logout />
+          </main>
+        </div>
+      </div>
+    );
+
+  const place = /^(note|chapter)-(\d)-(\d+)$/.exec(hash);
+  const chapter = place && overview.chapters.find((c) => c.subject === Number(place[2]) && c.no === Number(place[3]));
+  const finished = session !== null && session.results.length >= session.ids.length;
+  const resumable = session && !finished ? session : overview.current;
+  let tab: (typeof TABS)[number][0] | null;
+  let body: ReactNode;
+  if (finished && (solving || hash === "result")) {
+    tab = "pick";
+    body = <Result session={session} />;
+  } else if (solving && resumable) {
+    tab = null;
+    body = <Solve key={resumable.id} session={session && !finished ? session : null} sessionId={resumable.id} onChange={setSession} />;
+  } else if (chapter && place[1] === "chapter") {
+    tab = "progress";
+    body = <ChapterView chapter={chapter} />;
+  } else if (hash === "notes" || (chapter?.hasNote && place?.[1] === "note")) {
+    tab = "notes";
+    body = chapter ? <NoteView key={hash} chapter={chapter} /> : <NoteList />;
+  } else if (hash === "pick") {
+    tab = "pick";
+    body = <Pick />;
+  } else if (hash === "saved") {
+    tab = "saved";
+    body = <Saved />;
+  } else if (hash === "progress") {
+    tab = "progress";
+    body = <Progress />;
+  } else {
+    tab = "home";
+    body = <Home />;
+  }
+
+  return (
+    <StudyContext value={{ overview, refresh, start, starting }}>
+      <Corner value={corner}>
+        <div className="study">
+          <div className="screen" ref={screen} key={hash}>
+            {body}
+          </div>
+          {(error || notice || waiting > 0) && (
+            <p className={error || notice ? "status" : "status late"} role="status">
+              {error ?? notice ?? `인터넷이 연결되면 답 ${waiting}개를 저장해요.`}
+            </p>
+          )}
+          {tab && (
+            <nav aria-label="공부 메뉴">
+              {TABS.map(([to, text, icon]) => (
+                <a key={to} href={`#${to}`} aria-current={to === tab ? "page" : undefined}>
+                  <Icon as={icon} />
+                  {text}
+                </a>
+              ))}
+            </nav>
+          )}
+        </div>
+      </Corner>
+    </StudyContext>
+  );
+}
+
+export const chapterTitle = (overview: Overview, c: Pick<Chapter, "subject"> & { chapter: number }) => ({
+  subject: overview.subjects.find((s) => s.id === c.subject)?.title ?? "",
+  chapter: overview.chapters.find((x) => x.subject === c.subject && x.no === c.chapter)?.title ?? "",
+});

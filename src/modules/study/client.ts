@@ -1,0 +1,83 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import { ApiError, get, post } from "@/lib/api";
+import type { Answer, Favorite, NotePage, Overview, Question, Session, StartRequest } from "./types";
+
+/** 공부 모듈의 API 부르기. 답은 인터넷이 끊겨도 잃지 않게 기기에 먼저 적고 보낸다 */
+
+export const api = {
+  overview: () => get<Overview>("study/overview"),
+  favorites: () => get<Favorite[]>("study/favorites"),
+  questions: (ids: string[]) => get<Question[]>(`study/questions?ids=${ids.join(",")}`),
+  session: (id: string) => get<Session>(`study/sessions/${id}`),
+  start: (request: StartRequest) => post<Session>("study/sessions", request),
+  favorite: (questionId: string, on: boolean) => post("study/favorites", { questionId, on }),
+  report: (questionId: string, on: boolean) => post("study/reports", { questionId, on }),
+  note: (subject: number, chapter: number) => get<NotePage>(`study/notes/${subject}-${chapter}`),
+  memo: (memo: { subject: number; chapter: number; line: string; text: string }) => post("study/memos", memo),
+};
+
+export const reason = (error: unknown) => (error instanceof ApiError ? error.message : "인터넷 연결을 확인해 주세요.");
+
+/* ───────── 아직 못 보낸 답 ───────── */
+
+const KEY = "study.answers";
+const listeners = new Set<() => void>();
+let sending: Promise<boolean> | null = null;
+let conflicted = () => {};
+/** 같은 묶음을 다른 기기에서 먼저 풀어 답을 받지 않을 때 부른다 */
+export const onConflict = (run: () => void) => {
+  conflicted = run;
+};
+
+const raw = () => localStorage.getItem(KEY) ?? "[]";
+function waiting(): Answer[] {
+  try {
+    return JSON.parse(raw());
+  } catch {
+    return [];
+  }
+}
+function keep(list: Answer[]) {
+  localStorage.setItem(KEY, JSON.stringify(list));
+  listeners.forEach((l) => l());
+}
+
+/** 답을 기기에 적고 보낸다. '헷갈려요'만 바꾼 같은 답(id)이면 앞의 것을 갈아끼운다 */
+export function saveAnswer(answer: Answer) {
+  keep([...waiting().filter((a) => a.id !== answer.id), answer]);
+  return sendAnswers();
+}
+
+/** 남은 답을 푼 순서대로 보낸다. 다 보냈으면 true, 인터넷이 안 되면 false */
+export const sendAnswers = () => (sending ??= sendAll().finally(() => (sending = null)));
+
+async function sendAll(): Promise<boolean> {
+  for (let next = waiting()[0]; next; next = waiting()[0]) {
+    try {
+      await post("study/answers", next);
+    } catch (error) {
+      // 서버가 받지 않는 답은 다시 보내도 같으니 버리고, 나머지(끊김, 로그인 풀림, 서버 오류)는 남겨 두고 나중에
+      const refused = error instanceof ApiError && [400, 404, 409].includes(error.status);
+      if (!refused) return false;
+      console.warn("[공부] 서버가 받지 않은 답", next.questionId, error);
+      conflicted();
+    }
+    const sent = JSON.stringify(next);
+    // 보내는 사이 '헷갈려요'가 바뀌었으면 남겨 두고 한 번 더 보낸다
+    keep(waiting().filter((a) => JSON.stringify(a) !== sent));
+  }
+  return true;
+}
+
+/** 아직 못 보낸 답의 수 */
+export const useWaiting = () =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => waiting().length,
+    () => 0,
+  );

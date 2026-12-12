@@ -54,12 +54,12 @@ APP_ORIGIN=http://localhost:3000 npm run cf:invite
 
 ## 공부 모듈이 붙는 자리
 
-배우자가 쓸 공부 모듈은 같은 Worker와 같은 D1에서, 권한만 나눠 돈다.
+공부 모듈은 같은 Worker와 같은 D1에서, 권한만 나눠 돈다.
 
 | 무엇 | 어디 |
 |---|---|
 | API | `src/worker/study/index.ts`의 `studyApi(c, path, user)`. `/api/study/…`가 방법에 상관없이 모두 여기로 온다. `path`는 `study/` 뒤의 글자(`?` 뒤는 빠짐) |
-| 화면 | `src/app/study/page.tsx` → `src/modules/study/StudyHome.tsx`. newb 메뉴·작업공간·빠른 메모 없이 그려진다. 아래 주소를 더 만들면(`src/app/study/…`) 똑같이 메뉴 없이 열린다 |
+| 화면 | `src/app/study/page.tsx` → `src/modules/study/StudyApp.tsx`. newb 메뉴·작업공간·빠른 메모 없이 그려진다. 아래 주소를 더 만들면(`src/app/study/…`) 똑같이 메뉴 없이 열린다 |
 | 화면에서 부르기 | `src/lib/api.ts`의 `get("study/…")`, `post("study/…", 값)` |
 | 표 | 이름은 `study_`로 시작. 스키마 파일을 나누면 `drizzle.d1.config.ts`의 `schema`를 배열로 바꿔 함께 적는다 |
 
