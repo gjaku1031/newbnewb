@@ -166,8 +166,12 @@ test("폰: 아래 탭과 더보기로 모든 화면에 가고, 빠른 메모는 
   await page.getByRole("button", { name: "빠른 메모" }).click();
   const memo = page.getByRole("dialog", { name: "빠른 메모" });
   await expect(memo.getByRole("textbox", { name: "메모" })).toBeFocused();
-  const box = (await memo.boundingBox())!;
-  expect([box.x, box.width, Math.round(box.y + box.height)]).toEqual([0, PHONE.width, PHONE.height]);
+  // 올라오는 움직임(0.2초)이 끝난 자리
+  const place = async () => {
+    const box = (await memo.boundingBox())!;
+    return [box.x, box.width, Math.round(box.y + box.height)];
+  };
+  await expect.poll(place).toEqual([0, PHONE.width, PHONE.height]);
   await page.keyboard.press("Escape");
   await expect(memo).toHaveCount(0);
 });
