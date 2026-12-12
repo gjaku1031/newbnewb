@@ -7,11 +7,13 @@ import { toast } from "@/components/Toast";
 import { IconButton } from "@/components/ui";
 import { usePhone } from "@/components/usePhone";
 import { MemoComposer } from "./MemoBoard";
+import { useMemoBlock } from "./MemoNotice";
 
 /** 오른쪽 아래 빠른 메모 버튼. 폰은 시트로, 넓은 화면은 뒤 화면을 계속 보면서 쓰게 버튼 위에 작은 창으로 연다 */
 export function QuickMemo() {
   const [open, setOpen] = useState(false);
   const phone = usePhone();
+  const block = useMemoBlock();
   const button = useRef<HTMLButtonElement>(null);
   const close = () => {
     setOpen(false);
@@ -31,7 +33,7 @@ export function QuickMemo() {
       autoFocus
       onSaved={() => {
         close();
-        toast("메모 저장 · Claude 정리 중", { label: "보기", href: "/memos" });
+        toast(block ? `메모 저장 · ${block.title}` : "메모 저장 · Claude 정리 중", { label: "보기", href: "/memos" });
       }}
     />
   );

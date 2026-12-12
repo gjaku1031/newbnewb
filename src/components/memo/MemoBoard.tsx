@@ -3,29 +3,21 @@
 import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { BookOpen, CalendarPlus, HelpCircle, ListPlus, Loader2, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
+import { BookOpen, CalendarPlus, CircleQuestionMark, ListPlus, Loader2, RotateCcw, ShieldAlert, Trash2, type LucideIcon } from "lucide-react";
 import type { Memo, MemoAction, MemoActionKind } from "@/lib/memoTypes";
 import { fmt } from "@/lib/date";
 import { useWiki } from "@/components/wiki/store";
-import { addMemo, deleteMemo, retryMemo, useMemos } from "./store";
 import { ItemLink } from "@/components/item/ItemPeek";
-import { Button, fieldClass } from "@/components/ui";
-import { useClaudeEnabled } from "@/components/workspace/hooks";
+import { Button, EmptyState, fieldClass, IconButton, Pill, smallClass } from "@/components/ui";
+import { MemoNotice } from "./MemoNotice";
+import { addMemo, deleteMemo, retryMemo, useMemos } from "./store";
 
-const ACTION_ICON: Record<MemoActionKind, typeof CalendarPlus> = {
+const ACTION_ICON: Record<MemoActionKind, LucideIcon> = {
   create_event: CalendarPlus,
   create_task: ListPlus,
-  ask: HelpCircle,
+  ask: CircleQuestionMark,
   update_wiki: BookOpen,
   add_caution: ShieldAlert,
-};
-
-const ACTION_TONE: Record<MemoActionKind, string> = {
-  create_event: "text-[var(--kind-event)]",
-  create_task: "text-[var(--kind-simple)]",
-  ask: "text-info",
-  update_wiki: "text-accent",
-  add_caution: "text-warn",
 };
 
 /** 메모 입력창 (메모 화면 위 · 빠른 메모 공용) */
@@ -66,26 +58,27 @@ export function MemoComposer({ onSaved, autoFocus }: { onSaved?: () => void; aut
   );
 }
 
+const WIKI_STATUS = {
+  reviewing: ["검토 중", undefined],
+  pending: ["확인 필요", "warn"],
+  applied: ["반영됨", "ok"],
+  cancelled: ["취소됨", undefined],
+} as const;
+
 function WikiStatus({ revisionId }: { revisionId: string }) {
-  const wiki = useWiki();
-  const r = wiki.revisions.find((x) => x.id === revisionId);
-  if (!r) return null;
-  const map = {
-    reviewing: { label: "검토 중", cls: "bg-sunken text-muted" },
-    pending: { label: "확인 필요", cls: "bg-warn-soft text-warn" },
-    applied: { label: "반영됨", cls: "bg-ok-soft text-ok" },
-    cancelled: { label: "취소됨", cls: "bg-sunken text-faint" },
-  } as const;
-  const m = map[r.status];
-  return <span className={clsx("ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold", m.cls)}>{m.label}</span>;
+  const revision = useWiki().revisions.find((x) => x.id === revisionId);
+  if (!revision) return null;
+  const [label, tone] = WIKI_STATUS[revision.status];
+  return <Pill tone={tone}>{label}</Pill>;
 }
 
 function ActionRow({ a }: { a: MemoAction }) {
   const Icon = ACTION_ICON[a.kind];
+  const row = "flex min-h-11 items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-[15px] [a&]:hover:bg-sunken";
   const inner = (
     <>
-      <Icon className={clsx("mt-0.5 size-4 shrink-0", ACTION_TONE[a.kind])} />
-      <span className="min-w-0 flex-1">
+      <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-muted" strokeWidth={1.6} />
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         {a.label}
         {a.revisionId && <WikiStatus revisionId={a.revisionId} />}
       </span>
@@ -93,80 +86,74 @@ function ActionRow({ a }: { a: MemoAction }) {
   );
   // 항목으로 가는 링크는 사이드 패널로 연다 (저장된 예전 주소 /items/… 도 그대로 처리)
   const itemId = a.href?.match(/^\/items\/([^/?#]+)$/)?.[1];
-  const rowCls = "flex gap-2 rounded-md px-2 py-1.5 text-[13.5px] hover:bg-sunken";
+  if (itemId)
+    return (
+      <ItemLink id={decodeURIComponent(itemId)} className={row}>
+        {inner}
+      </ItemLink>
+    );
+  if (a.href)
+    return (
+      <Link href={a.href} className={row}>
+        {inner}
+      </Link>
+    );
+  return <div className={row}>{inner}</div>;
+}
+
+function Result({ memo }: { memo: Memo }) {
+  if (memo.status === "failed")
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="text-danger">정리하지 못했어요</p>
+        <Button size="sm" onClick={() => retryMemo(memo.id)}>
+          <RotateCcw /> 다시 정리
+        </Button>
+      </div>
+    );
+  if (memo.status === "processing" || !memo.result)
+    return (
+      <p role="status" className="flex items-center gap-2.5 text-muted">
+        <Loader2 aria-hidden className="size-5 motion-safe:animate-spin" strokeWidth={1.6} />
+        정리 중
+      </p>
+    );
+  const { cleaned, actions } = memo.result;
   return (
-    <li>
-      {itemId ? (
-        <ItemLink id={decodeURIComponent(itemId)} className={rowCls}>
-          {inner}
-        </ItemLink>
-      ) : a.href ? (
-        <Link href={a.href} className="flex gap-2 rounded-md px-2 py-1.5 text-[13.5px] hover:bg-sunken">
-          {inner}
-        </Link>
+    <>
+      <p className="leading-[1.7] whitespace-pre-wrap">{cleaned}</p>
+      {actions.length > 0 ? (
+        <ul className="-mx-2.5 mt-2">
+          {actions.map((a, i) => (
+            <li key={i}>
+              <ActionRow a={a} />
+            </li>
+          ))}
+        </ul>
       ) : (
-        <div className="flex gap-2 px-2 py-1.5 text-[13.5px]">{inner}</div>
+        <p className={clsx(smallClass, "mt-2")}>반영할 내용 없음</p>
       )}
-    </li>
+    </>
   );
 }
 
+/** 왼쪽은 내가 쓴 그대로, 오른쪽은 Claude가 정리한 것 (폰에서는 위아래) */
 function MemoCard({ memo }: { memo: Memo }) {
-  const claude = useClaudeEnabled();
+  const top = "flex min-h-8 items-center text-[14px] text-muted";
   return (
-    <article className="group grid overflow-hidden rounded-xl border border-line bg-surface shadow-card lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
-      {/* 내 메모 원문 */}
-      <div className="relative border-b border-line bg-sunken/40 px-5 py-4 lg:border-r lg:border-b-0">
-        <div className="flex items-center justify-between gap-2 text-[12px] text-faint">
-          <span className="tabular">{fmt(memo.createdAt, "M/d (EEE) HH:mm")}</span>
-          <button
-            type="button"
-            onClick={() => deleteMemo(memo.id)}
-            aria-label="메모 삭제"
-            className="grid size-7 place-items-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 hover:bg-sunken hover:text-danger focus:opacity-100"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+    <article className="grid overflow-hidden rounded-card border border-line bg-surface lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+      <div className="bg-sunken/55 px-4.5 py-4 max-lg:border-b max-lg:border-line lg:border-r lg:border-line">
+        <div className={top}>
+          <span className="flex-1 tabular">{fmt(memo.createdAt, "M/d (EEE) HH:mm")}</span>
+          <IconButton label="메모 삭제" onClick={() => deleteMemo(memo.id)} className="-my-2 -mr-2">
+            <Trash2 />
+          </IconButton>
         </div>
-        <p className="mt-1 text-[14.5px] leading-relaxed whitespace-pre-wrap">{memo.text}</p>
+        <p className="leading-[1.7] whitespace-pre-wrap">{memo.text}</p>
       </div>
-
-      {/* Claude 정리 */}
-      <div className="px-5 py-4">
-        <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-accent">
-          <Sparkles className="size-3.5" />
-          Claude 정리
-        </div>
-        {memo.status === "failed" ? (
-          <div className="flex items-center gap-3 py-1 text-[13.5px]">
-            <span className="text-danger">{claude ? "정리하지 못했어요" : "Claude API 키가 없어 정리하지 못했어요"}</span>
-            <button
-              type="button"
-              onClick={() => retryMemo(memo.id)}
-              className="rounded-md border border-line px-2.5 py-1 text-[12.5px] font-medium hover:bg-sunken"
-            >
-              다시 정리
-            </button>
-          </div>
-        ) : memo.status === "processing" || !memo.result ? (
-          <div className="flex items-center gap-2 py-2 text-[13.5px] text-muted">
-            <Loader2 className="size-4 animate-spin" />
-            정리 중
-          </div>
-        ) : (
-          <>
-            <p className="text-[14.5px] leading-relaxed">{memo.result.cleaned}</p>
-            {memo.result.actions.length > 0 ? (
-              <ul className="mt-3 -mx-2 space-y-0.5">
-                {memo.result.actions.map((a, i) => (
-                  <ActionRow key={i} a={a} />
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-[13px] text-faint">반영할 내용 없음</p>
-            )}
-          </>
-        )}
+      <div className="px-4.5 py-4">
+        <div className={top}>Claude 정리</div>
+        <Result memo={memo} />
       </div>
     </article>
   );
@@ -174,29 +161,16 @@ function MemoCard({ memo }: { memo: Memo }) {
 
 export function MemoBoard() {
   const memos = useMemos();
-  const claude = useClaudeEnabled();
   return (
-    <div className="mx-auto max-w-[1100px] space-y-6">
-      {!claude && <NoClaudeNotice />}
+    <div className="flex flex-col gap-6">
+      <MemoNotice />
       <MemoComposer />
-      <div className="space-y-3">
+      {memos.length === 0 && <EmptyState title="아직 메모가 없어요" />}
+      <div className="flex flex-col gap-4">
         {memos.map((m) => (
           <MemoCard key={m.id} memo={m} />
         ))}
       </div>
-    </div>
-  );
-}
-
-/** Claude API 키가 없을 때: 메모는 저장되지만 정리되지 않는다 */
-function NoClaudeNotice() {
-  return (
-    <div role="status" className="rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-[13.5px] leading-relaxed">
-      <span className="font-semibold text-warn">Claude API 키가 없어요.</span> 메모는 저장되지만 정리되지 않아요. 키를 넣은 뒤
-      &lsquo;다시 정리&rsquo;를 누르세요.{" "}
-      <Link href="/settings#ai" className="font-medium underline underline-offset-2">
-        설정 보기
-      </Link>
     </div>
   );
 }
