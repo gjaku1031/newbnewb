@@ -1,0 +1,65 @@
+import { useEffect, useState } from "react";
+import { api } from "../client";
+import { useStudy } from "../StudyApp";
+import type { Question, Session } from "../types";
+import { Head } from "../ui";
+
+const SHOWN = 20;
+
+export function Result({ session }: { session: Session }) {
+  const { start, starting } = useStudy();
+  const { results } = session;
+  const again = results.filter((r) => !r.ok || r.unsure);
+  const [stems, setStems] = useState<Record<string, Question>>({});
+  const ids = again.slice(0, SHOWN).map((r) => r.id).join(",");
+  useEffect(() => {
+    if (!ids) return;
+    let stale = false;
+    // 제목을 못 받아도 결과와 다시 풀기는 쓸 수 있다
+    api.questions(ids.split(",")).then(
+      (found) => !stale && setStems(Object.fromEntries(found.map((q) => [q.id, q]))),
+      () => {},
+    );
+    return () => void (stale = true);
+  }, [ids]);
+
+  return (
+    <main>
+      <div className="cols">
+        <div>
+          <Head big over="끝났어요" title={`${results.length}문제 중 ${results.filter((r) => r.ok).length}개 맞음`} />
+          <div className="grp">
+            {again.length > 0 && (
+              <button type="button" className="btn" disabled={starting} onClick={() => start({ from: "ids", ids: again.map((r) => r.id) })}>
+                이 문제만 다시 풀기
+              </button>
+            )}
+            <a className={again.length ? "btn sub" : "btn"} href="#pick">
+              새로 고르기
+            </a>
+          </div>
+        </div>
+        <div>
+          {again.length > 0 && (
+            <section className="grp">
+              <h2>다시 볼 문제 {again.length}개. 내일 다시 나와요</h2>
+              <ul className="list">
+                {again.slice(0, SHOWN).map((r) => (
+                  <li key={r.id}>
+                    <div className="it">
+                      <span>
+                        {stems[r.id]?.stem ?? "…"}
+                        <br />
+                        <small>{r.ok ? "맞았지만 헷갈림" : "틀림"}</small>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
