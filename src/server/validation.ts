@@ -68,6 +68,8 @@ export const CommentInput = z.object({
   text: z.string().trim().min(1).max(5000),
 });
 
+export const CommentText = z.string().trim().min(1).max(5000);
+
 export const ReviewInput = z.object({
   nextReview: LocalDate,
   intervalDays: z.number().int().min(1).max(365),
@@ -92,4 +94,17 @@ export const CautionInput = z.object({
   createdAt: LocalDate,
   review: z.object({ nextReview: LocalDate, intervalDays: z.number().int().min(1).max(365) }),
   archived: z.boolean().optional(),
+});
+
+/** 질문 기록 */
+export const Feedback = z.enum(["up", "down"]).nullable();
+export const MissingIndex = z.number().int().min(0).max(100);
+export const AnswerText = z.string().trim().min(1).max(5000);
+
+/** 재배치에서 수락한 항목 */
+export const AcceptedIds = z.array(Id).max(200);
+
+export const SettingsInput = z.object({
+  morningTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  days: z.array(z.number().int().min(0).max(6)).max(7),
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Caution, Item, QuestionRecord, WikiReview } from "@/lib/types";
+import type { Caution, Item, WikiReview } from "@/lib/types";
 import type { Tag } from "@/lib/items";
 import type { Revision, WikiComment } from "@/lib/wikiTypes";
 
@@ -45,30 +45,35 @@ export const removeTag = rpc<[id: string]>("removeTag");
 /* ───────── 로그인 기기 ───────── */
 export const removePasskey = rpc<[id: string], Result>("removePasskey");
 
-/*
- * ───────── 아래는 2단계에서 서버 쪽을 옮긴다 ─────────
- * 지금은 서버가 501을 돌려주고, 화면은 저장 실패로 되돌린다.
- */
+/* ───────── 위키 ───────── */
+/** 이번에 반영했으면 true. 그 사이 문서가 바뀌었으면 false (변경은 확인 대기로 돌아간다) */
 export const applyRevision = rpc<[id: string], boolean>("applyRevision");
 export const cancelRevision = rpc<[id: string]>("cancelRevision");
 export const addComment = rpc<[c: { id: string; slug: string; anchor: WikiComment["anchor"]; text: string }]>("addComment");
 export const updateComment = rpc<[id: string, text: string]>("updateComment");
 export const deleteComment = rpc<[id: string]>("deleteComment");
-export const requestClaudeEdit = rpc<[slug: string], Revision | null>("requestClaudeEdit");
 export const markReviewed = rpc<[slug: string], { prev: WikiReview; next: WikiReview }>("markReviewed");
 export const setReview = rpc<[slug: string, review: WikiReview]>("setReview");
-export const addMemo = rpc<[memo: { id: string; text: string }]>("addMemo");
-export const retryMemo = rpc<[id: string]>("retryMemo");
-export const deleteMemo = rpc<[id: string]>("deleteMemo");
-export const retryOrganizeSource = rpc<[id: string]>("retryOrganizeSource");
+
+/* ───────── 질문 · 재배치 · 주의할 점 · 설정 ───────── */
 export const setQuestionFeedback = rpc<[id: string, feedback: "up" | "down" | null]>("setQuestionFeedback");
-export const answerMissing = rpc<[id: string, index: number, answer: string], QuestionRecord | null>("answerMissing");
+export const answerMissing = rpc<[id: string, index: number, answer: string]>("answerMissing");
 export const applyReschedule = rpc<[id: string, acceptedItemIds: string[]], number>("applyReschedule");
 export const saveCaution = rpc<[c: Caution]>("saveCaution");
 export const deleteCaution = rpc<[id: string]>("deleteCaution");
 export const reviewCaution = rpc<[id: string], Caution["review"] | null>("reviewCaution");
 export const setCautionArchived = rpc<[id: string, archived: boolean]>("setCautionArchived");
 export const saveDashboardSettings = rpc<[s: { morningTime: string; days: number[] }]>("saveDashboardSettings");
+
+/*
+ * ───────── 아래는 서버 쪽을 아직 옮기지 않았다 (docs/CLOUDFLARE.md의 C·D) ─────────
+ * 지금은 서버가 501을 돌려주고, 화면은 저장 실패로 되돌린다.
+ */
+export const requestClaudeEdit = rpc<[slug: string], Revision | null>("requestClaudeEdit");
+export const addMemo = rpc<[memo: { id: string; text: string }]>("addMemo");
+export const retryMemo = rpc<[id: string]>("retryMemo");
+export const deleteMemo = rpc<[id: string]>("deleteMemo");
+export const retryOrganizeSource = rpc<[id: string]>("retryOrganizeSource");
 const makeBriefing = rpc<[], { ok: true; rescheduled: boolean } | { ok: false; error: string }>("generateBriefingNow");
 /** 부르는 화면이 오류를 문구로 보여주므로 던지지 않고 돌려준다 */
 export const generateBriefingNow = () =>

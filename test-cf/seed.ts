@@ -66,3 +66,11 @@ export async function seedDemo(db: Db, times = 1) {
     db.insert(s.briefings).values({ kind: "evening", date: eveningBriefing.date, generatedAt: dtIn(eveningBriefing.generatedAt)!, payload: eveningBriefing }),
   ]);
 }
+
+/** 시험마다 처음 상태로 (가리키는 쪽부터 지운다) */
+export async function clear(db: Db) {
+  await db.batch([
+    db.delete(s.wikiComments), db.delete(s.wikiRevisions), db.delete(s.questions), db.delete(s.cautions), db.delete(s.memos), db.delete(s.items),
+    db.delete(s.wikiPages), db.delete(s.sources), db.delete(s.tags), db.delete(s.rescheduleProposals), db.delete(s.briefings), db.delete(s.userSettings),
+  ]);
+}

@@ -1,8 +1,9 @@
 import { count, desc, eq, gt, max, sql, sum } from "drizzle-orm";
 import type { SettingsDetails } from "@/lib/settingsDetails";
+import type { WorkspaceSnapshot } from "@/lib/workspace";
 import type { SessionUser } from "../context";
 import type { Db } from "../db/client";
-import { oauthClients, oauthTokens, passkeys, sources } from "../db/schema";
+import { oauthClients, oauthTokens, passkeys, sources, userSettings } from "../db/schema";
 import { NOW } from "../db/time";
 import type { Env } from "../env";
 
@@ -40,4 +41,10 @@ export async function settingsDetails(db: Db, env: Env, user: SessionUser): Prom
     claude: { enabled: !!env.ANTHROPIC_API_KEY, model: env.CLAUDE_MODEL || DEFAULT_MODEL },
     sources: { count: usage.count, bytes: Number(usage.bytes ?? 0) },
   };
+}
+
+/** 대시보드 알림 설정 (아침 브리핑 시각·요일) */
+export async function saveSettings(db: Db, s: WorkspaceSnapshot["settings"]) {
+  const set = { morningTime: s.morningTime, days: [...new Set(s.days)].sort() };
+  await db.insert(userSettings).values({ id: 1, ...set }).onConflictDoUpdate({ target: userSettings.id, set });
 }

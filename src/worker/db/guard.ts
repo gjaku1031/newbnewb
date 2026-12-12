@@ -16,3 +16,14 @@ export const isGuardFailure = (error: unknown): boolean => {
   for (let e = error; e instanceof Error; e = e.cause) if (/malformed JSON/i.test(e.message)) return true;
   return false;
 };
+
+/** 읽기 → guard가 있는 batch를, 그 사이 값이 바뀌었으면 처음부터 다시 한다 */
+export async function retryOnGuard<T>(attempt: () => Promise<T>, times = 5): Promise<T> {
+  for (let left = times; ; left--) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!isGuardFailure(error) || left <= 1) throw error;
+    }
+  }
+}

@@ -1,9 +1,13 @@
-import type { Item } from "@/lib/types";
+import { z } from "zod";
+import type { Caution, Item } from "@/lib/types";
 import * as v from "@/server/validation";
 import type { Ctx, SessionUser } from "./context";
 import { HttpError } from "./http";
 import * as auth from "./services/auth";
+import * as cautions from "./services/cautions";
 import * as items from "./services/items";
+import * as records from "./services/records";
+import { saveSettings } from "./services/settings";
 
 /**
  * 화면의 저장·삭제 (POST /api/rpc/<이름>, 본문은 인자 배열).
@@ -16,6 +20,19 @@ const handlers: Record<string, Handler> = {
   deleteItem: (c, [id]) => items.deleteItem(c.db, v.Id.parse(id)),
   addTag: (c, [tag]) => items.addTag(c.db, v.TagInput.parse(tag)),
   removeTag: (c, [id]) => items.removeTag(c.db, v.Id.parse(id)),
+
+
+  setQuestionFeedback: (c, [id, feedback]) => records.setQuestionFeedback(c.db, v.Id.parse(id), v.Feedback.parse(feedback)),
+  answerMissing: (c, [id, index, answer]) => records.answerMissing(c.db, v.Id.parse(id), v.MissingIndex.parse(index), v.AnswerText.parse(answer)),
+  applyReschedule: (c, [id, accepted]) => records.applyReschedule(c.db, v.Id.parse(id), v.AcceptedIds.parse(accepted)),
+
+  saveCaution: (c, [caution]) => cautions.saveCaution(c.db, v.CautionInput.parse(caution) as Caution),
+  deleteCaution: (c, [id]) => cautions.deleteCaution(c.db, v.Id.parse(id)),
+  reviewCaution: (c, [id]) => cautions.reviewCaution(c.db, v.Id.parse(id)),
+  setCautionArchived: (c, [id, archived]) => cautions.setCautionArchived(c.db, v.Id.parse(id), z.boolean().parse(archived)),
+
+  saveDashboardSettings: (c, [settings]) => saveSettings(c.db, v.SettingsInput.parse(settings)),
+
   removePasskey: async (c, [id], user) => {
     try {
       await auth.deletePasskey(c.db, v.PasskeyId.parse(id), user.passkeyId);
