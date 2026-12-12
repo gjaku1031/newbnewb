@@ -3,7 +3,7 @@
 import type { Memo } from "@/lib/memoTypes";
 import { NOW } from "@/lib/today";
 import { mutate, newClientId, useWorkspace } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 
 /**
  * 빠른 메모 스토어 — 작업공간 스토어 위의 얇은 층.

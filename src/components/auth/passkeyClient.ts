@@ -1,7 +1,15 @@
 "use client";
 
 import { WebAuthnError, startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { beginLogin, beginRegistration, completeLogin, completeRegistration } from "@/server/authActions";
+import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import { post, type Result } from "@/lib/api";
+
+/** 서버에 닿지 못했거나 서버 오류면 안내 문구로 */
+const call = <T>(path: string, body?: unknown) =>
+  post<Result<T>>(`auth/${path}`, body).catch((error: unknown): Result<T> => {
+    console.error(error);
+    return { ok: false, error: "처리하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  });
 
 /** 브라우저 쪽 실패를 사람이 읽을 말로 */
 function browserError(error: unknown) {
@@ -17,7 +25,7 @@ function browserError(error: unknown) {
 
 /** 성공하면 null, 실패하면 안내 문구 */
 export async function registerPasskey(invite?: string): Promise<string | null> {
-  const begun = await beginRegistration(invite);
+  const begun = await call<{ challengeId: string; options: PublicKeyCredentialCreationOptionsJSON }>("register/start", { invite });
   if (!begun.ok) return begun.error;
   let response;
   try {
@@ -25,12 +33,12 @@ export async function registerPasskey(invite?: string): Promise<string | null> {
   } catch (error) {
     return browserError(error);
   }
-  const done = await completeRegistration({ challengeId: begun.data.challengeId, response, invite });
+  const done = await call("register/finish", { challengeId: begun.data.challengeId, response, invite });
   return done.ok ? null : done.error;
 }
 
 export async function loginWithPasskey(): Promise<string | null> {
-  const begun = await beginLogin();
+  const begun = await call<{ challengeId: string; options: PublicKeyCredentialRequestOptionsJSON }>("login/start");
   if (!begun.ok) return begun.error;
   let response;
   try {
@@ -38,6 +46,12 @@ export async function loginWithPasskey(): Promise<string | null> {
   } catch (error) {
     return browserError(error);
   }
-  const done = await completeLogin({ challengeId: begun.data.challengeId, response });
+  const done = await call("login/finish", { challengeId: begun.data.challengeId, response });
+  return done.ok ? null : done.error;
+}
+
+/** 로그아웃. 성공하면 null */
+export async function logout(): Promise<string | null> {
+  const done = await call("logout");
   return done.ok ? null : done.error;
 }

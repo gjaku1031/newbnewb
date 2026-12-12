@@ -1,0 +1,91 @@
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getPlatformProxy } from "wrangler";
+import { connect } from "@/worker/db/client";
+import type { Env } from "@/worker/env";
+import { seedDemo } from "./seed";
+
+/** 빈 D1과 함께 진짜 Worker를 로컬 workerd로 띄운다 (wrangler dev). 화면 파일(out/)은 먼저 빌드돼 있어야 한다. seed: 목데이터를 몇 벌 넣을지 (0 = 빈 DB) */
+export async function startServer(port: number, { seed = 0, args = [] }: { seed?: number; args?: string[] } = {}) {
+  const state = mkdtempSync(join(tmpdir(), "newb-cf-"));
+  const origin = `http://localhost:${port}`;
+  const wrangler = (...args: string[]) =>
+    execFileSync("npx", ["wrangler", ...args, "--persist-to", state], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" } });
+  const sql = (command: string) => wrangler("d1", "execute", "newb", "--local", "--command", command);
+  wrangler("d1", "migrations", "apply", "newb", "--local");
+  if (seed > 0) {
+    const { env, dispose } = await getPlatformProxy<Env>({ persist: { path: join(state, "v3") } });
+    await seedDemo(connect(env.DB), seed);
+    await dispose();
+  }
+
+  const child = spawn("npx", ["wrangler", "dev", "--port", String(port), "--var", `APP_ORIGIN:${origin}`, "--infer-origin-from-routes=false", "--persist-to", state, ...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+    env: { ...process.env, CI: "1" },
+  });
+  let log = "";
+  child.stdout.on("data", (d) => (log += d));
+  child.stderr.on("data", (d) => (log += d));
+  const stop = () => {
+    try {
+      process.kill(-child.pid!, "SIGTERM");
+    } catch {}
+    rmSync(state, { recursive: true, force: true });
+  };
+  for (let i = 0; ; i++) {
+    const up = await fetch(`${origin}/api/workspace`).then((r) => r.status === 401, () => false);
+    if (up) break;
+    if (i > 120) {
+      stop();
+      throw new Error(`Worker가 뜨지 않았어요\n${log}`);
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return {
+    origin,
+    state,
+    pid: child.pid!,
+    stop,
+    sql,
+    log: () => log,
+    invite() {
+      const token = randomBytes(32).toString("base64url");
+      const hash = createHash("sha256").update(token).digest("hex");
+      sql(`insert into auth_invites (token_hash, expires_at) values ('${hash}', strftime('%Y-%m-%d %H:%M:%f', 'now', '+30 minutes'))`);
+      return token;
+    },
+  };
+}
+
+export type Server = Awaited<ReturnType<typeof startServer>>;
+
+/** 브라우저처럼 쿠키와 Origin을 보내는 클라이언트 */
+export function client(origin: string) {
+  let cookie = "";
+  return {
+    get cookie() {
+      return cookie;
+    },
+    async call(path: string, body?: unknown, headers: Record<string, string> = {}) {
+      const res = await fetch(`${origin}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { ...(body === undefined ? {} : { "Content-Type": "application/json", Origin: origin }), ...(cookie ? { Cookie: cookie } : {}), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: "manual",
+      });
+      const set = res.headers.get("set-cookie");
+      if (set) cookie = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
+      const text = await res.text();
+      let data: unknown = text;
+      try {
+        data = JSON.parse(text);
+      } catch {}
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { status: res.status, headers: res.headers, data: data as any };
+    },
+  };
+}

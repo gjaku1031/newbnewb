@@ -5,7 +5,7 @@ import type { Tag } from "@/lib/items";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { TODAY } from "@/lib/today";
 import { getWorkspace, mutate, newClientId, useWorkspace } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 
 /**
  * 항목·태그 스토어 — 작업공간 스토어 위의 얇은 층.

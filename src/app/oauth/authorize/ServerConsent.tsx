@@ -1,3 +1,4 @@
+// 2단계에서 정적 화면 + API로 옮길 원본. 서버에서 그리는 화면이라 지금 빌드에는 들어가지 않는다 (page.tsx가 아님)
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
@@ -14,6 +15,8 @@ import { decideAuthorize } from "@/server/oauthActions";
 
 export const metadata: Metadata = { title: "Claude 연결 승인 · newb" };
 
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
 const TOOLS = [
   "newb 위키·원본·주의할 점으로 질문에 답하고 질문 기록에 남기기",
   "할 일의 작업 지침과 관련 위키 읽기",
@@ -27,7 +30,7 @@ const TOOLS = [
  */
 export default function AuthorizePage({
   searchParams,
-}: PageProps<"/oauth/authorize">) {
+}: Props) {
   return (
     <>
       <PageHeader title="Claude 연결 승인" />
@@ -44,7 +47,7 @@ export default function AuthorizePage({
 async function Consent({
   searchParams,
 }: {
-  searchParams: PageProps<"/oauth/authorize">["searchParams"];
+  searchParams: Props["searchParams"];
 }) {
   await connection();
   const raw = await searchParams;

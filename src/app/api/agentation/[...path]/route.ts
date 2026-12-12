@@ -13,7 +13,7 @@ const UPSTREAM = (process.env.AGENTATION_URL ?? "http://localhost:4747").replace
 // 클라이언트가 쓰는 경로만 허용: health, sessions..., annotations...
 const ALLOWED = /^(health|sessions(\/[\w-]+(\/(annotations|events|pending))?)?|annotations\/[\w-]+(\/thread)?)$/;
 
-async function proxy(request: Request, ctx: RouteContext<"/api/agentation/[...path]">) {
+async function proxy(request: Request, ctx: { params: Promise<{ path: string[] }> }) {
   const user = await getCurrentUser(request);
   if (!user) return Response.json({ error: "로그인이 필요해요" }, { status: 401 });
 

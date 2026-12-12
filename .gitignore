@@ -54,3 +54,8 @@ next-env.d.ts
 
 # 초기 데이터용 원본 파일·메모 (회사 문서 — 공개 저장소에 올리지 않음)
 /initial-data/
+
+# Cloudflare
+/.wrangler/
+/.open-next/
+.dev.vars*

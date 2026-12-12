@@ -5,7 +5,7 @@ import type { Revision, WikiComment } from "@/lib/wikiTypes";
 import type { WikiData, WorkspaceSnapshot } from "@/lib/workspace";
 import { NOW } from "@/lib/today";
 import { applyLocal, getWorkspace, mutate, newClientId, refresh, useWorkspace } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 
 /**
  * 위키 스토어 — 작업공간 스토어 위의 얇은 층.

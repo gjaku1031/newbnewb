@@ -1,10 +1,7 @@
-import { connection } from "next/server";
 import { Plug } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
-import { getCurrentUser } from "@/lib/auth";
 import { utcToKst } from "@/lib/kst";
-import { getDb } from "@/server/db/client";
-import { listConnections } from "@/server/services/oauth";
+import type { SettingsDetails } from "@/lib/settingsDetails";
 import { DisconnectButton } from "./DisconnectButton";
 import { SettingsSection } from "./Section";
 
@@ -22,12 +19,7 @@ const STEPS = [
 ];
 
 /** Claude Desktop(MCP) 연결: 주소·추가 방법·도구, 연결된 클라이언트와 마지막 호출, 연결 끊기 */
-export async function ClaudeSettings() {
-  await connection();
-  const user = await getCurrentUser();
-  const origin = (process.env.APP_ORIGIN ?? "https://newb.maekr.cloud").replace(/\/+$/, "");
-  const mcpUrl = `${origin}/api/mcp`;
-  const connections = user ? await listConnections(getDb()) : [];
+export function ClaudeSettings({ mcpUrl, connections, onChange }: Pick<SettingsDetails, "mcpUrl" | "connections"> & { onChange: () => void }) {
   const last = utcToKst(connections.map((c) => c.lastUsedAt).filter(Boolean).sort().pop());
 
   return (
@@ -63,7 +55,7 @@ export async function ClaudeSettings() {
                   연결 {utcToKst(c.connectedAt)?.slice(0, 10)} · {c.lastUsedAt ? `마지막 호출 ${utcToKst(c.lastUsedAt)}` : "아직 호출 없음"}
                 </div>
               </div>
-              <DisconnectButton grantId={c.grantId} name={c.clientName} />
+              <DisconnectButton grantId={c.grantId} name={c.clientName} onChange={onChange} />
             </li>
           ))}
         </ul>

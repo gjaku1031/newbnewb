@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui";
@@ -9,9 +9,8 @@ import { loginWithPasskey, registerPasskey } from "./passkeyClient";
 
 const noop = () => () => {};
 
-/** 로그인 화면. 주소에 ?invite=… 가 있으면 첫 Passkey 등록 화면 */
-export function SignedOut() {
-  const router = useRouter();
+/** 로그인 화면. 주소에 ?invite=… 가 있으면 첫 Passkey 등록 화면. 로그인하면 onSignedIn으로 작업공간을 불러온다 */
+export function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
   const pathname = usePathname();
   const invite = useSearchParams().get("invite") ?? undefined;
   const supported = useSyncExternalStore(noop, browserSupportsWebAuthn, () => true);
@@ -27,9 +26,9 @@ export function SignedOut() {
       setBusy(false);
       return;
     }
-    // 레이아웃까지 새로 그려야 해서 화면 전체를 다시 불러온다 (초대 토큰은 주소에서 지움)
+    // 초대 토큰을 주소에서 지우려고 화면 전체를 다시 불러온다
     if (invite) window.location.replace(pathname);
-    else router.refresh();
+    else onSignedIn();
   }
 
   return (

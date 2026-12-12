@@ -1,0 +1,138 @@
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, describe, it } from "vitest";
+import { WORKSPACE_QUERIES } from "@/worker/services/workspace";
+import { softAuthenticator } from "./authenticator";
+import { client, startServer, type Server } from "./server";
+
+/**
+ * 요청별 CPU 재기 (시험이 아니라 측정): npm run cf:build && npm run measure:cf   (Linux 전용)
+ *
+ * 요청 전후로 workerd 프로세스의 모든 스레드가 쓴 CPU 시간(/proc/…/schedstat) 차이를 본다.
+ * 여기에는 실제로는 Worker CPU로 치지 않는 몫이 섞여 있다: 로컬 실행기(정적 화면 요청도 같은 값이 든다), D1의 SQLite 처리.
+ * 그래서 "추정"은 정적 화면 값과, 같은 조회를 SQLite만으로 돌린 시간을 뺀 값이다.
+ * 실제 Cloudflare와는 CPU 종류·격리 방식이 달라 값이 다르다. 배포한 뒤 다시 재야 한다.
+ */
+const servers: Server[] = [];
+afterAll(() => servers.forEach((s) => s.stop()));
+
+/** 이 서버의 D1 파일을 열고 있는 workerd (wrangler의 프록시 workerd는 뺀다) */
+function workerdOf(state: string) {
+  for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
+    try {
+      if (!readFileSync(`/proc/${pid}/comm`, "utf8").startsWith("workerd")) continue;
+      if (readdirSync(`/proc/${pid}/fd`).some((fd) => readlinkSync(`/proc/${pid}/fd/${fd}`).startsWith(state))) return pid;
+    } catch {}
+  }
+  throw new Error("workerd를 찾지 못했어요");
+}
+
+const cpuNs = (pid: string) =>
+  readdirSync(`/proc/${pid}/task`).reduce((sum, t) => {
+    try {
+      return sum + Number(readFileSync(`/proc/${pid}/task/${t}/schedstat`, "utf8").split(" ")[0]);
+    } catch {
+      return sum;
+    }
+  }, 0);
+
+/** 작업공간 조회 문장들을 SQLite만으로 돌릴 때 드는 ms (중앙값) */
+function sqliteMs(state: string) {
+  const dir = join(state, "v3/d1/miniflare-D1DatabaseObject");
+  const file = readdirSync(dir).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite")!;
+  const db = new DatabaseSync(join(dir, file), { readOnly: true });
+  const list: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    const before = process.cpuUsage();
+    for (const q of WORKSPACE_QUERIES) db.prepare(q).all();
+    const used = process.cpuUsage(before);
+    if (i >= 20) list.push((used.user + used.system) / 1000);
+  }
+  db.close();
+  return pct(list, 0.5);
+}
+
+const pct = (list: number[], p: number) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))];
+const rows: Record<string, string | number>[] = [];
+
+describe("요청별 CPU", () => {
+  it.each([
+    ["목데이터 1벌", 1, 8810],
+    ["목데이터 10벌", 10, 8820],
+  ])("%s", { timeout: 300_000 }, async (label, seed, port) => {
+    const server = await startServer(port, { seed });
+    servers.push(server);
+    const pid = workerdOf(server.state);
+    const c = client(server.origin);
+    const device = softAuthenticator(server.origin);
+    const invite = server.invite();
+
+    const timed = async <T>(fn: () => Promise<T>) => {
+      const before = cpuNs(pid);
+      const value = await fn();
+      return { value, ms: (cpuNs(pid) - before) / 1e6 };
+    };
+    const N = 100;
+    let floor = 0;
+    const add = (name: string, list: number[], sqlite?: number, size?: number) => {
+      const mid = pct(list, 0.5);
+      rows.push({
+        데이터: label, 요청: name, "전체 중앙": +mid.toFixed(1), "전체 95%": +pct(list, 0.95).toFixed(1),
+        추정: floor ? +Math.max(0, mid - floor - (sqlite ?? 0)).toFixed(1) : "-", "뺀 SQLite": sqlite ? +sqlite.toFixed(1) : "-", "응답 KB": size ? +(size / 1024).toFixed(0) : "-",
+      });
+      return mid;
+    };
+    const run = async (name: string, fn: (i: number) => Promise<{ status: number; data: unknown }>, sqlite?: number) => {
+      for (let i = 0; i < 50; i++) await fn(i);
+      const list: number[] = [];
+      let size = 0;
+      for (let i = 0; i < N; i++) {
+        const { value, ms } = await timed(() => fn(1000 + i));
+        if (value.status >= 500) throw new Error(`${name}: ${value.status}`);
+        list.push(ms);
+        size = Buffer.byteLength(typeof value.data === "string" ? value.data : JSON.stringify(value.data));
+      }
+      return add(name, list, sqlite, size);
+    };
+
+    // 새로 뜬 뒤 처음 일하는 요청 (기다릴 때 보낸 401 몇 번 말고는 처음)
+    const started = await timed(() => c.call("/api/auth/register/start", { invite }));
+    add("처음: register/start", [started.ms]);
+    const { challengeId, options } = started.value.data.data;
+    const response = device.register(options.challenge);
+    const finished = await timed(() => c.call("/api/auth/register/finish", { challengeId, response, invite }));
+    if (!finished.value.data.ok) throw new Error("등록 실패");
+    add("처음: register/finish", [finished.ms]);
+    const first = await timed(() => c.call("/api/workspace"));
+    add("처음: workspace", [first.ms]);
+
+    const anonymous = client(server.origin);
+    floor = await run("정적 화면 /tasks", () => anonymous.call("/tasks"));
+    await run("껍데기 화면 /wiki/<문서>", () => anonymous.call("/wiki/corporate-card"));
+    await run("workspace (로그인 전 401)", () => anonymous.call("/api/workspace"));
+    await run("workspace", () => c.call("/api/workspace"), sqliteMs(server.state));
+    await run("settings", () => c.call("/api/settings"));
+    await run("rpc/saveItem (하위 10개)", (i) =>
+      c.call("/api/rpc/saveItem", [
+        { id: `m${i}`, title: "측정용", kind: "task", status: "todo", tags: ["report", "focus"], wikiRefs: ["corporate-card"], createdAt: "2026-12-12",
+          subItems: Array.from({ length: 10 }, (_, n) => ({ id: `s${n}`, title: `하위 ${n}`, done: false })) },
+      ]),
+    );
+    const startLogin: number[] = [];
+    const finishLogin: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const s = await timed(() => c.call("/api/auth/login/start", {}));
+      const { challengeId, options } = s.value.data.data;
+      const response = device.login(options.challenge);
+      const f = await timed(() => c.call("/api/auth/login/finish", { challengeId, response }));
+      if (!f.value.data.ok) throw new Error("로그인 실패");
+      if (i < 20) continue;
+      startLogin.push(s.ms);
+      finishLogin.push(f.ms);
+    }
+    add("auth/login/start", startLogin);
+    add("auth/login/finish", finishLogin);
+    console.table(rows.filter((r) => r.데이터 === label));
+  });
+});

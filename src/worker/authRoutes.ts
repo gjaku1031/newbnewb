@@ -1,0 +1,87 @@
+import { z } from "zod";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import type { Ctx } from "./context";
+import { json, readJson, readSession, setSession } from "./http";
+import * as auth from "./services/auth";
+
+/**
+ * Passkey 등록·로그인·로그아웃 (POST /api/auth/…).
+ * 로그인 전에 부르는 곳이라 세션을 요구하지 않는다 — 등록은 초대나 세션, 로그인은 Passkey 서명이 문을 지킨다.
+ * 실패 이유는 { ok: false, error }로 돌려준다 (화면에 그대로 보여줄 문구).
+ */
+
+const ChallengeId = z.string().regex(/^[0-9a-f]{32}$/);
+const Invite = z.string().regex(/^[A-Za-z0-9_-]{20,100}$/).optional();
+/** 브라우저가 만든 응답 — 형식만 가볍게 보고 나머지는 SimpleWebAuthn이 검증 */
+const Credential = z.looseObject({
+  id: z.string().min(1).max(1400),
+  rawId: z.string().min(1).max(1400),
+  type: z.literal("public-key"),
+  response: z.looseObject({ clientDataJSON: z.string().max(10_000) }),
+  clientExtensionResults: z.looseObject({}),
+});
+const RegisterStart = z.object({ invite: Invite });
+const RegisterFinish = z.object({ challengeId: ChallengeId, response: Credential, invite: Invite });
+const LoginFinish = z.object({ challengeId: ChallengeId, response: Credential });
+
+/** 로그인 전에도 부를 수 있어 본문을 작게 제한한다 */
+const MAX_AUTH_BODY = 64_000;
+
+const routes: Record<string, (c: Ctx) => Promise<Response>> = {
+  async "register/start"(c) {
+    const { invite } = RegisterStart.parse(await readJson(c.request, MAX_AUTH_BODY));
+    const signedIn = !!(await c.user());
+    return ok(await auth.startRegistration(c.db, auth.relyingParty(c.env.APP_ORIGIN), { signedIn, invite }));
+  },
+
+  async "register/finish"(c) {
+    const input = RegisterFinish.parse(await readJson(c.request, MAX_AUTH_BODY));
+    const signedIn = !!(await c.user());
+    const passkeyId = await auth.finishRegistration(c.db, auth.relyingParty(c.env.APP_ORIGIN), {
+      challengeId: input.challengeId,
+      response: input.response as unknown as RegistrationResponseJSON,
+      signedIn,
+      invite: input.invite,
+      deviceName: auth.deviceName(c.request.headers.get("User-Agent")),
+    });
+    // 초대로 등록했으면 바로 로그인
+    return signedIn ? ok(null) : startSession(c, passkeyId);
+  },
+
+  async "login/start"(c) {
+    return ok(await auth.startLogin(c.db, auth.relyingParty(c.env.APP_ORIGIN)));
+  },
+
+  async "login/finish"(c) {
+    const input = LoginFinish.parse(await readJson(c.request, MAX_AUTH_BODY));
+    const passkeyId = await auth.finishLogin(c.db, auth.relyingParty(c.env.APP_ORIGIN), {
+      challengeId: input.challengeId,
+      response: input.response as unknown as AuthenticationResponseJSON,
+    });
+    return startSession(c, passkeyId);
+  },
+
+  async logout(c) {
+    await auth.deleteSession(c.db, readSession(c.request, c.env.APP_ORIGIN));
+    return ok(null, setSession(c.env.APP_ORIGIN, null));
+  },
+};
+
+const ok = (data: unknown, cookie?: string) => json({ ok: true, data }, cookie ? { headers: { "Set-Cookie": cookie } } : {});
+
+async function startSession(c: Ctx, passkeyId: string) {
+  const token = await auth.createSession(c.db, passkeyId);
+  return ok(null, setSession(c.env.APP_ORIGIN, token, auth.SESSION_DAYS * 24 * 60 * 60));
+}
+
+/** 이 경로가 아니면 undefined */
+export async function authRoute(c: Ctx, path: string): Promise<Response | undefined> {
+  if (c.request.method !== "POST" || !Object.hasOwn(routes, path)) return undefined;
+  try {
+    return await routes[path](c);
+  } catch (error) {
+    if (error instanceof auth.AuthError) return json({ ok: false, error: error.message });
+    if (error instanceof z.ZodError) return json({ ok: false, error: "요청 형식이 올바르지 않아요." });
+    throw error;
+  }
+}

@@ -1,14 +1,8 @@
-import { connection } from "next/server";
 import { Sparkles } from "lucide-react";
-import { CLAUDE_MODEL, claudeEnabled } from "@/server/ai/claude";
 import { Row, SettingsSection } from "./Section";
 
 /** 메모 정리·위키 편집·모순 검토를 무엇이 처리하는지 (서버 설정을 보여주기만 함) */
-export async function AiSettings() {
-  // API 키는 실행 중인 서버 기준으로 읽는다 (빌드 때 값이 박히지 않게)
-  await connection();
-  const enabled = claudeEnabled();
-  const model = CLAUDE_MODEL;
+export function AiSettings({ enabled, model }: { enabled: boolean; model: string }) {
   return (
     <SettingsSection
       id="ai"

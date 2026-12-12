@@ -6,7 +6,7 @@ import { ReviewDoneButton } from "@/components/ReviewDoneButton";
 import { AlertTriangle, ArrowRight, Brain, Clock, Inbox, Loader2, Unlink } from "lucide-react";
 import type { Source } from "@/lib/types";
 import { mutate, refresh } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 import { fmt } from "@/lib/date";
 import { TODAY } from "@/lib/today";
 import { useSources, useWikiPages } from "@/components/workspace/hooks";

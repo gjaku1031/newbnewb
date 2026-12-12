@@ -11,7 +11,7 @@ import { fmt } from "@/lib/date";
 import { useItems } from "@/lib/itemStore";
 import { useClaudeEnabled, useReschedule } from "@/components/workspace/hooks";
 import { mutate, refresh } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 import { displayKind } from "@/lib/items";
 import { TODAY } from "@/lib/today";
 import { ItemLink } from "@/components/item/ItemPeek";

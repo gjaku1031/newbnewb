@@ -6,7 +6,7 @@ import { Button, Card } from "@/components/ui";
 import type { MorningBriefing } from "@/lib/types";
 import { useClaudeEnabled, useDashboardSettings } from "@/components/workspace/hooks";
 import { refresh } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 
 const DAY_LABEL = ["일", "월", "화", "수", "목", "금", "토"];
 

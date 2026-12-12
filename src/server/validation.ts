@@ -13,6 +13,8 @@ const LocalDateTime = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/)
   .refine((v) => isRealDate(v.slice(0, 10)), "없는 날짜예요");
+/** WebAuthn credential ID */
+export const PasskeyId = z.string().min(1).max(255);
 export const RevisionId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const Short = (max: number) => z.string().max(max);
 

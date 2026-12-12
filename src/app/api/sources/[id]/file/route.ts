@@ -5,7 +5,7 @@ import { readSourceFile } from "@/server/services/sources";
 import { Id } from "@/server/validation";
 
 /** 원본 파일 내려받기 (로그인 필요) */
-export async function GET(request: Request, ctx: RouteContext<"/api/sources/[id]/file">) {
+export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   await connection();
   return withUser(request, async () => {
     const id = Id.safeParse((await ctx.params).id);

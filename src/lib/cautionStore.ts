@@ -5,7 +5,7 @@ import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { addDays, format, parseISO } from "date-fns";
 import { TODAY } from "@/lib/today";
 import { applyLocal, getWorkspace, mutate, newClientId, useWorkspace } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 
 /**
  * 주의할 점 스토어 — 작업공간 스토어 위의 얇은 층 (DB cautions 테이블).

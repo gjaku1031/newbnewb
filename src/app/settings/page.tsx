@@ -1,9 +1,6 @@
-import { Suspense } from "react";
 import { PageBody, PageHeader } from "@/components/ui";
 import { DashboardSettings } from "@/components/settings/DashboardSettings";
-import { ClaudeSettings } from "@/components/settings/ClaudeSettings";
-import { AccountSettings, DataSettings } from "@/components/settings/AccountSettings";
-import { AiSettings } from "@/components/settings/AiSettings";
+import { ServerSettings } from "@/components/settings/ServerSettings";
 
 const SECTIONS = [
   { id: "dashboard", label: "대시보드 알림" },
@@ -32,18 +29,7 @@ export default function SettingsPage() {
           </nav>
           <div className="space-y-6">
             <DashboardSettings />
-            <Suspense fallback={null}>
-              <ClaudeSettings />
-            </Suspense>
-            <Suspense fallback={null}>
-              <AiSettings />
-            </Suspense>
-            <Suspense fallback={null}>
-              <AccountSettings />
-            </Suspense>
-            <Suspense fallback={null}>
-              <DataSettings />
-            </Suspense>
+            <ServerSettings />
           </div>
         </div>
       </PageBody>

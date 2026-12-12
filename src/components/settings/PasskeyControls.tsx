@@ -1,11 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
-import { registerPasskey } from "@/components/auth/passkeyClient";
-import { logout, removePasskey } from "@/server/authActions";
+import { logout, registerPasskey } from "@/components/auth/passkeyClient";
+import { removePasskey } from "@/lib/api";
 
 export interface PasskeyRow {
   id: string;
@@ -16,15 +15,14 @@ export interface PasskeyRow {
   current: boolean;
 }
 
-export function PasskeyControls({ rows }: { rows: PasskeyRow[] }) {
-  const router = useRouter();
+export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChange: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const act = (task: () => Promise<string | null>, after: () => void = () => router.refresh()) =>
+  const act = (task: () => Promise<string | null>, after: () => void = onChange) =>
     start(async () => {
       setError(null);
-      const failed = await task();
+      const failed = await task().catch(() => "처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
       if (failed) setError(failed);
       else after();
     });
@@ -80,12 +78,8 @@ export function PasskeyControls({ rows }: { rows: PasskeyRow[] }) {
           size="sm"
           variant="ghost"
           disabled={pending}
-          onClick={() =>
-            act(async () => {
-              const r = await logout();
-              return r.ok ? null : r.error;
-            })
-          }
+          // 화면 전체를 다시 불러와 메모리에 남은 작업공간까지 비운다
+          onClick={() => act(logout, () => window.location.reload())}
         >
           <LogOut className="size-3.5" />
           로그아웃

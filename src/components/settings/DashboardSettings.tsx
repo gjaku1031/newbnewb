@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { Bell } from "lucide-react";
 import { useDashboardSettings } from "@/components/workspace/hooks";
 import { mutate, refresh } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 import { Row, SettingsSection, Toggle, inputCls } from "./Section";
 
 /** 화면 순서(월~일)와 저장 값(0=일 … 6=토) */

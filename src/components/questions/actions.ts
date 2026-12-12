@@ -3,7 +3,7 @@
 import type { QuestionRecord } from "@/lib/types";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { mutate } from "@/components/workspace/store";
-import * as actions from "@/server/actions";
+import * as actions from "@/lib/api";
 
 const patchQuestion =
   (id: string, fn: (q: QuestionRecord) => QuestionRecord) =>
