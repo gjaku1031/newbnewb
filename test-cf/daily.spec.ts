@@ -159,7 +159,10 @@ test("주석: 달고 고치고 지운다", async ({ app: page }) => {
   await panel.getByText("예시를 두 개 넣어 주세요").hover();
   await saves(page, "deleteComment", () => panel.getByRole("button", { name: "주석 삭제", exact: true }).click());
   await page.reload();
-  await expect(panel.getByText("주석 없음")).toBeVisible();
+  // 이 문서에는 처음부터 반영을 기다리는 주석이 하나 있다 (앞 시험이 반영했으면 없다) → 지운 것이 없어졌는지만 본다
+  await expect(panel.getByRole("heading", { name: "주석 0" })).toBeVisible();
+  await expect(panel.getByText("예시를 두 개 넣어 주세요")).toHaveCount(0);
+  expect((await workspace(page)).wiki.comments.filter((c) => c.slug === REPORT && c.status === "open")).toEqual([]);
 });
 
 test("복습했음을 누르면 다음 날짜가 밀리고, 되돌릴 수 있다", async ({ app: page }) => {
