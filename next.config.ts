@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
 const devRewrites = async () => [
+  // 화면 주석 도구(Agentation)는 개발할 때만 쓴다: 브라우저 → 같은 주소 → 주석 서버
+  { source: "/api/agentation/:path*", destination: `${process.env.AGENTATION_URL ?? "http://localhost:4747"}/:path*` },
   { source: "/api/:path*", destination: `${process.env.WORKER_URL ?? "http://localhost:8787"}/api/:path*` },
   { source: "/wiki/:slug", destination: "/wiki/_" },
   { source: "/questions/:id", destination: "/questions/_" },

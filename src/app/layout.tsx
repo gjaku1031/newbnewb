@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { Suspense } from "react";
-import { AgentationToolbar } from "@/components/dev/AgentationToolbar";
+import { DevTools } from "@/components/dev/DevTools";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { WorkspaceGate } from "@/components/workspace/WorkspaceGate";
 
@@ -29,8 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<PageSkeleton />}>
           <WorkspaceGate>{children}</WorkspaceGate>
         </Suspense>
-        {/* 로그인한 사용자에게만 표시 (컴포넌트 안에서 확인) */}
-        <AgentationToolbar />
+        <DevTools />
       </body>
     </html>
   );
