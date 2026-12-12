@@ -35,38 +35,42 @@ export function PasskeyControls({ rows, onChange }: { rows: PasskeyRow[]; onChan
   return (
     <>
       {rows.length === 0 && <p className="px-5 py-4 text-muted">등록한 Passkey가 없어요.</p>}
-      {rows.map((p) => (
-        <div key={p.id} className="flex items-center gap-3.5 py-3 pr-3 pl-5">
-          <KeyRound aria-hidden className="size-5 shrink-0 text-muted" strokeWidth={1.6} />
-          <div className="min-w-0 flex-1">
-            <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              {p.name}
-              {p.role === "study" && <Pill>공부만</Pill>}
-              {p.current && <Pill tone="accent">지금 이 로그인</Pill>}
-            </p>
-            <p className={clsx(smallClass, "tabular")}>
-              등록 {p.added}
-              {p.lastUsed && ` · 마지막 사용 ${p.lastUsed}`}
-              {p.synced && " · 다른 기기와 동기화됨"}
-            </p>
-          </div>
-          <IconButton
-            label={`${p.name} Passkey 삭제`}
-            title={p.current ? "지금 이 로그인에 쓴 Passkey는 지울 수 없어요" : lastOwner(p) ? "마지막 Passkey는 지울 수 없어요" : "삭제"}
-            disabled={pending || p.current || lastOwner(p)}
-            onClick={() => {
-              if (!confirm(`${p.name} Passkey를 지울까요? 그 기기에서는 다시 로그인해야 해요.`)) return;
-              act(async () => {
-                const r = await removePasskey(p.id);
-                return r.ok ? null : r.error;
-              });
-            }}
-            className="disabled:opacity-40"
-          >
-            <Trash2 />
-          </IconButton>
-        </div>
-      ))}
+      {rows.length > 0 && (
+        <ul className="divide-y divide-line">
+          {rows.map((p) => (
+            <li key={p.id} className="flex items-center gap-3.5 py-3 pr-3 pl-5">
+              <KeyRound aria-hidden className="size-5 shrink-0 text-muted" strokeWidth={1.6} />
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {p.name}
+                  {p.role === "study" && <Pill>공부만</Pill>}
+                  {p.current && <Pill tone="accent">지금 이 로그인</Pill>}
+                </p>
+                <p className={clsx(smallClass, "tabular")}>
+                  등록 {p.added}
+                  {p.lastUsed && ` · 마지막 사용 ${p.lastUsed}`}
+                  {p.synced && " · 다른 기기와 동기화됨"}
+                </p>
+              </div>
+              <IconButton
+                label={`${p.name} Passkey 삭제`}
+                title={p.current ? "지금 이 로그인에 쓴 Passkey는 지울 수 없어요" : lastOwner(p) ? "마지막 Passkey는 지울 수 없어요" : "삭제"}
+                disabled={pending || p.current || lastOwner(p)}
+                onClick={() => {
+                  if (!confirm(`${p.name} Passkey를 지울까요? 그 기기에서는 다시 로그인해야 해요.`)) return;
+                  act(async () => {
+                    const r = await removePasskey(p.id);
+                    return r.ok ? null : r.error;
+                  });
+                }}
+                className="disabled:opacity-40"
+              >
+                <Trash2 />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex flex-wrap items-center gap-2.5 px-5 py-3.5">
         <Button size="sm" disabled={pending} onClick={() => act(() => registerPasskey())}>
           <KeyRound />이 기기에 Passkey 추가
