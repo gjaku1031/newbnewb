@@ -7,18 +7,24 @@ import { TODAY } from "@/lib/today";
 import { Sheet } from "@/components/Sheet";
 import { Button, fieldClass, Seg } from "@/components/ui";
 
+/** 저장할 수 있는 제목 길이 (server/validation.ts) */
+const TITLE_MAX = 255;
+
 /** 새 항목: 제목 → 일정/할 일 → (날짜) → 만들기. 할 일은 날짜 없이 만들면 미배치 */
 export function NewItemDialog({
   date,
+  title: initial = "",
   onCreated,
   onClose,
 }: {
   /** 캘린더 칸에서 열었으면 그 날짜 */
   date?: string;
+  /** 미리 채워 둘 제목 */
+  title?: string;
   onCreated: (id: string) => void;
   onClose: () => void;
 }) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial.slice(0, TITLE_MAX));
   const [kind, setKind] = useState<ItemKind>("task");
   const [day, setDay] = useState(date ?? "");
 
@@ -46,6 +52,7 @@ export function NewItemDialog({
           data-autofocus
           aria-label="제목"
           value={title}
+          maxLength={TITLE_MAX}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && create()}
           placeholder="제목"

@@ -79,28 +79,6 @@ export const dotsClass =
 /** 작은 보조 글 */
 export const smallClass = "text-[14px] font-normal text-muted";
 
-export function CardTitle({
-  children,
-  icon,
-  right,
-  className,
-}: {
-  children: React.ReactNode;
-  icon?: React.ReactNode;
-  right?: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={clsx("flex items-center justify-between gap-3 px-5 pt-4 pb-3", className)}>
-      <h2 className="flex items-center gap-2 text-[15px] font-medium text-muted">
-        {icon}
-        {children}
-      </h2>
-      {right}
-    </div>
-  );
-}
-
 /** primary: 화면에서 가장 중요한 일 하나. secondary: 그 밖의 버튼. ghost: 취소·더 보기처럼 조용한 것 */
 export function Button({
   children,
@@ -301,32 +279,6 @@ export function ProgressBar({
         className={clsx("h-full rounded-full transition-[width]", tone === "ok" ? "bg-ok" : "bg-accent")}
         style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
       />
-    </div>
-  );
-}
-
-/** 원형 진척률 */
-export function ProgressRing({ value, size = 44, stroke = 4.5 }: { value: number; size?: number; stroke?: number }) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const done = value >= 100;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--sunken)" strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={done ? "var(--ok)" : "var(--accent)"}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - value / 100)}
-        />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-[11px] font-semibold tabular">{value}%</span>
     </div>
   );
 }

@@ -3,13 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { BookOpen, CalendarPlus, CircleQuestionMark, ListPlus, Loader2, RotateCcw, ShieldAlert, Trash2, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarPlus, CircleQuestionMark, Hourglass, ListPlus, Loader2, RotateCcw, ShieldAlert, Trash2, type LucideIcon } from "lucide-react";
 import type { Memo, MemoAction, MemoActionKind } from "@/lib/memoTypes";
 import { fmt } from "@/lib/date";
 import { useWiki } from "@/components/wiki/store";
 import { ItemLink } from "@/components/item/ItemPeek";
 import { Button, EmptyState, fieldClass, IconButton, Pill, smallClass } from "@/components/ui";
-import { MemoNotice } from "./MemoNotice";
+import { MemoNotice, useRunnerNotice } from "./MemoNotice";
 import { addMemo, deleteMemo, retryMemo, useMemos } from "./store";
 
 const ACTION_ICON: Record<MemoActionKind, LucideIcon> = {
@@ -102,6 +102,7 @@ function ActionRow({ a }: { a: MemoAction }) {
 }
 
 function Result({ memo }: { memo: Memo }) {
+  const { working } = useRunnerNotice();
   if (memo.status === "failed")
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -114,8 +115,8 @@ function Result({ memo }: { memo: Memo }) {
   if (memo.status === "processing" || !memo.result)
     return (
       <p role="status" className="flex items-center gap-2.5 text-muted">
-        <Loader2 aria-hidden className="size-5 motion-safe:animate-spin" strokeWidth={1.6} />
-        정리 중
+        {working ? <Loader2 aria-hidden className="size-5 motion-safe:animate-spin" strokeWidth={1.6} /> : <Hourglass aria-hidden className="size-5" strokeWidth={1.6} />}
+        {working ? "정리 중" : "나중에 정리돼요"}
       </p>
     );
   const { cleaned, actions } = memo.result;

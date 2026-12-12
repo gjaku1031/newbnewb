@@ -54,7 +54,7 @@ const card = (page: Page, text: string) => page.locator("article").filter({ hasT
 async function write(page: Page, text: string) {
   await page.getByPlaceholder("대충 적어두기").first().fill(text);
   await page.getByRole("button", { name: "메모", exact: true }).first().click();
-  await expect(card(page, text)).toContainText("정리 중");
+  await expect(card(page, text)).toContainText(/정리 중|나중에 정리돼요/);
 }
 
 test("메모를 쓰면 저절로 정리되어 일정과 위키 변경까지 보인다", async ({ page }) => {
@@ -72,7 +72,11 @@ test("메모를 쓰면 저절로 정리되어 일정과 위키 변경까지 보�
     await expect(memo).toContainText("위키 갱신");
     await expect(memo).toContainText("확인 필요");
     await page.goto(`${server.origin}/wiki/corporate-card`);
-    await expect(page.locator("article").getByText("반영 보류")).toBeVisible();
+    // 검토를 안 한 변경을 '모순 0건'이라고 하지 않는다
+    await expect(page.getByRole("region", { name: "변경 확인" })).toContainText("모순 검토를 안 해서 아직 반영하지 않았어요");
+    await page.goto(`${server.origin}/wiki`);
+    await expect(page.getByRole("listitem").filter({ hasText: "메모 내용 반영" })).toContainText("검토 안 함");
+    await expect(page.locator("body")).not.toContainText("모순 0건");
   }
   await page.goto(`${server.origin}/memos`);
   await expect(card(page, TEXT)).toContainText("일정 추가");
@@ -90,7 +94,12 @@ test("실행기가 꺼져 있거나 로그인이 없으면 실패로 닫지 않�
   const state = async () => (await (await page.request.get(`${server.origin}/api/workspace`)).json()).runner.state;
   await expect.poll(state).toBe("login");
   await page.waitForTimeout(7_000);
-  await expect(card(page, text)).toContainText("정리 중");
+  // 지금은 안 되는 까닭을 알리고, 도는 중인 것처럼 보이지 않는다
+  await page.reload();
+  await expect(page.getByRole("status").filter({ hasText: "로그인이 풀렸어요" })).toBeVisible();
+  await expect(card(page, text)).toContainText("나중에 정리돼요");
+  await expect(page.locator("body")).not.toContainText("API 키");
+  await page.screenshot({ path: `${SHOTS}/메모-로그인-풀림.png` });
   expect(server.sql("select status || ':' || attempts as v from jobs where status <> 'done'")).toContain("queued:0");
   await stopRunner();
   fake.mode("ok");

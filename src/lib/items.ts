@@ -40,13 +40,6 @@ export const statusLabel: Record<ItemStatus, string> = {
   done: "완료",
 };
 
-export const statusColor: Record<ItemStatus, string> = {
-  todo: "var(--muted)",
-  doing: "var(--accent)",
-  waiting: "var(--info)",
-  done: "var(--ok)",
-};
-
 /** 캘린더에 놓인 날짜 (시작일) */
 export const startDay = (i: Item) => i.start?.slice(0, 10);
 export const endDay = (i: Item) => (i.end ?? i.start)?.slice(0, 10);

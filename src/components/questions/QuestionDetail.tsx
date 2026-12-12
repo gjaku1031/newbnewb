@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
@@ -10,13 +11,15 @@ import { fmt } from "@/lib/date";
 import { Markdown } from "@/lib/markdown";
 import { FeedbackBar } from "./FeedbackBar";
 import { MissingItemCard } from "./MissingItemCard";
-import { ItemLink } from "@/components/item/ItemPeek";
+import { ItemLink, openItem } from "@/components/item/ItemPeek";
+import { NewItemDialog } from "@/components/item/NewItemDialog";
 import { SaveAsCaution } from "@/components/caution/SaveAsCaution";
 
 export function QuestionDetail({ id }: { id: string }) {
   const q = useQuestion(id);
   const items = useItems();
   const wikiPages = useWikiPages();
+  const [creating, setCreating] = useState(false);
   if (!q)
     return (
       <>
@@ -71,7 +74,7 @@ export function QuestionDetail({ id }: { id: string }) {
                     연결된 항목 보기
                   </ItemLink>
                 ) : (
-                  <Button size="sm">
+                  <Button size="sm" onClick={() => setCreating(true)}>
                     <ListPlus /> 할 일로 등록
                   </Button>
                 )
@@ -122,6 +125,17 @@ export function QuestionDetail({ id }: { id: string }) {
           )}
         </aside>
       </div>
+
+      {creating && (
+        <NewItemDialog
+          title={q.question}
+          onClose={() => setCreating(false)}
+          onCreated={(id) => {
+            setCreating(false);
+            openItem(id);
+          }}
+        />
+      )}
     </PageBody>
   );
 }

@@ -409,8 +409,15 @@ function ReviewCard({
       </Note>
     );
 
+  // 모순이 없으면 저절로 반영되므로, 0건인 채 기다리는 것은 검토를 하지 않은 변경이다 (메모에서 온 것)
+  const reviewed = r.conflicts.length > 0;
   return (
-    <Note tone="danger" icon={TriangleAlert} title={`모순 ${r.conflicts.length}건이 있어 반영하지 않았어요`} aria-label="변경 확인">
+    <Note
+      tone={reviewed ? "danger" : "warn"}
+      icon={TriangleAlert}
+      title={reviewed ? `모순 ${r.conflicts.length}건이 있어 반영하지 않았어요` : "모순 검토를 안 해서 아직 반영하지 않았어요"}
+      aria-label="변경 확인"
+    >
       <p className={smallClass}>
         v{r.version} · {r.message}
       </p>
