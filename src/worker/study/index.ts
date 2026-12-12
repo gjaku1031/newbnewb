@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ROLES } from "@/lib/role";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { favorites, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startSession } from "./service";
@@ -23,6 +24,7 @@ const Start = z.discriminatedUnion("from", [
   z.object({ from: z.literal("ids"), ids: z.array(QuestionId).min(1).max(MAX_QUESTIONS) }),
 ]);
 const SaveAnswer = z.object({
+  who: z.enum(ROLES),
   id: z.uuid(),
   sessionId: z.uuid(),
   pos: z.number().int().min(0).max(MAX_QUESTIONS),
@@ -50,8 +52,12 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
       return json(await loadQuestions(db, who, Batch.parse(new URL(c.request.url).searchParams.get("ids")?.split(","))));
     case "POST sessions":
       return json(await startSession(db, who, Start.parse(await body())));
-    case "POST answers":
-      return json(await saveAnswer(db, who, SaveAnswer.parse(await body())));
+    case "POST answers": {
+      const answer = SaveAnswer.parse(await body());
+      // 한 사람이 풀고 아직 못 보낸 답이 다른 사람의 로그인으로 온 것. 화면은 이 답을 버리지 않고 남겨 둔다
+      if (answer.who !== who) throw new HttpError(403, "다른 사람이 푼 답이에요");
+      return json(await saveAnswer(db, who, answer));
+    }
     case "POST memos":
       return json(await saveMemo(db, who, Memo.parse(await body())));
     case "POST favorites": {

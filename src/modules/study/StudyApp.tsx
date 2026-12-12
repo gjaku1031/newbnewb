@@ -2,6 +2,8 @@
 
 import { ChartColumn, House, NotebookText, SquareCheckBig, Star } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { RoleContext } from "@/components/ModeToggle";
+import type { Role } from "@/lib/role";
 import { api, onConflict, reason, sendAnswers, useWaiting } from "./client";
 import { Home } from "./screens/Home";
 import { NoteList, NoteView } from "./screens/Notes";
@@ -12,15 +14,16 @@ import { Result } from "./screens/Result";
 import { Saved } from "./screens/Saved";
 import { Solve } from "./screens/Solve";
 import type { Chapter, Overview, Session, StartRequest } from "./types";
-import { Corner, Failed, Icon } from "./ui";
+import { Corner, Failed, Head, Icon } from "./ui";
 import "./study.css";
 
 /**
  * 공부 모듈의 화면 전체. 화면은 주소의 # 뒤로 나눈다 (#pick, #note-6-6 …) — 뒤로 가기가 되고, 서버에 다시 묻지 않는다.
- * 떼어낼 수 있게 newb에서 쓰는 것은 API 부르기(@/lib/api)와 로그아웃뿐이다.
+ * 떼어낼 수 있게 newb에서 쓰는 것은 API 부르기(@/lib/api), 로그인한 사람의 권한, 로그아웃, 공용 부품(ui.tsx에서 한 번 감쌈)과 색·글꼴 값뿐이다.
  */
 
 interface Study {
+  who: Role;
   overview: Overview;
   /** 한눈에 보기를 다시 받는다 (남은 답을 먼저 보내고) */
   refresh: () => Promise<void>;
@@ -47,19 +50,31 @@ const TABS = [
   ["progress", "성취도", ChartColumn],
 ] as const;
 
+/** corner: 오른쪽 위에 둘 것 (일 / 공부 전환). 문제를 푸는 동안에는 나오지 않는다 */
 export function StudyApp({ corner }: { corner: ReactNode }) {
+  const who = useContext(RoleContext);
+  // 로그인을 확인한 뒤에만 그려지므로 늘 있다 (WorkspaceGate)
+  if (!who) return null;
+  return (
+    <Corner value={corner}>
+      <Screens key={who} who={who} />
+    </Corner>
+  );
+}
+
+function Screens({ who }: { who: Role }) {
   const hash = useHash();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const waiting = useWaiting();
+  const waiting = useWaiting(who);
   const screen = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(
     () =>
-      sendAnswers()
+      sendAnswers(who)
         .then(api.overview)
         .then(
           (found) => {
@@ -68,7 +83,7 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
           },
           (e: unknown) => setError(reason(e)),
         ),
-    [],
+    [who],
   );
 
   const ready = overview !== null;
@@ -79,7 +94,7 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
 
   // 못 보낸 답은 인터넷이 돌아오거나 화면을 다시 열 때 보낸다
   useEffect(() => {
-    const send = () => void sendAnswers();
+    const send = () => void sendAnswers(who);
     onConflict(() => {
       setSession(null);
       setNotice("다른 기기에서 이어서 푼 문제예요. 거기까지 푼 것으로 이어 가요.");
@@ -93,7 +108,7 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
       window.removeEventListener("online", send);
       document.removeEventListener("visibilitychange", send);
     };
-  }, []);
+  }, [who]);
 
   // 화면이 바뀌면 제목으로 초점을 옮긴다 (화면 읽기 프로그램과 키보드)
   useEffect(() => {
@@ -105,7 +120,7 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
     setError(null);
     setNotice(null);
     try {
-      await sendAnswers();
+      await sendAnswers(who);
       setSession(await api.start(request));
       go("solve");
     } catch (e) {
@@ -119,7 +134,10 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
     return (
       <div className="study">
         <div className="screen">
-          <main aria-busy={!error}>{error ? <Failed message={error} onRetry={refresh} /> : <p className="tag">불러오는 중</p>}</main>
+          <main aria-busy={!error}>
+            <Head title="공부" />
+            {error ? <Failed message={error} onRetry={refresh} /> : <p className="tag">불러오는 중</p>}
+          </main>
         </div>
       </div>
     );
@@ -129,7 +147,7 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
       <div className="study">
         <div className="screen" ref={screen}>
           <main>
-            <h1 tabIndex={-1}>공부</h1>
+            <Head title="공부" />
             <p>아직 문제를 넣지 않았어요.</p>
             <Logout />
           </main>
@@ -170,29 +188,27 @@ export function StudyApp({ corner }: { corner: ReactNode }) {
   }
 
   return (
-    <StudyContext value={{ overview, refresh, start, starting }}>
-      <Corner value={corner}>
-        <div className="study">
-          <div className="screen" ref={screen} key={hash}>
-            {body}
-          </div>
-          {(error || notice || waiting > 0) && (
-            <p className={error || notice ? "status" : "status late"} role="status">
-              {error ?? notice ?? `인터넷이 연결되면 답 ${waiting}개를 저장해요.`}
-            </p>
-          )}
-          {tab && (
-            <nav aria-label="공부 메뉴">
-              {TABS.map(([to, text, icon]) => (
-                <a key={to} href={`#${to}`} aria-current={to === tab ? "page" : undefined}>
-                  <Icon as={icon} />
-                  {text}
-                </a>
-              ))}
-            </nav>
-          )}
+    <StudyContext value={{ who, overview, refresh, start, starting }}>
+      <div className="study">
+        <div className="screen" ref={screen} key={hash}>
+          {body}
         </div>
-      </Corner>
+        {(error || notice || waiting > 0) && (
+          <p className={error || notice ? "status" : "status late"} role="status">
+            {error ?? notice ?? `인터넷이 연결되면 답 ${waiting}개를 저장해요.`}
+          </p>
+        )}
+        {tab && (
+          <nav aria-label="공부 메뉴">
+            {TABS.map(([to, text, icon]) => (
+              <a key={to} href={`#${to}`} aria-current={to === tab ? "page" : undefined}>
+                <Icon as={icon} />
+                {text}
+              </a>
+            ))}
+          </nav>
+        )}
+      </div>
     </StudyContext>
   );
 }

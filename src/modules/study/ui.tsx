@@ -1,7 +1,11 @@
 "use client";
 
-import { Check, ChevronDown, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { createContext, Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import clsx from "clsx";
+import { TriangleAlert, type LucideIcon } from "lucide-react";
+import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
+import { Dropdown as CommonDropdown } from "@/components/Dropdown";
+import { Sheet } from "@/components/Sheet";
+import { buttonClass, Seg as CommonSeg } from "@/components/ui";
 import type { Cite, Cites } from "./types";
 
 /** 공부 화면의 조각들 */
@@ -30,94 +34,14 @@ export function Head({ title, over, big, back }: { title: ReactNode; over?: Reac
   );
 }
 
-export function Seg<T extends string | number>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** 고르는 목록. 폰에서는 아래에서 올라오는 시트, iPad에서는 단추 아래로 펼쳐진다 (study.css) */
-export function Dropdown({ label, options, value, onChange }: { label: string; options: readonly (readonly [number, string])[]; value: number; onChange: (value: number) => void }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (!open) return;
-    const chosen = list.current!.querySelector<HTMLElement>("[aria-selected=true]") ?? list.current!.querySelector<HTMLElement>("[role=option]");
-    chosen?.focus({ preventScroll: true });
-    if (chosen) list.current!.scrollTop = chosen.offsetTop - list.current!.clientHeight / 2;
-  }, [open]);
-  const close = () => {
-    setOpen(false);
-    button.current?.focus({ preventScroll: true });
-  };
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape" || e.key === "Tab") {
-      e.preventDefault();
-      return close();
-    }
-    const all = [...list.current!.querySelectorAll<HTMLElement>("[role=option]")];
-    const now = all.indexOf(document.activeElement as HTMLElement);
-    const next = { ArrowDown: now + 1, ArrowUp: now - 1, Home: 0, End: all.length - 1 }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    all[Math.max(0, Math.min(all.length - 1, next))].focus();
-  };
-  const current = options.find(([v]) => v === value) ?? options[0];
-  return (
-    <div className="dd">
-      <button
-        ref={button}
-        type="button"
-        className="ddb"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`${label}: ${current[1]}`}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => {
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          e.preventDefault();
-          setOpen(true);
-        }}
-      >
-        <span>{current[1]}</span>
-        <Icon as={ChevronDown} size={20} />
-      </button>
-      {open && (
-        <>
-          <div className="scrim" onClick={close} />
-          <div ref={list} className="ddl" role="listbox" aria-labelledby={id} onKeyDown={onKeyDown}>
-            <p id={id}>{label} 고르기</p>
-            {options.map(([v, text]) => (
-              <button
-                key={v}
-                type="button"
-                className="ddo"
-                role="option"
-                tabIndex={-1}
-                aria-selected={v === value}
-                onClick={() => {
-                  onChange(v);
-                  close();
-                }}
-              >
-                <span>{text}</span>
-                {v === value && <Icon as={Check} size={20} />}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
+/* newb의 공용 부품. 공부 화면은 손가락으로 더 자주 누르므로 크기만 키운다 (44px 이상) */
+export const Seg = <T extends string | number>(props: Omit<React.ComponentProps<typeof CommonSeg<T>>, "className">) => (
+  <CommonSeg {...props} className="w-full [&>button]:min-h-11 [&>button]:text-[16px]" />
+);
+export const Dropdown = <T,>(props: Omit<React.ComponentProps<typeof CommonDropdown<T>>, "className">) => <CommonDropdown {...props} className="w-full min-h-13! rounded-btn! text-[17px]!" />;
+/** 큰 버튼. 링크에도 쓴다 */
+export const primary = clsx("btn", buttonClass({ variant: "primary" }), "w-full min-h-14! text-[18px]");
+export const secondary = clsx("btn", buttonClass(), "w-full min-h-14!");
 
 export const Bar = ({ value, max, mark, label }: { value: number; max: number; mark?: number; label?: string }) => (
   <div className="bar" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
@@ -139,7 +63,7 @@ export const Warn = ({ title, children }: { title: string; children: ReactNode }
 export const Failed = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
   <div className="card">
     <p role="alert">{message}</p>
-    <button type="button" className="btn sub" onClick={onRetry}>
+    <button type="button" className={secondary} onClick={onRetry}>
       다시 불러오기
     </button>
   </div>
@@ -259,27 +183,11 @@ export function CiteList({ cites, order }: { cites: Cites; order: string[] }) {
   );
 }
 
-function CiteSheet({ cite, onClose }: { cite: Cite; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (!dialog.current!.open) dialog.current!.showModal();
-  }, []);
-  return (
-    <dialog ref={dialog} className="sh" aria-label="책 발췌" onClose={onClose} onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
-      <div className="inner">
-        <div className="row sp">
-          <div>
-            <small>{source(cite)}</small>
-            <h2>{cite.title}</h2>
-          </div>
-          <button type="button" className="ic" aria-label="닫기" onClick={() => dialog.current!.close()}>
-            <Icon as={X} />
-          </button>
-        </div>
-        <blockquote>
-          <Quote cite={cite} />
-        </blockquote>
-      </div>
-    </dialog>
-  );
-}
+const CiteSheet = ({ cite, onClose }: { cite: Cite; onClose: () => void }) => (
+  <Sheet title={cite.title} closeButton onClose={onClose}>
+    <small>{source(cite)}</small>
+    <blockquote className="mt-2 text-[18px]">
+      <Quote cite={cite} />
+    </blockquote>
+  </Sheet>
+);

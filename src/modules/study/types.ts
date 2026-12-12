@@ -1,3 +1,5 @@
+import type { Role } from "@/lib/role";
+
 /** 공부 모듈이 서버와 주고받는 값. 화면(src/modules/study)과 서버(src/worker/study)가 같이 쓴다 */
 
 export interface Subject {
@@ -105,6 +107,8 @@ export type StartRequest =
   | { from: "ids"; ids: string[] };
 
 export interface Answer {
+  /** 푼 사람. 보낼 때 로그인한 사람과 다르면 서버가 받지 않고, 기기에 남아 있다가 그 사람이 다시 로그인하면 간다 */
+  who: Role;
   /** 화면이 만든 고유 번호. 같은 답을 두 번 보내도 한 번만 남는다. unsure만 바꿔 다시 보내면 그것만 고친다 */
   id: string;
   sessionId: string;

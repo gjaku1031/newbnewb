@@ -1,10 +1,11 @@
+import clsx from "clsx";
 import { Bookmark, Check, Star, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, reason, saveAnswer } from "../client";
 import { bookLines, renumber, roundOf } from "../logic";
 import { chapterTitle, go, useStudy } from "../StudyApp";
 import type { Answer, Question, Session } from "../types";
-import { Bar, CiteList, citesIn, Failed, Icon, Rich, Table, Warn, WithCites } from "../ui";
+import { Bar, CiteList, citesIn, Failed, Icon, Rich, Table, Warn, WithCites, primary, secondary } from "../ui";
 
 /** 앞으로 낼 문제를 몇 개씩 미리 받을지 */
 const AHEAD = 10;
@@ -90,7 +91,7 @@ interface CardProps {
 }
 
 function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
-  const { overview } = useStudy();
+  const { overview, who } = useStudy();
   const wide = useWide();
   const [picked, setPicked] = useState<number | null>(null);
   const [unsure, setUnsure] = useState(false);
@@ -104,7 +105,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
 
   const check = () => {
     if (picked === null || answer) return;
-    const made = { ...at, id: crypto.randomUUID(), questionId: q.id, picked, unsure, ms: Math.min(Date.now() - started, 86_400_000) };
+    const made = { ...at, who, id: crypto.randomUUID(), questionId: q.id, picked, unsure, ms: Math.min(Date.now() - started, 86_400_000) };
     setAnswer(made);
     void saveAnswer(made);
   };
@@ -191,7 +192,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           </div>
         </details>
       )}
-      <button type="button" className="btn sub" aria-pressed={q.reported} onClick={() => mark({ reported: !q.reported })}>
+      <button type="button" className={clsx(secondary, q.reported && "border-accent! bg-accent-soft!")} aria-pressed={q.reported} onClick={() => mark({ reported: !q.reported })}>
         {q.reported ? "이상하다고 표시했어요" : "문제가 이상해요"}
       </button>
     </section>
@@ -274,14 +275,14 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
                 </button>}
               </div>
               {wide && <div className="exs">{explanation}</div>}
-              <button type="button" className="btn" onClick={() => onNext({ ok, unsure })}>
+              <button type="button" className={primary} onClick={() => onNext({ ok, unsure })}>
                 {last ? "결과 보기" : "다음 문제"}
               </button>
             </>
           ) : (
             <>
               <p className="tag wide">선택지를 고르고 정답을 확인하세요.</p>
-              <button type="button" className="btn" disabled={picked === null} onClick={check}>
+              <button type="button" className={primary} disabled={picked === null} onClick={check}>
                 정답 확인
               </button>
             </>

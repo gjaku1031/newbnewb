@@ -3,12 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { Check, ChevronDown, ChevronRight, Plus, RotateCcw, ShieldAlert, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
 import type { Caution } from "@/lib/types";
 import { fmt } from "@/lib/date";
 import { useTags } from "@/lib/itemStore";
 import { useWikiPages } from "@/components/workspace/hooks";
-import { Button, ItemTagChip } from "@/components/ui";
+import { MultiDropdown } from "@/components/Dropdown";
+import { Sheet } from "@/components/Sheet";
+import { Button, fieldClass, ItemTagChip } from "@/components/ui";
+import { tagOptions, wikiOptions } from "@/components/item/options";
 import { IntervalPill } from "@/components/wiki/badges";
 import { addCaution, deleteCaution, isDue, reviewCaution, updateCaution, useCautions } from "@/lib/cautionStore";
 
@@ -74,14 +77,12 @@ export function CautionBoard() {
             )}
           </div>
         </div>
-        {!adding && (
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            <Plus className="size-4" /> 추가
-          </Button>
-        )}
+        <Button variant="primary" onClick={() => setAdding(true)}>
+          <Plus /> 추가
+        </Button>
       </div>
 
-      {adding && <AddForm onDone={() => setAdding(false)} />}
+      {adding && <AddSheet onClose={() => setAdding(false)} />}
 
       {due.length > 0 && (
         <section className="mt-8">
@@ -109,7 +110,7 @@ export function CautionBoard() {
         </section>
       )}
 
-      {active.length === 0 && !adding && <p className="mt-10 text-[14px] text-muted">아직 없어요.</p>}
+      {active.length === 0 && <p className="mt-10 text-[14px] text-muted">아직 없어요.</p>}
 
       {archived.length > 0 && (
         <section className="mt-10">
@@ -222,20 +223,16 @@ function CautionCard({ c, due, highlight }: { c: Caution; due?: boolean; highlig
   );
 }
 
-const input =
-  "w-full rounded-lg border border-line bg-surface px-3 py-2 text-[16px] outline-none placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15 lg:text-[14px]";
-
-function AddForm({ onDone }: { onDone: () => void }) {
+function AddSheet({ onClose }: { onClose: () => void }) {
   const tags = useTags();
+  const wikiPages = useWikiPages();
   const [point, setPoint] = useState("");
   const [wrong, setWrong] = useState("");
   const [by, setBy] = useState("");
   const [wikiRefs, setWikiRefs] = useState<string[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
-  const allTags = tags;
-  const wikiPages = useWikiPages();
-  const getWikiPage = (slug: string) => wikiPages.find((p) => p.slug === slug);
-  const linkable = wikiPages.filter((p) => !wikiRefs.includes(p.slug));
+  const flip = (id: string) => (list: string[]) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const count = (list: string[]) => (list.length ? `${list.length}개` : "없음");
 
   const save = () => {
     if (!point.trim()) return;
@@ -247,105 +244,43 @@ function AddForm({ onDone }: { onDone: () => void }) {
       wikiRefs,
       tags: tagIds,
     });
-    onDone();
+    onClose();
   };
 
   return (
-    <div className="mt-6 space-y-3 rounded-xl border border-line bg-surface p-5 shadow-card">
-      <input
-        autoFocus
-        aria-label="주의할 점"
-        value={point}
-        onChange={(e) => setPoint(e.target.value)}
-        placeholder="주의할 점"
-        className={clsx(input, "font-medium")}
-      />
-      <textarea
-        aria-label="무엇이 문제였는지"
-        value={wrong}
-        onChange={(e) => setWrong(e.target.value)}
-        placeholder="무엇이 문제였는지"
-        rows={2}
-        className={clsx(input, "resize-y leading-relaxed")}
-      />
-      <input
-        aria-label="누가 알려줬는지 (직책)"
-        value={by}
-        onChange={(e) => setBy(e.target.value)}
-        placeholder="직책 (팀장님·선임님)"
-        className={clsx(input, "max-w-[240px]")}
-      />
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[13px] text-faint">관련 위키</span>
-        {wikiRefs.map((slug) => (
-          <span
-            key={slug}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line pr-0.5 pl-2.5 text-[12.5px]"
-          >
-            {getWikiPage(slug)?.title ?? slug}
-            <button
-              type="button"
-              aria-label="연결 해제"
-              onClick={() => setWikiRefs((w) => w.filter((x) => x !== slug))}
-              className="grid size-6 place-items-center rounded text-faint hover:text-ink"
-            >
-              <X className="size-3" />
-            </button>
-          </span>
-        ))}
-        {linkable.length > 0 && (
-          <span className="relative inline-flex">
-            <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-faint hover:bg-sunken hover:text-ink">
-              <Plus className="size-3.5" /> 연결
-            </span>
-            <select
-              aria-label="위키 연결"
-              value=""
-              onChange={(e) => e.target.value && setWikiRefs((w) => [...w, e.target.value])}
-              className="absolute inset-0 cursor-pointer text-base opacity-0"
-            >
-              <option value="">위키 선택</option>
-              {linkable.map((p) => (
-                <option key={p.slug} value={p.slug}>
-                  {p.category} · {p.title}
-                </option>
-              ))}
-            </select>
-          </span>
-        )}
+    <Sheet title="주의할 점 추가" onClose={onClose}>
+      <div className="flex flex-col gap-2.5">
+        <input data-autofocus aria-label="주의할 점" value={point} onChange={(e) => setPoint(e.target.value)} placeholder="주의할 점" className={fieldClass} />
+        <textarea
+          aria-label="무엇이 문제였는지"
+          value={wrong}
+          onChange={(e) => setWrong(e.target.value)}
+          placeholder="무엇이 문제였는지"
+          rows={2}
+          className={clsx(fieldClass, "resize-y")}
+        />
+        <input aria-label="누가 알려줬는지 (직책)" value={by} onChange={(e) => setBy(e.target.value)} placeholder="직책 (팀장님·선임님)" className={fieldClass} />
+        <div className="flex items-center justify-between gap-3">
+          관련 위키
+          <MultiDropdown label="관련 위키" options={wikiOptions(wikiPages)} values={wikiRefs} onToggle={(slug) => setWikiRefs(flip(slug))}>
+            {count(wikiRefs)}
+          </MultiDropdown>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          태그
+          <MultiDropdown label="태그" options={tagOptions(tags)} values={tagIds} onToggle={(id) => setTagIds(flip(id))}>
+            {count(tagIds)}
+          </MultiDropdown>
+        </div>
+        <div className="flex justify-end gap-2.5">
+          <Button variant="ghost" onClick={onClose}>
+            취소
+          </Button>
+          <Button variant="primary" onClick={save} disabled={!point.trim()}>
+            저장
+          </Button>
+        </div>
       </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[13px] text-faint">태그</span>
-        {allTags.map((t) => {
-          const on = tagIds.includes(t.id);
-          return (
-            <button
-              key={t.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setTagIds((s) => (on ? s.filter((x) => x !== t.id) : [...s, t.id]))}
-              style={{ "--tone": t.color } as React.CSSProperties}
-              className={clsx(
-                "inline-flex h-7 items-center rounded-full border px-2.5 text-[12.5px]",
-                on ? "tone-chip border-transparent font-semibold" : "border-line text-muted hover:text-ink",
-              )}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex justify-end gap-2 pt-1">
-        <Button variant="ghost" onClick={onDone}>
-          취소
-        </Button>
-        <Button variant="primary" onClick={save} disabled={!point.trim()}>
-          저장
-        </Button>
-      </div>
-    </div>
+    </Sheet>
   );
 }

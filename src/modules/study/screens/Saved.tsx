@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, reason } from "../client";
 import { chapterTitle, useStudy } from "../StudyApp";
 import type { Favorite } from "../types";
-import { Dropdown, Failed, Head, Seg } from "../ui";
+import { Dropdown, Failed, Head, Seg, primary } from "../ui";
 import { StarButton } from "./Solve";
 
 const SORTS = [
@@ -90,7 +90,7 @@ export function Saved() {
       </main>
       {list.length > 0 && (
         <div className="foot">
-          <button type="button" className="btn" disabled={starting} onClick={() => start({ from: "ids", ids: list.map((f) => f.id) })}>
+          <button type="button" className={primary} disabled={starting} onClick={() => start({ from: "ids", ids: list.map((f) => f.id) })}>
             {list.length}문제 풀기
           </button>
         </div>

@@ -5,11 +5,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { ApiError, get } from "@/lib/api";
 import type { Role } from "@/lib/role";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
+import { isStudyPath, RoleContext } from "@/components/ModeToggle";
 import { SignedOut } from "@/components/auth/SignedOut";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { AppShell } from "@/components/shell/AppShell";
 import { QuickMemo } from "@/components/memo/QuickMemo";
 import { ItemPeek } from "@/components/item/ItemPeek";
+import { Toaster } from "@/components/Toast";
 import { Button } from "@/components/ui";
 import { WorkspaceProvider } from "./WorkspaceProvider";
 
@@ -34,8 +36,6 @@ function useLoad<T>(path: string) {
   return [state, load] as const;
 }
 
-const isStudy = (pathname: string) => pathname === "/study" || pathname.startsWith("/study/");
-
 /**
  * 누구인지 확인하고 알맞은 화면을 연다. 진짜 문은 서버(src/worker/routes.ts)가 지키고, 여기서는 화면만 고른다.
  * - 공부 화면(/study)은 newb의 메뉴·작업공간 없이 그대로
@@ -46,7 +46,7 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
   const [me, load] = useLoad<{ user: { role: Role } }>("auth/me");
   const pathname = usePathname();
   const router = useRouter();
-  const lost = me.at === "ready" && me.value.user.role !== "owner" && !isStudy(pathname);
+  const lost = me.at === "ready" && me.value.user.role !== "owner" && !isStudyPath(pathname);
   useEffect(() => {
     if (lost) router.replace("/study");
   }, [lost, router]);
@@ -54,8 +54,11 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
   if (me.at === "loading" || lost) return <PageSkeleton />;
   if (me.at === "signedOut") return <SignedOut onSignedIn={load} />;
   if (me.at === "failed") return <LoadFailed onRetry={load} />;
-  if (isStudy(pathname)) return <>{children}</>;
-  return <Workspace onSignedOut={load}>{children}</Workspace>;
+  return (
+    <RoleContext value={me.value.user.role}>
+      {isStudyPath(pathname) ? children : <Workspace onSignedOut={load}>{children}</Workspace>}
+    </RoleContext>
+  );
 }
 
 /**
@@ -78,6 +81,7 @@ function Workspace({ onSignedOut, children }: { onSignedOut: () => void; childre
         <ItemPeek />
       </Suspense>
       <QuickMemo />
+      <Toaster />
     </WorkspaceProvider>
   );
 }
@@ -86,7 +90,7 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <main className="grid min-h-dvh place-items-center px-6 text-center">
       <div>
-        <p role="alert" className="text-[14px] text-danger">
+        <p role="alert" className="text-danger">
           작업공간을 불러오지 못했어요.
         </p>
         <Button className="mt-4" onClick={onRetry}>
