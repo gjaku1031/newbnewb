@@ -1,77 +1,69 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import clsx from "clsx";
+import { useEffect, useRef, useState } from "react";
 import { NotebookPen, X } from "lucide-react";
+import { Sheet } from "@/components/Sheet";
+import { toast } from "@/components/Toast";
+import { IconButton } from "@/components/ui";
+import { usePhone } from "@/components/usePhone";
 import { MemoComposer } from "./MemoBoard";
 
-/** 오른쪽 아래 빠른 메모 버튼 (주석 툴바 버튼 바로 위) */
+/** 오른쪽 아래 빠른 메모 버튼. 폰은 시트로, 넓은 화면은 뒤 화면을 계속 보면서 쓰게 버튼 위에 작은 창으로 연다 */
 export function QuickMemo() {
   const [open, setOpen] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const phone = usePhone();
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus({ preventScroll: true });
+  };
+  const floating = open && !phone;
 
   useEffect(() => {
-    if (!open) return;
+    if (!floating) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [floating]);
+
+  const composer = (
+    <MemoComposer
+      autoFocus
+      onSaved={() => {
+        close();
+        toast("메모 저장 · Claude 정리 중", { label: "보기", href: "/memos" });
+      }}
+    />
+  );
 
   return (
     <>
-      {open && (
-        <div
-          className={clsx(
-            "fixed z-30 rounded-2xl border border-line bg-bg p-3 shadow-pop",
-            "inset-x-3 bottom-[calc(132px+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-5 sm:w-[380px]",
-          )}
-        >
-          <div className="mb-2 flex items-center justify-between px-1">
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold">
-              <NotebookPen className="size-4 text-accent" />
-              빠른 메모
-            </span>
-            <button
-              type="button"
-              aria-label="닫기"
-              onClick={() => setOpen(false)}
-              className="grid size-7 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink"
-            >
-              <X className="size-4" />
-            </button>
+      {open && phone && (
+        <Sheet title="빠른 메모" onClose={close} closeButton>
+          {composer}
+        </Sheet>
+      )}
+      {floating && (
+        <div role="dialog" aria-label="빠른 메모" className="fixed right-7 bottom-24 z-30 w-[400px] rounded-[22px] border border-line-strong bg-surface p-6.5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-serif text-[20px] leading-snug font-medium">빠른 메모</h2>
+            <IconButton label="닫기" onClick={close} className="-my-2 -mr-2">
+              <X />
+            </IconButton>
           </div>
-          <MemoComposer
-            autoFocus
-            onSaved={() => {
-              setOpen(false);
-              setSaved(true);
-              window.setTimeout(() => setSaved(false), 3000);
-            }}
-          />
+          {composer}
         </div>
       )}
-
-      {saved && (
-        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] left-1/2 z-30 -translate-x-1/2 rounded-lg bg-ink px-4 py-2.5 text-[13px] text-bg shadow-pop">
-          메모 저장 · Claude 정리 중{" "}
-          <Link href="/memos" className="ml-1 font-semibold underline underline-offset-2">
-            보기
-          </Link>
-        </div>
-      )}
-
       <button
+        ref={button}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? close() : setOpen(true))}
         aria-label="빠른 메모"
+        aria-expanded={open}
         title="빠른 메모"
-        className={clsx(
-          "fixed right-5 bottom-[calc(76px+env(safe-area-inset-bottom))] z-30 grid size-11 place-items-center rounded-full shadow-pop transition-colors",
-          open ? "bg-accent text-white" : "bg-surface text-ink ring-1 ring-line hover:bg-sunken",
-        )}
+        className="fixed right-4 bottom-[calc(84px+env(safe-area-inset-bottom))] z-20 grid size-14 place-items-center rounded-[18px] bg-btn text-on-btn md:right-7 md:bottom-7"
       >
-        <NotebookPen className="size-5" />
+        <NotebookPen className="size-5" strokeWidth={1.6} />
       </button>
     </>
   );

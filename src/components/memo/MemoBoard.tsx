@@ -9,6 +9,7 @@ import { fmt } from "@/lib/date";
 import { useWiki } from "@/components/wiki/store";
 import { addMemo, deleteMemo, retryMemo, useMemos } from "./store";
 import { ItemLink } from "@/components/item/ItemPeek";
+import { Button, fieldClass } from "@/components/ui";
 import { useClaudeEnabled } from "@/components/workspace/hooks";
 
 const ACTION_ICON: Record<MemoActionKind, typeof CalendarPlus> = {
@@ -27,7 +28,7 @@ const ACTION_TONE: Record<MemoActionKind, string> = {
   add_caution: "text-warn",
 };
 
-/** 메모 입력창 (메모 탭 상단 · 빠른 메모 공용) */
+/** 메모 입력창 (메모 화면 위 · 빠른 메모 공용) */
 export function MemoComposer({ onSaved, autoFocus }: { onSaved?: () => void; autoFocus?: boolean }) {
   const [text, setText] = useState("");
   const save = () => {
@@ -38,9 +39,10 @@ export function MemoComposer({ onSaved, autoFocus }: { onSaved?: () => void; aut
     onSaved?.();
   };
   return (
-    <div className="rounded-xl border border-line bg-surface shadow-card focus-within:border-line-strong">
+    <div className="flex flex-col gap-2.5">
       <textarea
         autoFocus={autoFocus}
+        data-autofocus={autoFocus || undefined}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -50,19 +52,15 @@ export function MemoComposer({ onSaved, autoFocus }: { onSaved?: () => void; aut
           }
         }}
         rows={3}
+        aria-label="메모"
         placeholder="대충 적어두기"
-        className="block w-full resize-none bg-transparent px-4 pt-3 text-[16px] leading-relaxed outline-none placeholder:text-faint lg:text-[15px]"
+        className={clsx(fieldClass, "resize-y")}
       />
-      <div className="flex items-center justify-end gap-2 px-3 pb-2.5">
-        <span className="hidden text-[12px] text-faint sm:inline">Ctrl + Enter</span>
-        <button
-          type="button"
-          onClick={save}
-          disabled={!text.trim()}
-          className="h-8 rounded-lg bg-accent px-3.5 text-[13px] font-medium text-white hover:bg-accent-ink disabled:opacity-40"
-        >
+      <div className="flex items-center justify-end gap-3">
+        <span className="mr-auto text-[14px] text-muted max-md:hidden">Ctrl + Enter</span>
+        <Button variant="primary" onClick={save} disabled={!text.trim()} className={clsx(onSaved && "max-md:w-full")}>
           메모
-        </button>
+        </Button>
       </div>
     </div>
   );

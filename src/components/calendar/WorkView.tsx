@@ -30,7 +30,7 @@ import {
 } from "@/lib/itemStore";
 import { NewItemDialog } from "@/components/item/NewItemDialog";
 import { TODAY } from "@/lib/today";
-import { PriorityBadge } from "@/components/ui";
+import { PriorityBadge, Seg } from "@/components/ui";
 import { DropZone, TrayChip } from "./items";
 import { MonthGrid } from "./MonthGrid";
 import { TableView } from "./TableView";
@@ -58,6 +58,10 @@ const collision: CollisionDetection = (args) => {
 };
 
 type View = "calendar" | "table";
+const VIEWS = [
+  ["calendar", <><CalendarDays aria-hidden /> 캘린더</>],
+  ["table", <><Table2 aria-hidden /> 데이터베이스</>],
+] as const;
 
 /** "작업" 화면: 같은 데이터·필터로 캘린더 / 데이터베이스(표) 보기 전환 (둘 다 월별) */
 export function WorkView() {
@@ -256,29 +260,7 @@ export function WorkView() {
             {hideDone ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             완료 숨기기
           </button>
-          <div role="tablist" className="flex rounded-lg bg-sunken p-0.5">
-            {(
-              [
-                { id: "calendar", label: "캘린더", icon: CalendarDays },
-                { id: "table", label: "데이터베이스", icon: Table2 },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={view === id}
-                onClick={() => setView(id)}
-                className={clsx(
-                  "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium",
-                  view === id ? "bg-surface text-ink shadow-card" : "text-muted hover:text-ink",
-                )}
-              >
-                <Icon className="size-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+          <Seg label="보기" value={view} onChange={setView} options={VIEWS} />
         </div>
       </div>
 

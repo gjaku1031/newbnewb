@@ -1,88 +1,66 @@
 @import "tailwindcss";
 
-/* ───────── 디자인 토큰 ───────── */
+/* ───────── 공용 값 — newb와 공부 모듈이 한 벌로 쓴다 ─────────
+   Claude 디자인: 아이보리 바탕, 명조 제목, 강조는 Clay 하나, 그림자 없이 선으로 나눈다.
+   밝기는 기기 설정을 따른다 (light-dark(밝은 값, 어두운 값)). */
 :root {
-  --bg: #fbfbfa;
-  --surface: #ffffff;
-  --sidebar: #f4f3f0;
-  --sunken: #f4f3f0;
-  --line: #e9e7e2;
-  --line-strong: #d9d6cf;
-  --ink: #1e1e1b;
-  --muted: #73726c;
-  --faint: #a3a29c;
-  --accent: #3e63dd;
-  --accent-ink: #2b4bb8;
-  --accent-soft: #edf1fd;
+  color-scheme: light dark;
 
-  --ok: #2f9e6a;
-  --ok-soft: #e7f6ee;
-  --warn: #c27c0e;
-  --warn-soft: #fdf4e3;
-  --danger: #dc3d43;
-  --danger-soft: #fdecec;
-  --info: #7b5cd6;
-  --info-soft: #f2eefc;
+  --bg: light-dark(#faf9f5, #262624);
+  --surface: light-dark(#ffffff, #30302e);
+  --sunken: light-dark(#f0eee6, #3d3d3a);
+  --sidebar: light-dark(#f5f4ed, #1f1e1d);
+  --line: light-dark(rgb(31 30 29 / 0.15), rgb(250 249 245 / 0.16));
+  --line-strong: light-dark(rgb(31 30 29 / 0.3), rgb(250 249 245 / 0.32));
+  --ink: light-dark(#141413, #faf9f5);
+  --muted: light-dark(#5e5d59, #b0aea5);
 
-  /* 우선순위 P0(가장 급함) ~ P5 */
-  --p0: #dc3d43;
-  --p1: #e5641b;
-  --p2: #c27c0e;
-  --p3: #2f9e6a;
-  --p4: #2a7fd4;
-  --p5: #85847e;
+  /* Clay 원색은 밝은 화면에서 흐려 글자에 쓰지 않는다 (막대·아이콘만). 글자와 초점 테두리는 accent-ink */
+  --accent: #d97757;
+  --accent-ink: light-dark(#9c4526, #eda98f);
+  --accent-soft: light-dark(#f7e9e2, #48332b);
 
-  /* 일정 종류 */
-  --ev-meeting: #3e63dd;
-  --ev-focus: #7b5cd6;
-  --ev-quest: #2f9e6a;
-  --ev-personal: #85847e;
-  --ev-deadline: #dc3d43;
+  /* 주 버튼 */
+  --btn: light-dark(#141413, #faf9f5);
+  --on-btn: light-dark(#faf9f5, #141413);
 
-  --shadow-card: 0 1px 2px rgb(20 20 18 / 0.04), 0 1px 1px rgb(20 20 18 / 0.03);
-  --shadow-pop: 0 8px 28px rgb(20 20 18 / 0.12), 0 2px 6px rgb(20 20 18 / 0.06);
-}
+  --ok: light-dark(#3e6b2c, #a9cc97);
+  --ok-soft: light-dark(#eaf1e3, #33402c);
+  --warn: light-dark(#7a5410, #e3c27c);
+  --warn-soft: light-dark(#f6edd6, #443a24);
+  --danger: light-dark(#a23b2a, #f0a497);
+  --danger-soft: light-dark(#f8e7e2, #4a302b);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141413;
-    --surface: #1c1c1a;
-    --sidebar: #181816;
-    --sunken: #222220;
-    --line: #2c2c29;
-    --line-strong: #3a3a36;
-    --ink: #ecece8;
-    --muted: #9b9a94;
-    --faint: #6c6b66;
-    --accent: #7c9bff;
-    --accent-ink: #a5baff;
-    --accent-soft: #1f2645;
+  /* 항목 유형: 색은 늘 아이콘(달력·동그라미·목록)과 함께 쓴다 */
+  --kind-event: light-dark(#7a3e57, #ebb9cb);
+  --kind-event-soft: light-dark(#f5e8ed, #45323b);
+  --kind-simple: light-dark(#4b5e33, #bfd0a2);
+  --kind-simple-soft: light-dark(#ecf0e3, #373e2c);
+  --kind-task: light-dark(#6e5116, #e3c78d);
+  --kind-task-soft: light-dark(#f5edda, #443b27);
 
-    --ok: #4cc38a;
-    --ok-soft: #15291f;
-    --warn: #f1a10d;
-    --warn-soft: #2e2410;
-    --danger: #ff6369;
-    --danger-soft: #331617;
-    --info: #a78bfa;
-    --info-soft: #251d3d;
+  /* 우선순위: 급할수록 진하게 찬다. P4는 테두리, P5는 점선뿐이라 바탕이 없다. 글자 P0~P5를 늘 함께 */
+  --p0-bg: light-dark(#a23b2a, #f0a497);
+  --p0-ink: light-dark(#ffffff, #141413);
+  --p1-bg: light-dark(#f2cfc3, #6b3b2e);
+  --p1-ink: light-dark(#7c2c1c, #fbd3c7);
+  --p2-bg: light-dark(#f3e2bc, #574723);
+  --p2-ink: light-dark(#664708, #f2dba6);
+  --p3-bg: light-dark(#e8e6dc, #4a4945);
+  --p3-ink: light-dark(#3d3d3a, #e8e6dc);
 
-    --p0: #ff6369;
-    --p1: #ff8b3e;
-    --p2: #f1a10d;
-    --p3: #4cc38a;
-    --p4: #5eb1ef;
-    --p5: #9b9a94;
+  --sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+  --serif: "Noto Serif KR Variable", "Noto Serif KR", Georgia, AppleMyungjo, serif;
 
-    --ev-meeting: #7c9bff;
-    --ev-focus: #a78bfa;
-    --ev-quest: #4cc38a;
-    --ev-personal: #9b9a94;
-    --ev-deadline: #ff6369;
+  /* 폰 자판이 가린 높이 (Sheet가 채운다) */
+  --kb: 0px;
 
-    --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.02);
-    --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.5);
-  }
+  /* 옮기는 동안만: 아직 새 값으로 바꾸지 않은 화면이 쓴다 */
+  --faint: var(--muted);
+  --info: var(--accent-ink);
+  --info-soft: var(--accent-soft);
+  --shadow-card: none;
+  --shadow-pop: none;
 }
 
 @theme inline {
@@ -98,6 +76,10 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --radius-card: 18px;
+  --radius-btn: 14px;
+  --color-btn: var(--btn);
+  --color-on-btn: var(--on-btn);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
@@ -108,19 +90,78 @@
   --color-info-soft: var(--info-soft);
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
-  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-sans: var(--sans);
+  --font-serif: var(--serif);
+
+  /* md: 옆 메뉴가 아이콘으로 나온다(그 아래는 폰). lg: 메뉴에 글자까지. xl: 위키 목차 칸. 2xl: 위키 오른쪽 칸 */
+  --breakpoint-md: 43.75rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 73.75rem;
+  --breakpoint-2xl: 82.5rem;
 }
 
-html {
-  -webkit-text-size-adjust: 100%;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    /* 스크롤 막대가 생기고 없어질 때 화면이 옆으로 흔들리지 않게 자리를 늘 비워 둔다 */
+    @media (width >= 43.75rem) {
+      scrollbar-gutter: stable;
+    }
+  }
+  /* 창이 떠 있는 동안 뒤 화면은 움직이지 않는다 */
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.55;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+    @media (width >= 43.75rem) {
+      font-size: 16px;
+    }
+  }
+  h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  h1:focus,
+  dialog:focus {
+    outline: 0;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  dialog::backdrop {
+    background: rgb(20 20 19 / 0.42);
+  }
 }
 
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-feature-settings: "ss05", "tnum" 0;
-  letter-spacing: -0.005em;
+/* 폰에서 시트가 아래에서 올라온다 */
+@utility slide-up {
+  @media (width < 43.75rem) and (prefers-reduced-motion: no-preference) {
+    animation: slide-up 0.2s ease-out;
+  }
+}
+@keyframes slide-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
 }
 
 /* 숫자 정렬용 */
@@ -134,19 +175,7 @@ body {
   scrollbar-color: var(--line-strong) transparent;
 }
 
-/* 우선순위·일정 색을 한 곳에서 관리하기 위한 변수 주입 클래스 */
-.tone-P0 { --tone: var(--p0); }
-.tone-P1 { --tone: var(--p1); }
-.tone-P2 { --tone: var(--p2); }
-.tone-P3 { --tone: var(--p3); }
-.tone-P4 { --tone: var(--p4); }
-.tone-P5 { --tone: var(--p5); }
-.tone-meeting { --tone: var(--ev-meeting); }
-.tone-focus { --tone: var(--ev-focus); }
-.tone-quest { --tone: var(--ev-quest); }
-.tone-personal { --tone: var(--ev-personal); }
-.tone-deadline { --tone: var(--ev-deadline); }
-
+/* 태그처럼 사용자가 고른 색을 --tone으로 받아 쓰는 조각 */
 .tone-chip {
   color: var(--tone);
   background: color-mix(in srgb, var(--tone) 12%, transparent);
@@ -215,19 +244,5 @@ body {
   .tone-chip-soft {
     background: color-mix(in srgb, var(--tone) 26%, var(--surface));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 40%, transparent);
-  }
-}
-
-/* 항목 유형 3종 색 (일정 / 단순 작업 / 작업) */
-:root {
-  --kind-event: #3e63dd;
-  --kind-simple: #2f9e6a;
-  --kind-task: #7b5cd6;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --kind-event: #7c9bff;
-    --kind-simple: #4cc38a;
-    --kind-task: #a78bfa;
   }
 }

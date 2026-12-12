@@ -9,6 +9,8 @@ import { PRIORITY_ORDER, STATUSES, statusColor, statusLabel, type Tag } from "@/
 import { convertKind, withSubItems } from "@/lib/itemStore";
 import { dueLabel, dueTone } from "@/lib/date";
 import { TODAY } from "@/lib/today";
+import { Dropdown } from "@/components/Dropdown";
+import { wikiOptions } from "./options";
 import { useWikiPages } from "@/components/workspace/hooks";
 
 const tone = (color: string) => ({ "--tone": color }) as React.CSSProperties;
@@ -444,27 +446,15 @@ export function ItemProperties({
             );
           })}
           {linkable.length > 0 && (
-            <span className="relative inline-flex">
-              <span className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-[13.5px] text-faint hover:bg-sunken hover:text-ink lg:h-7 lg:text-[12.5px]">
-                <Plus className="size-3.5" /> 연결
-              </span>
-              <select
-                aria-label="위키 연결"
-                value=""
-                onChange={(e) => {
-                  const slug = e.target.value;
-                  if (slug) onUpdate((i) => ({ ...i, wikiRefs: [...i.wikiRefs, slug] }));
-                }}
-                className="absolute inset-0 cursor-pointer text-base opacity-0"
-              >
-                <option value="">위키 선택</option>
-                {linkable.map((p) => (
-                  <option key={p.slug} value={p.slug}>
-                    {p.category} · {p.title}
-                  </option>
-                ))}
-              </select>
-            </span>
+            <Dropdown
+              variant="bare"
+              label="위키 연결"
+              value={undefined}
+              options={wikiOptions(linkable)}
+              onChange={(slug) => onUpdate((i) => ({ ...i, wikiRefs: [...i.wikiRefs, slug!] }))}
+            >
+              연결
+            </Dropdown>
           )}
         </div>
       </Row>

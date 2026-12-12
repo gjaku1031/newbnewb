@@ -54,7 +54,7 @@ export function WikiPageView({ slug }: { slug: string }) {
                       <MessageCircleQuestion className="size-3.5 shrink-0 text-faint" />
                       <span className="shrink-0 text-faint">질문</span>
                       <span className="min-w-0 truncate">{q.question}</span>
-                      <VerdictBadge v={q.verdict} className="shrink-0" />
+                      <VerdictBadge v={q.verdict} />
                     </Link>
                   </li>
                 ))}

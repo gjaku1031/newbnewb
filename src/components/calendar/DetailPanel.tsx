@@ -161,7 +161,7 @@ export function DetailPanel({
                     <Link href={`/questions/${q.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-sunken/60">
                       <MessageCircleQuestion className="size-4 shrink-0 text-faint" />
                       <span className="min-w-0 flex-1 truncate text-[14px]">{q.question}</span>
-                      <VerdictBadge v={q.verdict} className="shrink-0" />
+                      <VerdictBadge v={q.verdict} />
                       <ChevronRight className="size-4 shrink-0 text-faint" />
                     </Link>
                   </li>
