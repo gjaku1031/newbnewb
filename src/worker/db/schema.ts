@@ -105,21 +105,37 @@ export const sources = sqliteTable("sources", {
   type: text("type").notNull(),
   fileType: text("file_type").notNull(),
   addedOn: text("added_on").notNull(),
-  // 파일을 올린 경우만 (목데이터 원본은 파일 없음)
+  // 원본 파일을 보관하던 때의 칸. 지금은 글자만 저장해서 비어 있다
   objectKey: text("object_key").unique(),
   contentType: text("content_type"),
+  /** 저장한 글자의 바이트 수 */
   sizeBytes: integer("size_bytes"),
   sha256: text("sha256"),
   /** 서버 전용: 자료를 준 사람 (화면에는 보내지 않음) */
   author: text("author"),
-  /** 원본에서 뽑은 글자 (docx·xlsx·pptx·hwp·hwpx·텍스트). PDF·이미지는 Claude가 파일을 직접 읽어 null */
-  text: text("text"),
-  /** 위키로 정리: processing → done | failed (예전 원본·목데이터는 null) */
+  /** 위키로 정리: waiting(아직 안 함) → processing → done | failed (예전 원본·목데이터는 null) */
   wikiStatus: text("wiki_status").$type<SourceWikiStatus>(),
   wikiResult: text("wiki_result", { mode: "json" }).$type<SourceWikiResult>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/**
+ * 브라우저가 원본에서 뽑은 글자 (docx·xlsx·pptx·hwp·hwpx·텍스트). part 순서로 이으면 전체다.
+ * - sources와 나눈 까닭: 함께 두면 목록·상태만 읽어도 SQLite가 글자까지 지나가야 해서 느려진다
+ * - 여러 조각인 까닭: 큰 글자를 한 요청으로 받으면 CPU 10ms에 가까워진다
+ * - sources보다 먼저 들어오므로 FK가 없다. 짝이 없는 조각은 addSource가 하루 뒤에 지운다
+ */
+export const sourceTexts = sqliteTable(
+  "source_texts",
+  {
+    sourceId: text("source_id").notNull(),
+    part: integer("part").notNull(),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.sourceId, t.part] })],
+);
 
 export const wikiPages = sqliteTable("wiki_pages", {
   slug: text("slug").primaryKey(),

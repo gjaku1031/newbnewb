@@ -1,6 +1,6 @@
 "use client";
 
-import type { Caution, Item, WikiReview } from "@/lib/types";
+import type { Caution, Item, Source, WikiReview } from "@/lib/types";
 import type { Tag } from "@/lib/items";
 import type { Revision, WikiComment } from "@/lib/wikiTypes";
 
@@ -54,6 +54,23 @@ export const updateComment = rpc<[id: string, text: string]>("updateComment");
 export const deleteComment = rpc<[id: string]>("deleteComment");
 export const markReviewed = rpc<[slug: string], { prev: WikiReview; next: WikiReview }>("markReviewed");
 export const setReview = rpc<[slug: string, review: WikiReview]>("setReview");
+
+/* ───────── 원본 문서 ───────── */
+type NewSource = Pick<Source, "id" | "title" | "type" | "fileType"> & { total: number };
+const addSourceText = rpc<[id: string, part: number, text: string]>("addSourceText");
+const finishSource = rpc<[source: NewSource & { parts: number }]>("addSource");
+
+/** 뽑은 글자를 4만 자씩 나눠 보내고(서버의 요청당 CPU 한도), 다 보낸 뒤 문서를 만든다 */
+export async function addSource(source: NewSource, text: string) {
+  let parts = 0;
+  for (let at = 0; at < text.length; ) {
+    // 이모지처럼 두 칸짜리 글자의 가운데서 나누지 않는다
+    const piece = text.slice(at, at + 40_000).replace(/(?<=[^])[\uD800-\uDBFF]$/, "");
+    await addSourceText(source.id, parts++, piece);
+    at += piece.length;
+  }
+  await finishSource({ ...source, parts });
+}
 
 /* ───────── 질문 · 재배치 · 주의할 점 · 설정 ───────── */
 export const setQuestionFeedback = rpc<[id: string, feedback: "up" | "down" | null]>("setQuestionFeedback");

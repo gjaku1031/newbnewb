@@ -62,7 +62,8 @@ export type SourceType =
   | "peer_advice"
   | "note";
 
-export type SourceWikiStatus = "processing" | "done" | "failed";
+/** waiting = 글자만 저장하고 아직 정리하지 않음 */
+export type SourceWikiStatus = "waiting" | "processing" | "done" | "failed";
 
 /** 원본을 위키로 정리한 결과 */
 export interface SourceWikiResult {

@@ -30,7 +30,7 @@ const item: Item = {
 
 describe("로그인 전", () => {
   it.each([
-    ["GET", "/api/workspace"], ["GET", "/api/settings"], ["GET", "/api/work"], ["GET", "/api/wiki/weekly-report/revisions"], ["GET", "/api/auth/me"], ["GET", "/api/health"], ["GET", "/api/sources/x/file"], ["GET", "/api/wiki/export"], ["GET", "/api/없는주소"],
+    ["GET", "/api/workspace"], ["GET", "/api/settings"], ["GET", "/api/work"], ["GET", "/api/wiki/weekly-report/revisions"], ["GET", "/api/auth/me"], ["GET", "/api/health"], ["GET", "/api/sources/x/text"], ["GET", "/api/wiki/export"], ["GET", "/api/없는주소"],
     ["POST", "/api/rpc/saveItem"], ["POST", "/api/rpc/deleteItem"], ["POST", "/api/rpc/applyRevision"], ["POST", "/api/rpc/addComment"], ["POST", "/api/rpc/applyReschedule"], ["POST", "/api/rpc/removePasskey"], ["POST", "/api/rpc/없는기능"], ["POST", "/api/sources"], ["POST", "/api/mcp"],
   ])("%s %s → 401", async (method, path) => {
     const res = await client(server.origin).call(path, method === "POST" ? [] : undefined);
@@ -134,6 +134,55 @@ describe("단순 저장과 위키", () => {
   it("이상한 문서 주소의 이력은 400", async () => {
     const { c } = await signedIn();
     expect((await c.call("/api/wiki/A_B/revisions")).status).toBe(400);
+  });
+});
+
+describe("원본 문서", () => {
+  const meta = { id: "s1", title: "경비 «규정» 1/2", type: "guideline", fileType: "docx", total: 5, parts: 2 };
+  const texts = ["첫 줄\n'따옴표' \"둘\" 😀\n", "\n끝"];
+
+  it("조각을 다 보내야 문서가 생기고, 글자를 그대로 내려받는다. 다시 보내도 하나만 남는다", async () => {
+    const { c } = await signedIn();
+    const list = async () => (await c.call("/api/workspace")).data.wiki.sources;
+    const send = (part: number, text = texts[part]) => c.call("/api/rpc/addSourceText", ["s1", part, text]);
+    expect((await send(1)).status).toBe(200);
+    expect((await c.call("/api/rpc/addSource", [meta])).status).toBe(409);
+    expect(await list()).toEqual([]);
+    expect((await c.call("/api/sources/s1/text")).status).toBe(404);
+
+    expect((await send(0)).status).toBe(200);
+    expect((await send(0, "다시 보낸 다른 글자")).status).toBe(200);
+    expect((await c.call("/api/rpc/addSource", [meta])).status).toBe(200);
+    expect((await c.call("/api/rpc/addSource", [{ ...meta, title: "다른 제목" }])).status).toBe(200);
+    expect(await list()).toEqual([{ id: "s1", title: meta.title, type: "guideline", fileType: "docx", addedAt: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), hasText: true, wiki: { status: "waiting" } }]);
+
+    const res = await c.call("/api/sources/s1/text");
+    expect(res.data).toBe(texts.join(""));
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("경비 «규정» 1/2.txt")}`);
+    // 정리를 기다리는 것은 처리 중이 아니다 (화면이 계속 묻지 않는다)
+    expect((await c.call("/api/work")).data).toEqual([]);
+    expect((await c.call("/api/settings")).data.sources).toEqual({ count: 1, bytes: Buffer.byteLength(texts.join("")) });
+  });
+
+  it("앞부분만 온 문서는 그렇게 적고, 올리다 만 조각은 하루 뒤 치운다", async () => {
+    const { c } = await signedIn();
+    for (const id of ["old", "now", "cut"]) await c.call("/api/rpc/addSourceText", [id, 0, "글자"]);
+    server.sql("update source_texts set created_at = '2020-01-01 00:00:00.000' where source_id in ('old', 's1')");
+    expect((await c.call("/api/rpc/addSource", [{ ...meta, id: "cut", total: 520_000, parts: 1 }])).status).toBe(200);
+    const ws = (await c.call("/api/workspace")).data;
+    expect(ws.wiki.sources.find((s: { id: string }) => s.id === "cut").wiki).toEqual({ status: "waiting", created: [], updated: [], note: "앞 30만 자만 저장했어요 (전체 520,000자)" });
+    expect((await c.call("/api/rpc/addSource", [{ ...meta, id: "old", parts: 1 }])).status).toBe(409);
+    expect((await c.call("/api/rpc/addSource", [{ ...meta, id: "now", parts: 1 }])).status).toBe(200);
+    expect((await c.call("/api/sources/s1/text")).data).toBe(texts.join(""));
+  });
+
+  it.each([
+    ["addSource", [{ ...meta, fileType: "pdf" }]], ["addSource", [{ ...meta, title: " " }]], ["addSource", [{ ...meta, id: "../x" }]], ["addSource", [{ ...meta, parts: 0 }]],
+    ["addSourceText", ["x", 8, "글자"]], ["addSourceText", ["x", 0, ""]], ["addSourceText", ["x", 0, "a".repeat(40_001)]], ["addSourceText", ["../x", 0, "글자"]],
+  ])("%s: 잘못된 값 → 400", async (name, args) => {
+    const { c } = await signedIn();
+    expect((await c.call(`/api/rpc/${name}`, args)).status).toBe(400);
   });
 });
 

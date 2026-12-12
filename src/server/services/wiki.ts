@@ -58,13 +58,13 @@ export async function listWiki(db: Exec): Promise<WikiData> {
 
   // 자료 제공자(author)는 서버 전용이라 빼고 보낸다
   const srcs = sourceRows.map(
-    (s): Source & { hasFile: boolean } => ({
+    (s): Source & { hasText: boolean } => ({
       id: s.id,
       title: s.title,
       type: s.type as SourceType,
       fileType: s.fileType as Source["fileType"],
       addedAt: dOut(s.addedOn)!,
-      hasFile: !!s.objectKey,
+      hasText: !!s.objectKey,
       ...(s.wikiStatus ? { wiki: { status: s.wikiStatus, ...(s.wikiResult ?? {}) } } : {}),
     }),
   );

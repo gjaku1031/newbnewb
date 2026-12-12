@@ -46,9 +46,9 @@ export function WikiHome() {
   );
   const dueReviews = dueSlugs.flatMap((slug) => wikiPages.filter((p) => p.slug === slug));
   const issuePages = wikiPages.filter((p) => p.issues?.length);
-  // 정리 중·실패한 원본은 항상, 나머지는 최근 것 몇 개
+  // 정리하지 않았거나 정리 중·실패한 원본은 항상, 나머지는 최근 것 몇 개
   const newest = [...sources].reverse();
-  const attention = newest.filter((s) => s.wiki?.status === "processing" || s.wiki?.status === "failed");
+  const attention = newest.filter((s) => s.wiki && s.wiki.status !== "done");
   const recentSources = [...attention, ...newest.filter((s) => !attention.includes(s)).slice(0, Math.max(0, 6 - attention.length))];
 
   return (
@@ -152,8 +152,8 @@ export function WikiHome() {
               <li key={s.id} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
                 <FileIcon type={s.fileType} className="size-7" />
                 <span className="min-w-0 flex-1">
-                  {s.hasFile ? (
-                    <a href={`/api/sources/${s.id}/file`} className="block truncate text-[13px] hover:text-accent-ink hover:underline">
+                  {s.hasText ? (
+                    <a href={`/api/sources/${s.id}/text`} title="저장한 글자 내려받기" className="block truncate text-[13px] hover:text-accent-ink hover:underline">
                       {s.title}
                     </a>
                   ) : (
@@ -191,6 +191,12 @@ export function WikiCounts() {
 function SourceWikiStatus({ source }: { source: Source }) {
   const w = source.wiki;
   if (!w) return null;
+  if (w.status === "waiting")
+    return (
+      <span className="mt-0.5 block text-[11.5px] text-muted">
+        아직 위키로 정리하지 않았어요{w.note && <span className="block text-warn">{w.note}</span>}
+      </span>
+    );
   if (w.status === "processing")
     return (
       <span className="mt-0.5 flex items-center gap-1 text-[11.5px] text-accent-ink">

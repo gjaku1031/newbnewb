@@ -1,5 +1,7 @@
 # Cloudflare 무료 플랜 구조
 
+> **2026-12-12 중단.** Cloudflare에 배포하지 않고 우분투 노트북에서 돌리기로 했다. A·B는 끝났고 E(글자만 올리기·내보내기)는 구현했지만 바뀐 저장 방식의 CPU는 다시 재지 않았다. C·D·F는 하지 않았다.
+
 서버 없이 Cloudflare 무료 플랜만으로 newb를 돌리기 위한 구조와, 남은 기능을 옮기는 계획. (2026-12-12, 1단계와 2단계의 A·B 끝)
 
 ## 구조
@@ -81,7 +83,7 @@ APP_ORIGIN=http://localhost:3000 npm run cf:invite
 | B. 위키 (**끝남**) | 주석, 변경 제출·반영·취소, 링크, 변경 이력을 문서 열 때만 받기 | 없음 | 큼 |
 | C. Claude Desktop 연결 | OAuth 등록·승인·토큰, `.well-known`, MCP 도구 4개, 승인 화면 | `add_to_wiki`는 B·D | 중간 |
 | D. Claude 처리 | 메모 정리, 주석 반영, 모순 검토, 원본 정리를 Workflows로. 아침 브리핑은 Cron Trigger | B | 큼 |
-| E. 파일·내보내기 | 글자 뽑기와 zip 만들기를 브라우저로, 원본 파일 보관 | R2 또는 다른 보관 방법을 정해야 함 | 중간 |
+| E. 파일·내보내기 (**중단**, 구현까지) | 브라우저가 글자만 뽑아 4만 자씩 `source_texts`에 저장(`src/lib/extract.ts`, `services/sources.ts`), 원본 파일은 보관 안 함, zip도 브라우저에서. 정리를 기다리는 문서는 `wiki_status = 'waiting'` (D가 이어받을 자리) | 없음 | 중간 |
 | F. 전환 | 예전 시험을 새 구조로, 옛 서버 코드·Docker·CI 배포 정리, 데이터 옮기기 | 모두 | 중간 |
 
 A·B가 끝나 C와 D를 바로 할 수 있다. 서로 다른 파일이라 동시에 해도 된다 (`rpc.ts`의 목록만 겹침). F는 마지막.

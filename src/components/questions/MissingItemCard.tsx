@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import clsx from "clsx";
-import { Check, CheckCircle2, Copy, FileSearch, HelpCircle, RefreshCw, UserRound } from "lucide-react";
+import { Check, CheckCircle2, Copy, FileSearch, HelpCircle, UserRound } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { MissingItem } from "@/lib/types";
 import { answerMissing } from "./actions";
@@ -16,10 +16,9 @@ const kindMeta = {
 export function MissingItemCard({ questionId, item, index }: { questionId: string; item: MissingItem; index: number }) {
   const [copied, setCopied] = useState(false);
   const [draft, setDraft] = useState("");
-  const [submitted, setSubmitted] = useState(false);
   const meta = kindMeta[item.kind];
   const Icon = meta.icon;
-  const done = item.done || submitted;
+  const done = item.done;
 
   async function copy() {
     if (!item.suggestedScript) return;
@@ -80,12 +79,7 @@ export function MissingItemCard({ questionId, item, index }: { questionId: strin
           <div className="rounded-lg border border-ok/30 bg-ok-soft px-3.5 py-3">
             <div className="mb-1 text-[12px] font-semibold text-ok">받아온 답</div>
             <p className="text-[13.5px] leading-relaxed">{item.answer}</p>
-            <div className="mt-2 text-[12px] text-muted">→ 위키에 반영됨</div>
-          </div>
-        ) : submitted ? (
-          <div className="flex items-start gap-2 rounded-lg bg-accent-soft px-3.5 py-3 text-[13.5px]">
-            <RefreshCw className="mt-0.5 size-4 shrink-0 text-accent" />
-            <span>다시 판정하는 중</span>
+            <div className="mt-2 text-[12px] text-muted">이 질문 기록에 저장했어요. 위키에는 반영하지 않았어요.</div>
           </div>
         ) : (
           <div>
@@ -101,12 +95,9 @@ export function MissingItemCard({ questionId, item, index }: { questionId: strin
               className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-[14px] leading-relaxed outline-none placeholder:text-faint focus:border-accent focus:ring-3 focus:ring-accent/15"
             />
             <div className="mt-2 flex justify-end">
-              <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => {
-                  answerMissing(questionId, index, draft);
-                  setSubmitted(true);
-                }}>
-                <RefreshCw className="size-3.5" />
-                위키에 반영하고 다시 판정
+              <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => answerMissing(questionId, index, draft)}>
+                <Check className="size-3.5" />
+                답 저장
               </Button>
             </div>
           </div>
