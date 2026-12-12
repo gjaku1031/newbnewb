@@ -6,13 +6,13 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // 화면은 정적 파일(next build → out/). 파일이 있는 주소는 Worker를 거치지 않는다
   "assets": { "directory": "out", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
-  // database_id는 실제 D1을 만든 뒤 채운다. 로컬(wrangler dev, --local)은 이 값 그대로 동작한다
-  "d1_databases": [{ "binding": "DB", "database_name": "newb", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  // 실제 D1. 로컬(wrangler dev, --local)은 이 DB에 닿지 않고 .wrangler 폴더의 사본을 쓴다
+  "d1_databases": [{ "binding": "DB", "database_name": "newb", "database_id": "145da634-1b7b-45cd-9762-099e018e215c", "migrations_dir": "migrations" }],
   // 'server-only'는 Next 빌드용 표시라 Worker 번들에서는 빈 모듈로
   "alias": { "server-only": "./scripts/server-only-stub.mjs" },
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "newb-cf.maekr.cloud", "custom_domain": true }],
-  "vars": { "APP_ORIGIN": "https://newb-cf.maekr.cloud" },
+  "routes": [{ "pattern": "newb.maekr.cloud", "custom_domain": true }],
+  "vars": { "APP_ORIGIN": "https://newb.maekr.cloud" },
   "observability": { "enabled": true }
 }

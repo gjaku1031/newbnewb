@@ -1,6 +1,6 @@
 # Cloudflare 무료 플랜 구조
 
-서버 없이 Cloudflare 무료 플랜만으로 newb를 돌리기 위한 구조와, 남은 기능을 옮기는 계획. (2026-12-12 기준: 1단계와 2단계의 A·B, 로그인 권한 나누기 끝. E는 확인 중, C·D·F 남음)
+서버 없이 Cloudflare 무료 플랜만으로 newb를 돌리기 위한 구조와, 남은 기능을 옮기는 계획. (2026-12-12 기준: 1단계와 2단계의 A·B·E, 로그인 권한 나누기, 공부 모듈 끝. C·D·F 남음)
 
 ## 구조
 
@@ -78,9 +78,9 @@ npm run cf:invite -- --role study   # 공부만. 가운데 -- 를 빼면 오류�
 npm run cf:invite                   # 주인
 ```
 
-**마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`까지 있다. **공부 모듈의 첫 번호는 `0003`이다.**
+**마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`, `0003_study`까지 있다. 다음 번호는 `0004`.
 
-- 손으로 번호를 붙이지 않고 `npm run cf:generate -- --name study`로 만든다 → `npm run cf:migrate`(로컬).
+- 손으로 번호를 붙이지 않고 `npm run cf:generate -- --name <이름>`로 만든다 → `npm run cf:migrate`(로컬).
 - 다른 브랜치에서 다른 번호로 이미 만들었다면, 합친 뒤 그 SQL과 `meta/`의 스냅샷을 지우고 `_journal.json`을 이쪽 것으로 되돌린 다음 다시 만든다 (번호만 바꾸면 스냅샷의 앞뒤가 안 맞는다). 이미 실제 D1에 적용한 파일은 고치거나 이름을 바꾸지 않는다.
 - 문제·요약 같은 자료는 마이그레이션에 넣지 않고 따로 넣는다 (`wrangler d1 execute newb --file …`).
 
@@ -93,6 +93,27 @@ npm run cf:invite                   # 주인
 | 문장당 값 100개, 값 하나 2MB | 목록은 JSON 하나로 넘겨 `json_each`로 푼다 |
 | 하루 요청 10만, 읽은 줄 500만, 쓴 줄 10만 | 읽은 줄은 **결과가 아니라 훑은 줄**이다. 표 전체를 훑는 조회에는 색인을 둔다. 색인도 쓴 줄에 들어간다. newb와 함께 나눠 쓴다 |
 | DB 하나 500MB | 그림·소리 파일은 DB에 넣지 않는다 |
+
+## 올리는 순서
+
+Worker `newb`, D1 `newb`, 주소 `newb.maekr.cloud`. 설정은 `wrangler.jsonc`에 있고, 따로 넣을 비밀값은 아직 없다 (Claude 처리를 옮기면 `ANTHROPIC_API_KEY`). 배포와 D1을 고칠 수 있는 `CLOUDFLARE_API_TOKEN`이 필요하다.
+
+```bash
+npm ci && npm run cf:build
+npx wrangler d1 time-travel info newb                       # 되돌릴 지점(bookmark)을 적어 둔다
+npx wrangler d1 migrations apply newb --remote              # 배포보다 먼저
+npx wrangler d1 execute newb --remote --file <폴더>/study.sql   # 공부 자료 (저장소 밖). 넣는 동안 DB가 잠깐 멈춘다
+npx wrangler d1 execute newb --remote --json --command "$(cat <폴더>/study-check.sql)"   # 모든 줄의 ok가 1
+npx wrangler deploy
+APP_ORIGIN=https://newb.maekr.cloud npm run cf:invite -- --remote                  # 주인
+APP_ORIGIN=https://newb.maekr.cloud npm run cf:invite -- --remote --role study     # 공부만
+```
+
+- 원격에서 `--file`은 통계만 보여 주고 조회 결과를 버린다. 그래서 확인 쿼리는 `--command`로 돌린다.
+- `wrangler deploy`는 `wrangler.jsonc`에 없는 custom domain을 이 Worker에서 떼고, 터미널이 아닌 곳에서 돌리면 부딪히는 DNS 레코드를 **묻지 않고** 덮는다. 먼저 레코드를 확인한다.
+- Passkey는 주소에 묶인다. 주소를 정한 뒤에 등록한다.
+- 되돌리기: 코드는 `npx wrangler rollback`, DB는 `npx wrangler d1 time-travel restore newb --bookmark=<적어 둔 것>` (무료 플랜은 7일 안까지. 그 뒤에 쓴 것은 모두 사라진다).
+- main에 합치면 GitHub Actions가 예전 Docker 이미지를 만들고 예전 e2e를 돌린다. 새 구조와 맞지 않으니 F에서 먼저 정리한다.
 
 ## 2단계: 예전 트랜잭션 13곳
 
@@ -124,7 +145,7 @@ npm run cf:invite                   # 주인
 | B. 위키 (**끝남**) | 주석, 변경 제출·반영·취소, 링크, 변경 이력을 문서 열 때만 받기 | 없음 | 큼 |
 | C. Claude Desktop 연결 | OAuth 등록·승인·토큰, `.well-known`, MCP 도구 4개, 승인 화면 | `add_to_wiki`는 B·D | 중간 |
 | D. Claude 처리 | 메모 정리, 주석 반영, 모순 검토, 원본 정리를 Workflows로. 아침 브리핑은 Cron Trigger | B | 큼 |
-| E. 파일·내보내기 (**구현 끝, 브라우저 시험·CPU 확인 중**) | 브라우저가 글자만 뽑아 4만 자씩 `source_texts`에 저장(`src/lib/extract.ts`, `services/sources.ts`), 원본 파일은 보관 안 함, zip도 브라우저에서. 정리를 기다리는 문서는 `wiki_status = 'waiting'` (D가 이어받을 자리) | 없음 | 중간 |
+| E. 파일·내보내기 (**끝남**) | 브라우저가 글자만 뽑아 4만 자씩 `source_texts`에 저장(`src/lib/extract.ts`, `services/sources.ts`), 원본 파일은 보관 안 함, zip도 브라우저에서. 정리를 기다리는 문서는 `wiki_status = 'waiting'` (D가 이어받을 자리) | 없음 | 중간 |
 | F. 전환 | 예전 시험을 새 구조로, 옛 서버 코드·Docker·CI 배포 정리, 데이터 옮기기 | 모두 | 중간 |
 
 A·B·E가 끝나 C와 D를 바로 할 수 있다. 서로 다른 파일이라 동시에 해도 된다 (`rpc.ts`와 `routes.ts`의 목록만 겹침). F는 마지막.
@@ -135,6 +156,7 @@ A·B·E가 끝나 C와 D를 바로 할 수 있다. 서로 다른 파일이라 �
 - **작업공간 응답 크기.** CPU가 데이터 양을 따라 는다. 변경 이력 전문을 뺀 뒤 목데이터 10벌(274KB)이 추정 11.3ms다 (빼기 전 384KB, 13.8ms). 남은 큰 몫은 문서(88KB)·항목(84KB)·질문(48KB)이다 → 데이터가 그만큼 쌓이기 전에 끝난 지 오래된 항목·질문·메모를 따로 받게 한다.
 - **많이 고친 문서의 이력.** 버전 101개(138KB)가 추정 7.5ms다. 수백 번 고치면 나눠 받게 해야 한다.
 - **긴 문서의 변경.** 변경 한 줄에 before·after가 함께 들어가 둘을 합쳐 2MB를 넘으면 저장이 실패한다 (문서 하나에 한글 약 30만 자). D에서 Claude 결과를 받을 때 크기를 먼저 확인한다.
+- **글자만 올리기.** 로컬 추정: 4만 자 조각 6ms, 30만 자 문서의 마무리 11ms(DB 몫 포함), 내려받기 24ms(로컬 실행기·DB 몫 포함, Worker가 직접 하는 계산은 3.6ms). 실제 주소에서는 아직 재지 않았다.
 - **무거운 계산.** docx·hwp 글자 뽑기, zip 만들기는 요청당 10ms 안에 안 끝난다 → 브라우저에서 한다.
 - **Workflows도 단계당 CPU 10ms.** 읽기·Claude 호출·쓰기를 단계로 나눈다. Claude SDK와 큰 응답을 다루는 CPU를 먼저 재 본다. 단계가 주고받는 값은 1MiB까지라 원본 파일은 id로 넘긴다.
 - **단계가 되풀이될 수 있다.** 쓰기 단계는 두 번 돌아도 한 번만 남게 guard와 정해 둔 id를 쓴다.
