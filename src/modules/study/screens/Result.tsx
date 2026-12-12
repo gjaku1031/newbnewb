@@ -50,7 +50,7 @@ export function Result({ session }: { session: Session }) {
                       <span>
                         {stems[r.id]?.stem ?? "…"}
                         <br />
-                        <small>{r.ok ? "맞았지만 헷갈림" : "틀림"}</small>
+                        <small>{r.ok ? "맞았지만 헷갈림" : r.unknown ? "모름" : "틀림"}</small>
                       </span>
                     </div>
                   </li>

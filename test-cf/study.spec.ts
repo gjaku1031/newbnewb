@@ -159,6 +159,53 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       expect(errors).toEqual([]);
     });
 
+    test("모르는 문제는 찍지 않고 해설을 보고, '모름'으로 남는다. 인터넷이 끊겨도 된다", async ({ page, context }) => {
+      const errors: string[] = [];
+      await open(page, errors);
+      await page.getByRole("button", { name: "바로 풀기" }).click();
+      await expect(page.getByText("1 / 5")).toBeVisible();
+      const dunno = page.getByRole("button", { name: /^모르겠어요/ });
+      for (let i = 1; i <= 5; i++) {
+        await expect(page.getByText(`${i} / 5`)).toBeVisible();
+        // 늘 마지막 선택지 아래에 있다
+        const under = (await dunno.boundingBox())!.y;
+        for (const o of await page.locator("button.opt").all()) expect((await o.boundingBox())!.y).toBeLessThan(under);
+        if (i === 1) {
+          await dunno.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${SHOTS}/공부-${name}-모르겠어요.png` });
+        }
+        if (i === 2) await context.setOffline(true);
+        if (i <= 2) {
+          // 하나를 골라 두었다가 마음을 바꿔도 된다
+          if (i === 2) await page.getByRole("button", { name: /오답 가/ }).click();
+          await dunno.click();
+          await expect(page.getByRole("status").filter({ hasText: /^정답은 \d번이에요$/ })).toBeVisible();
+          await expect(page.getByText("내 답")).toHaveCount(0);
+          await expect(dunno).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "헷갈려요" })).toHaveCount(0);
+          expect(await noOverflow(page)).toBe(true);
+          await page.screenshot({ path: `${SHOTS}/공부-${name}-모름-해설.png` });
+        } else {
+          await page.getByRole("button", { name: i === 3 ? /오답 가/ : /정답 다/ }).click();
+          await page.getByRole("button", { name: "정답 확인" }).click();
+        }
+        if (i === 3) await context.setOffline(false);
+        await page.getByRole("button", { name: i < 5 ? "다음 문제" : "결과 보기" }).click();
+      }
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("5문제 중 2개 맞음");
+      await expect(page.getByText("모름", { exact: true })).toHaveCount(2);
+      await expect(page.getByText("틀림", { exact: true })).toHaveCount(1);
+      await page.screenshot({ path: `${SHOTS}/공부-${name}-모름-결과.png` });
+      await expect(page.getByText("인터넷이 연결되면")).toHaveCount(0);
+      expect(count("select count(*) from study_attempts where picked = -1 and ok = 0")).toBe(2);
+      expect(count("select count(*) from study_states where stage = 0 and due = date('now', '+9 hours', '+1 day')")).toBe(3);
+      await page.getByRole("link", { name: "홈" }).click();
+      await expect(page.getByRole("button", { name: /못 맞힌 문제 풀기/ })).toContainText("모두 3문제");
+      await page.getByRole("link", { name: "풀기", exact: true }).click();
+      await page.screenshot({ path: `${SHOTS}/공부-${name}-모름-고르기.png` });
+      expect(errors).toEqual([]);
+    });
+
     test("노트를 읽고 주석을 달고 퀴즈를 푼다", async ({ page }) => {
       const errors: string[] = [];
       await open(page, errors);

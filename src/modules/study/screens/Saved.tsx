@@ -51,10 +51,10 @@ export function Saved() {
               <Dropdown label="정렬" options={SORTS} value={sort} onChange={setSort} />
             </div>
             <Seg
-              label="틀린 문제만 볼지"
+              label="못 맞힌 문제만 볼지"
               options={[
                 ["all", "전체"],
-                ["wrong", "틀린 문제만"],
+                ["wrong", "못 맞힌 문제만"],
               ]}
               value={only}
               onChange={setOnly}
@@ -70,7 +70,7 @@ export function Saved() {
                       <span>
                         <span className="name">{f.stem}</span>
                         <small>
-                          {chapterTitle(overview, f).subject} {f.chapter}장, 5회 중 {f.freq}회 출제{f.wrong && ", 틀렸던 문제"}
+                          {chapterTitle(overview, f).subject} {f.chapter}장, 5회 중 {f.freq}회 출제{f.wrong && (f.unknown ? ", 몰랐던 문제" : ", 틀렸던 문제")}
                         </small>
                       </span>
                     </button>

@@ -17,7 +17,7 @@ export function Home() {
 
   const todo: { title: string; about: string; run?: () => void }[] = [
     { title: "다시 볼 문제", about: due ? `오늘 ${due}문제` : "오늘은 없어요", run: due ? () => start({ from: "due" }) : undefined },
-    ...(wrong ? [{ title: "틀린 문제 풀기", about: `모두 ${wrong}문제`, run: () => start({ from: "pick", scope: { kind: "all" }, freq: 0, first: "wrong", count: Math.min(wrong, 10) }) }] : []),
+    ...(wrong ? [{ title: "못 맞힌 문제 풀기", about: `모두 ${wrong}문제`, run: () => start({ from: "pick", scope: { kind: "all" }, freq: 0, first: "wrong", count: Math.min(wrong, 10) }) }] : []),
     ...(weak[0]
       ? [{ title: "약한 단원 풀기", about: weak[0].title, run: () => start({ from: "pick", scope: { kind: "chapter", subject: weak[0].subject, chapter: weak[0].no }, freq: 0, first: "new", count: 5 }) }]
       : []),
