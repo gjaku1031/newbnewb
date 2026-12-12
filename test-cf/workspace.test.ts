@@ -36,6 +36,7 @@ it("빈 DB면 빈 목록과 기본 설정", async () => {
     briefing: { morning: null, evening: null },
     reschedule: null,
     claude: false,
+    runner: { state: "off", loginExpiresAt: null },
     mcp: { connections: 0, lastUsedAt: null },
     settings: { morningTime: "08:00", days: [1, 2, 3, 4, 5] },
   });

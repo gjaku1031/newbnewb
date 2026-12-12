@@ -140,11 +140,26 @@ const serverWork = (s: WorkspaceSnapshot) => [
   ...s.wiki.sources.filter((src) => src.wiki?.status === "processing").map((src) => src.id),
 ];
 
+/**
+ * 처리 중인 일을 얼마나 자주 물을지. 오래 걸릴수록 뜸하게 —
+ * 실행기가 꺼진 채 하루 열어 두면 1.5초마다 묻는 것만으로 무료 한도(하루 10만)의 절반을 넘긴다.
+ */
+export const askEvery = (waitedMs: number) => (waitedMs < 30_000 ? 1_500 : waitedMs < 300_000 ? 5_000 : 30_000);
+
 let asking = false;
+/** 기다리는 일의 목록과, 그 목록이 된 때·마지막으로 물은 때. 새 일이 생기면 다시 자주 묻는다 */
+let waiting = { key: "", since: 0, askedAt: 0 };
 
 /** 처리 중인 일이 있으면 목록만 가볍게 묻고, 화면이 아는 것과 다를 때만 작업공간을 다시 받는다 */
 export async function checkServerWork() {
-  if (asking || !state || serverWork(state).length === 0) return;
+  if (asking || !state) return;
+  const key = serverWork(state).sort().join();
+  if (!key) return;
+  const at = Date.now();
+  if (key !== waiting.key) waiting = { key, since: at, askedAt: 0 };
+  // 타이머가 조금 일찍 깨도 한 번 거르지 않게
+  if (at - waiting.askedAt < askEvery(at - waiting.since) - 100) return;
+  waiting.askedAt = at;
   asking = true;
   try {
     const now = await get<string[]>("work");
