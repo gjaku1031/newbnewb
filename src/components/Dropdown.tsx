@@ -136,7 +136,7 @@ function Menu<T>({ label, options, isOn, onPick, multi = false, footer, anchor, 
       returnTo={anchor}
       onClose={onClose}
       className={clsx(
-        "fixed overflow-y-auto overscroll-contain slide-up",
+        "fixed overflow-y-auto overscroll-contain bg-surface slide-up",
         "max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:max-h-[72dvh] max-md:w-full max-md:rounded-t-3xl max-md:px-3 max-md:pt-5 max-md:pb-[max(26px,env(safe-area-inset-bottom))]",
         "md:top-(--y) md:right-auto md:bottom-auto md:left-(--x) md:max-h-[min(430px,80dvh)] md:w-max md:max-w-[340px] md:min-w-(--w) md:rounded-2xl md:border md:p-1.5 md:backdrop:bg-transparent",
       )}

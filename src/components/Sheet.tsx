@@ -47,7 +47,7 @@ export function Modal({
       {...rest}
       ref={box}
       tabIndex={-1}
-      className={clsx("m-0 max-w-none border-line-strong bg-surface text-ink", className)}
+      className={clsx("m-0 max-w-none border-line-strong text-ink", className)}
       // React는 안쪽 창(시트 안의 드롭다운)이 닫힌 것도 여기로 올려 보낸다
       onClose={(e) => e.target === e.currentTarget && onClose()}
       onPointerDown={(e) => {
@@ -80,7 +80,7 @@ export function Sheet({ title, onClose, closeButton = false, children }: { title
       aria-labelledby={id}
       onClose={onClose}
       className={clsx(
-        "fixed w-full overflow-y-auto overscroll-contain slide-up",
+        "fixed w-full overflow-y-auto overscroll-contain bg-surface slide-up",
         "max-md:inset-x-0 max-md:top-auto max-md:bottom-[var(--kb)] max-md:max-h-[min(82dvh,calc(100dvh-var(--kb)))] max-md:rounded-t-3xl max-md:px-5 max-md:pt-5.5 max-md:pb-[max(26px,env(safe-area-inset-bottom))]",
         "md:inset-0 md:m-auto md:h-fit md:max-h-[82dvh] md:w-[min(560px,calc(100vw-48px))] md:rounded-[22px] md:border md:p-6.5",
       )}

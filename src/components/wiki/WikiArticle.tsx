@@ -319,7 +319,7 @@ export function WikiArticle({
           </div>
         ) : null}
 
-        <CautionBox list={cautions} className="mt-6" />
+        <CautionBox list={cautions} />
 
         {/* 본문 — 선택하면 주석, 문단에 마우스를 올리면 말풍선 */}
         <div

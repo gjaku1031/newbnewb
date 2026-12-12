@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import clsx from "clsx";
-import { X } from "lucide-react";
 import type { ItemKind } from "@/lib/types";
 import { addItem } from "@/lib/itemStore";
 import { TODAY } from "@/lib/today";
+import { Sheet } from "@/components/Sheet";
+import { Button, fieldClass, Seg } from "@/components/ui";
 
 /** 새 항목: 제목 → 일정/할 일 → (날짜) → 만들기. 할 일은 날짜 없이 만들면 미배치 */
 export function NewItemDialog({
@@ -40,75 +40,39 @@ export function NewItemDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start justify-center bg-black/30 px-4 pt-[16vh]" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-label="새 항목"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[440px] rounded-xl border border-line bg-surface p-4 shadow-pop"
-      >
-        <div className="flex items-center gap-2">
-          <input
-            autoFocus
-            aria-label="제목"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) create();
-              if (e.key === "Escape") onClose();
-            }}
-            placeholder="제목"
-            className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold outline-none placeholder:text-faint"
+    <Sheet title="새 항목" onClose={onClose}>
+      <div className="flex flex-col gap-2.5">
+        <input
+          data-autofocus
+          aria-label="제목"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && create()}
+          placeholder="제목"
+          enterKeyHint="done"
+          className={fieldClass}
+        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Seg
+            label="유형"
+            value={kind}
+            options={[
+              ["task", "할 일"],
+              ["event", "일정"],
+            ]}
+            onChange={setKind}
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="닫기"
-            className="grid size-7 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink"
-          >
-            <X className="size-4" />
-          </button>
+          <input type="date" aria-label="날짜" value={day} onChange={(e) => setDay(e.target.value)} className="min-h-11 rounded-xl border border-line-strong bg-surface px-2.5 text-[16px]" />
         </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-md bg-sunken p-0.5">
-            {(
-              [
-                { k: "task", label: "할 일" },
-                { k: "event", label: "일정" },
-              ] as const
-            ).map(({ k, label }) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={kind === k}
-                onClick={() => setKind(k)}
-                className={clsx(
-                  "h-9 rounded px-3.5 text-[14px] font-medium lg:h-7 lg:px-3 lg:text-[13px]",
-                  kind === k ? "bg-surface text-ink shadow-card" : "text-muted hover:text-ink",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <input
-            type="date"
-            aria-label="날짜"
-            value={day}
-            onChange={(e) => setDay(e.target.value)}
-            className="h-10 rounded-md border border-line bg-surface px-2 text-base tabular outline-none focus:border-accent [color-scheme:light] dark:[color-scheme:dark] lg:h-8 lg:text-[13px]"
-          />
-          <button
-            type="button"
-            onClick={create}
-            disabled={!title.trim()}
-            className="ml-auto h-10 rounded-lg bg-accent px-4 text-[14px] font-medium text-white hover:bg-accent-ink disabled:opacity-40 lg:h-8 lg:px-3.5 lg:text-[13.5px]"
-          >
+        <div className="flex justify-end gap-2.5">
+          <Button variant="ghost" onClick={onClose}>
+            취소
+          </Button>
+          <Button variant="primary" onClick={create} disabled={!title.trim()}>
             만들기
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

@@ -2,13 +2,14 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { deleteItem, updateItem, useItem, useTags } from "@/lib/itemStore";
-import { DetailPanel } from "@/components/calendar/DetailPanel";
+import { toast } from "@/components/Toast";
+import { DetailPanel } from "./DetailPanel";
 
 const PARAM = "item";
 
-/** 항목 링크: 다른 화면으로 넘어가지 않고 지금 화면 위에 사이드 패널로 연다 (노션 사이드 픽) */
+/** 항목 링크: 다른 화면으로 넘어가지 않고 지금 화면 위에 패널로 연다 */
 export function ItemLink({
   id,
   className,
@@ -28,6 +29,18 @@ export function ItemLink({
   );
 }
 
+/** 지금 화면 위에 항목 패널을 연다. 주소만 바꾸므로 서버에 묻지 않고, 뒤로 가기로 닫힌다 */
+export function openItem(id: string) {
+  const { pathname, search } = window.location;
+  const params = new URLSearchParams(search);
+  const opened = params.has(PARAM);
+  params.set(PARAM, id);
+  window.history[opened ? "replaceState" : "pushState"](null, "", `${pathname}?${params}`);
+}
+
+/** 주소의 ?item=… (열려 있는 항목) */
+export const useOpenItem = () => useSearchParams().get(PARAM);
+
 /** 주소에 ?item=… 이 있으면 그 항목을 사이드 패널로 보여준다. 루트 레이아웃에 하나만 둔다 */
 export function ItemPeek() {
   const params = useSearchParams();
@@ -44,7 +57,6 @@ export function ItemPeek() {
 function Peek({ id }: { id: string }) {
   const item = useItem(id);
   const tags = useTags();
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -52,17 +64,19 @@ function Peek({ id }: { id: string }) {
     const next = new URLSearchParams(params.toString());
     next.delete(PARAM);
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
 
   if (!item) return null;
   return (
     <DetailPanel
+      key={id}
       item={item}
       tags={tags}
       onUpdate={(fn) => updateItem(id, fn)}
       onDelete={() => {
         deleteItem(id);
+        toast(`‘${item.title}’ 삭제`);
         close();
       }}
       onClose={close}

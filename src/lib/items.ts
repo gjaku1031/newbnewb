@@ -7,10 +7,11 @@ export function displayKind(i: Item): DisplayKind {
 }
 
 /** 유형 3종 — 고정 (태그와 별개) */
-export const KIND_META: Record<DisplayKind, { label: string; color: string }> = {
-  event: { label: "일정", color: "var(--kind-event)" },
-  simple: { label: "단순 작업", color: "var(--kind-simple)" },
-  task: { label: "작업", color: "var(--kind-task)" },
+export const KINDS: DisplayKind[] = ["event", "simple", "task"];
+export const KIND_META: Record<DisplayKind, { label: string; color: string; soft: string }> = {
+  event: { label: "일정", color: "var(--kind-event)", soft: "var(--kind-event-soft)" },
+  simple: { label: "단순 작업", color: "var(--kind-simple)", soft: "var(--kind-simple-soft)" },
+  task: { label: "작업", color: "var(--kind-task)", soft: "var(--kind-task-soft)" },
 };
 
 /** 자유 태그 (기본 제공분 — 사용자가 추가·삭제 가능) */

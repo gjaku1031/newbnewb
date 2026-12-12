@@ -114,7 +114,7 @@ export function WikiHome() {
                   {p.title}
                 </Link>
                 <IntervalPill days={p.review.intervalDays} />
-                <ReviewDoneButton slug={p.slug} size="sm" />
+                <ReviewDoneButton slug={p.slug} />
               </li>
             ))}
           </ul>

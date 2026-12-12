@@ -1,9 +1,11 @@
 import type { Options } from "@/components/Dropdown";
-import { PriorityBadge, priorityLabel, StatusBadge } from "@/components/ui";
-import { PRIORITY_ORDER, STATUSES, type Tag } from "@/lib/items";
-import type { ItemStatus, Priority, WikiPage } from "@/lib/types";
+import { KindTag, PriorityBadge, priorityLabel, StatusBadge } from "@/components/ui";
+import { KINDS, PRIORITY_ORDER, STATUSES, type Tag } from "@/lib/items";
+import type { DisplayKind, ItemStatus, Priority, WikiPage } from "@/lib/types";
 
 /** 항목을 고치는 드롭다운들의 목록 */
+
+export const KIND_OPTIONS: Options<DisplayKind> = KINDS.map((k) => [k, <KindTag key={k} kind={k} />]);
 
 export const STATUS_OPTIONS: Options<ItemStatus> = STATUSES.map((s) => [s, <StatusBadge key={s} status={s} />]);
 

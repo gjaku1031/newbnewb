@@ -1,8 +1,5 @@
-import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
+import { addDays, differenceInCalendarDays, format, isSameMonth, parseISO, startOfMonth, startOfWeek } from "date-fns";
 import type { Item } from "@/lib/types";
-
-/** 선택된 항목 id */
-export type Selection = string | null;
 
 /** 캘린더에 놓인 항목 (start/end가 있는 항목) */
 export type CalItem = Item & { start: string; end: string };
@@ -12,14 +9,21 @@ export const isPlaced = (i: Item): i is CalItem => !!i.start;
 /** start만 있고 end가 없으면 start로 채워서 캘린더용으로 */
 export const asCal = (i: Item): CalItem => ({ ...i, start: i.start!, end: i.end ?? i.start! });
 
-/** tone-* 클래스가 쓰는 --tone 변수를 지정 */
-export const toneStyle = (color: string) => ({ "--tone": color }) as React.CSSProperties;
-
 export const dateKey = (d: Date) => format(d, "yyyy-MM-dd");
 
-export function timeRange(i: { start: string; end: string }) {
-  return `${i.start.slice(11, 16)} – ${i.end.slice(11, 16)}`;
+/** "10/3" */
+export const shortDate = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
+
+/** 달력에 그릴 주들 (일요일 시작, 이 달이 걸치는 5~6주) */
+export function weeksOf(month: Date): string[][] {
+  const first = startOfWeek(startOfMonth(month), { weekStartsOn: 0 });
+  const count = isSameMonth(addDays(first, 35), month) ? 6 : 5;
+  return Array.from({ length: count }, (_, w) => Array.from({ length: 7 }, (_, d) => dateKey(addDays(first, w * 7 + d))));
 }
+
+/** 하루에 걸친 항목: 종일 먼저, 그다음 시작 시각 순 */
+export const itemsOn = (items: CalItem[], day: string) =>
+  items.filter((i) => startDay(i) <= day && endDay(i) >= day).sort((a, b) => Number(!!b.allDay) - Number(!!a.allDay) || a.start.localeCompare(b.start));
 
 /** 드래그 id: item:i6 (여러 주에 걸친 막대는 item:i6:w2), 드롭 id: day:2026-10-30 / tray */
 export const dragItemId = (dragId: string) => dragId.split(":")[1];

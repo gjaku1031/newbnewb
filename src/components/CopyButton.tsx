@@ -31,7 +31,7 @@ export function CopyButton({
         setTimeout(() => setCopied(false), 1600);
       }}
     >
-      {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+      {copied ? <Check /> : <Copy />}
       {copied ? "복사됨" : label}
     </Button>
   );

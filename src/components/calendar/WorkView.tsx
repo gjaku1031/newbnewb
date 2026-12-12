@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   pointerWithin,
   rectIntersection,
@@ -15,41 +15,23 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { addMonths, parseISO, startOfMonth } from "date-fns";
-import { CalendarDays, ChevronLeft, ChevronRight, Eye, EyeOff, Inbox, Plus, Table2 } from "lucide-react";
-import clsx from "clsx";
-import type { DisplayKind, Item, ItemStatus } from "@/lib/types";
-import { KIND_META, displayKind } from "@/lib/items";
+import { CalendarDays, ChevronLeft, ChevronRight, Inbox, Plus, Table2 } from "lucide-react";
+import type { Item } from "@/lib/types";
+import { displayKind } from "@/lib/items";
 import { fmt } from "@/lib/date";
-import {
-  addTag as storeAddTag,
-  deleteItem,
-  removeTag as storeRemoveTag,
-  updateItem,
-  useItems,
-  useTags,
-} from "@/lib/itemStore";
+import { updateItem, useItems, useTags } from "@/lib/itemStore";
+import { openItem, useOpenItem } from "@/components/item/ItemPeek";
 import { NewItemDialog } from "@/components/item/NewItemDialog";
+import { toast } from "@/components/Toast";
 import { TODAY } from "@/lib/today";
-import { PriorityBadge, Seg } from "@/components/ui";
-import { DropZone, TrayChip } from "./items";
+import { Button, IconButton, PriorityBadge, Seg } from "@/components/ui";
+import { usePhone } from "@/components/usePhone";
+import { Filters, NOTHING_HIDDEN, type Hidden } from "./Filters";
+import { DropZone, kindVars, TrayChip } from "./items";
 import { MonthGrid } from "./MonthGrid";
+import { MonthPhone } from "./MonthPhone";
 import { TableView } from "./TableView";
-import { DetailPanel } from "./DetailPanel";
-import { TagBar } from "./TagBar";
-import {
-  applyResize,
-  asCal,
-  dateAtPoint,
-  daysBetween,
-  dragItemId,
-  isPlaced,
-  parseDropDate,
-  shiftItem,
-  startDay,
-  toneStyle,
-  type Edge,
-  type Selection,
-} from "./model";
+import { applyResize, asCal, dateAtPoint, dateKey, daysBetween, dragItemId, isPlaced, parseDropDate, shiftItem, startDay, type Edge } from "./model";
 
 /** 드롭 위치는 막대 전체가 아니라 포인터(손가락) 아래 칸으로 판단 */
 const collision: CollisionDetection = (args) => {
@@ -65,35 +47,32 @@ const VIEWS = [
 
 /** "작업" 화면: 같은 데이터·필터로 캘린더 / 데이터베이스(표) 보기 전환 (둘 다 월별) */
 export function WorkView() {
-  const [view, setView] = useState<View>("calendar");
-  const [hiddenStatus, setHiddenStatus] = useState<Set<ItemStatus>>(new Set());
-  const [month, setMonth] = useState<Date>(() => startOfMonth(parseISO(TODAY)));
+  const phone = usePhone();
   const items = useItems();
   const tags = useTags();
+  const selection = useOpenItem();
+  const [view, setView] = useState<View>("calendar");
+  const [hidden, setHidden] = useState<Hidden>(NOTHING_HIDDEN);
+  const [month, setMonth] = useState<Date>(() => startOfMonth(parseISO(TODAY)));
+  /** 폰 달력에서 고른 날 */
+  const [day, setDay] = useState(TODAY);
   /** 새 항목 창: null = 닫힘, "" = 날짜 없이, "YYYY-MM-DD" = 그 날짜로 */
   const [creating, setCreating] = useState<string | null>(null);
-  const [hiddenTags, setHiddenTags] = useState<Set<string>>(new Set());
-  const [hiddenKinds, setHiddenKinds] = useState<Set<DisplayKind>>(new Set());
-  const [selection, setSelection] = useState<Selection>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   /** 여러 날 항목을 가운데쯤 잡고 끌 때, 잡은 지점이 시작일에서 며칠 떨어졌는지 */
   const grabOffset = useRef(0);
 
   // 마우스는 5px 움직이면 드래그, 터치(아이패드·아이폰)는 길게 눌러 드래그
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
   );
 
   const itemOf = (id?: string | null) => (id ? items.find((i) => i.id === id) : undefined);
 
-  /** 유형·태그 필터: 유형이 숨겨졌거나, 붙은 태그 중 하나라도 숨겨졌으면 안 보임 */
+  /** 거르기: 유형이 숨겨졌거나, 붙은 태그 중 하나라도 숨겨졌으면 안 보임 */
   const isVisible = (i: Item) =>
-    !hiddenKinds.has(displayKind(i)) &&
-    !i.tags.some((t) => hiddenTags.has(t)) &&
-    !(i.kind === "task" && i.status && hiddenStatus.has(i.status));
-  const hideDone = hiddenStatus.has("done");
+    !hidden.kinds.has(displayKind(i)) && !i.tags.some((t) => hidden.tags.has(t)) && !(i.kind === "task" && i.status && hidden.status.has(i.status));
 
   // 표 보기: 이번 달에 걸친 항목 + 날짜는 없지만 마감이 이번 달인 할 일
   const monthKey = fmt(month, "yyyy-MM");
@@ -110,21 +89,15 @@ export function WorkView() {
   const placed = items.filter(isPlaced).filter(isVisible).map(asCal);
   const unscheduled = items.filter((i) => i.kind === "task" && !i.start && isVisible(i) && i.status !== "done");
 
-  const flash = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 2200);
-  };
-
-  const update = (id: string, fn: (i: Item) => Item) => updateItem(id, fn);
-
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
     setDragging(id);
     grabOffset.current = 0;
     const it = itemOf(dragItemId(id));
-    const act = e.activatorEvent as PointerEvent | TouchEvent;
+    const act = e.activatorEvent as MouseEvent | TouchEvent;
     const pt = "touches" in act ? act.touches[0] : act;
-    const grabbed = it?.start && pt ? dateAtPoint(pt.clientX, pt.clientY) : null;
+    // 폰은 고른 날의 목록에서 끌기 시작한다
+    const grabbed = it?.start && pt ? (dateAtPoint(pt.clientX, pt.clientY) ?? (phone ? day : null)) : null;
     if (it?.start && grabbed) grabOffset.current = Math.max(0, daysBetween(it.start.slice(0, 10), grabbed));
   };
 
@@ -139,19 +112,20 @@ export function WorkView() {
     // 보관함으로: 할 일만 미배치로
     if (overId === "tray") {
       if (it.kind === "task" && it.start) {
-        update(id, (i) => ({ ...i, start: undefined, end: undefined, allDay: undefined }));
-        flash(`'${it.title}' 미배치로 옮김`);
+        updateItem(id, (i) => ({ ...i, start: undefined, end: undefined, allDay: undefined }));
+        toast(`‘${it.title}’ 미배치로 옮김`);
       }
       return;
     }
 
     const date = parseDropDate(overId);
     if (!date) return;
+    setDay(date);
 
     if (!it.start) {
       // 미배치 할 일 → 그 날 종일 배치
-      update(id, (i) => ({ ...i, start: `${date}T00:00`, end: `${date}T23:59`, allDay: true }));
-      flash(`'${it.title}' ${fmt(date, "M월 d일 (EEE)")}에 배치`);
+      updateItem(id, (i) => ({ ...i, start: `${date}T00:00`, end: `${date}T23:59`, allDay: true }));
+      toast(`‘${it.title}’ ${fmt(date, "M월 d일 (EEE)")}에 배치`);
       return;
     }
 
@@ -159,8 +133,8 @@ export function WorkView() {
     const delta = daysBetween(startDay(cal), date) - grabOffset.current;
     if (delta === 0) return;
     const moved = shiftItem(cal, delta);
-    update(id, (i) => ({ ...i, start: moved.start, end: moved.end }));
-    flash(`'${it.title}' ${fmt(startDay(moved), "M월 d일 (EEE)")}로 이동`);
+    updateItem(id, (i) => ({ ...i, start: moved.start, end: moved.end }));
+    toast(`‘${it.title}’ ${fmt(startDay(moved), "M월 d일 (EEE)")}로 이동`);
   };
 
   const resizeItem = (id: string, edge: Edge, date: string) => {
@@ -169,37 +143,23 @@ export function WorkView() {
     const cal = asCal(it);
     const next = applyResize(cal, edge, date);
     if (next.start === cal.start && next.end === cal.end) return;
-    update(id, (i) => ({ ...i, start: next.start, end: next.end }));
+    updateItem(id, (i) => ({ ...i, start: next.start, end: next.end }));
     const s = fmt(next.start, "M월 d일");
     const e = fmt(next.end, "M월 d일");
-    flash(s === e ? `'${it.title}' ${s} 하루` : `'${it.title}' ${s} – ${e}`);
+    toast(s === e ? `‘${it.title}’ ${s} 하루` : `‘${it.title}’ ${s} – ${e}`);
   };
 
-  const toggleIn = <T,>(set: Set<T>, v: T) => {
-    const next = new Set(set);
-    if (next.has(v)) next.delete(v);
-    else next.add(v);
-    return next;
+  const showMonth = (next: Date) => {
+    setMonth(next);
+    const key = dateKey(next);
+    setDay(TODAY.startsWith(key.slice(0, 7)) ? TODAY : key);
   };
-
-  const addTag = (label: string, color: string) => storeAddTag(label, color);
-
-  const removeTag = (id: string) => {
-    storeRemoveTag(id);
-    setHiddenTags((s) => {
-      const next = new Set(s);
-      next.delete(id);
-      return next;
-    });
-  };
-
-  const selected = itemOf(selection);
-
-  const overlay = (() => {
-    if (!dragging) return null;
-    const it = itemOf(dragItemId(dragging));
-    return it ? { title: it.title, priority: it.priority, color: KIND_META[displayKind(it)].color } : null;
-  })();
+  const dragged = itemOf(dragging && dragItemId(dragging));
+  const newButton = (className: string) => (
+    <Button variant="primary" size="sm" onClick={() => setCreating("")} className={className}>
+      <Plus /> 새 항목
+    </Button>
+  );
 
   return (
     <DndContext
@@ -209,146 +169,62 @@ export function WorkView() {
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
-      {/* 툴바 */}
-      <div className="flex flex-wrap items-center gap-3 pb-3">
-        <button
-          type="button"
-          onClick={() => setMonth(startOfMonth(parseISO(TODAY)))}
-          className="h-8 rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-sunken"
-        >
-          오늘
-        </button>
-        <div className="flex">
-          <button
-            type="button"
-            aria-label="이전 달"
-            onClick={() => setMonth((m) => addMonths(m, -1))}
-            className="grid size-8 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink"
-          >
-            <ChevronLeft className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            aria-label="다음 달"
-            onClick={() => setMonth((m) => addMonths(m, 1))}
-            className="grid size-8 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink"
-          >
-            <ChevronRight className="size-4.5" />
-          </button>
-        </div>
-        <h2 className="text-[18px] font-semibold tabular">{fmt(month, "yyyy년 M월")}</h2>
-
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCreating("")}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-medium text-white hover:bg-accent-ink"
-          >
-            <Plus className="size-4" /> 새 항목
-          </button>
-          <button
-            type="button"
-            onClick={() => setHiddenStatus((s) => toggleIn(s, "done" as ItemStatus))}
-            aria-pressed={hideDone}
-            className={clsx(
-              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors",
-              hideDone
-                ? "border-accent/40 bg-accent-soft text-accent-ink"
-                : "border-line bg-surface text-muted hover:text-ink",
-            )}
-          >
-            {hideDone ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            완료 숨기기
-          </button>
-          <Seg label="보기" value={view} onChange={setView} options={VIEWS} />
-        </div>
-      </div>
-
-      <div className="pb-4">
-        <TagBar
-          hiddenKinds={hiddenKinds}
-          onToggleKind={(k) => setHiddenKinds((s) => toggleIn(s, k))}
-          hiddenStatus={hiddenStatus}
-          onToggleStatus={(st) => setHiddenStatus((s) => toggleIn(s, st))}
-          tags={tags}
-          hiddenTags={hiddenTags}
-          onToggleTag={(id) => setHiddenTags((s) => toggleIn(s, id))}
-          onAddTag={addTag}
-          onRemoveTag={removeTag}
-        />
-      </div>
-
-      {view === "calendar" && (
-        <>
-          {/* 미배치 할 일 보관함 */}
-          <DropZone
-            id="tray"
-            className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line-strong bg-surface px-3 py-2.5 transition-colors"
-            overClassName="bg-accent-soft border-accent"
-          >
-            <span className="flex shrink-0 items-center gap-1.5 pr-1 text-[12.5px] font-medium text-muted">
-              <Inbox className="size-4" />
-              미배치 <span className="tabular text-faint">{unscheduled.length}</span>
-            </span>
-            {unscheduled.map((i) => (
-              <div key={i.id} className="w-auto max-w-[340px]">
-                <TrayChip item={i} selected={selection === i.id} onSelect={() => setSelection(i.id)} />
-              </div>
-            ))}
-          </DropZone>
-
-          <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-            <MonthGrid
-              month={month}
-              items={placed}
-              tags={tags}
-              selection={selection}
-              onSelect={setSelection}
-              onResize={resizeItem}
-              onCreateAt={(d) => setCreating(d)}
-            />
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <IconButton label="이전 달" onClick={() => showMonth(addMonths(month, -1))}>
+              <ChevronLeft />
+            </IconButton>
+            <h2 aria-live="polite" className="min-w-[132px] text-center font-serif text-[22px] leading-snug font-medium max-md:flex-1">
+              {fmt(month, "yyyy년 M월")}
+            </h2>
+            <IconButton label="다음 달" onClick={() => showMonth(addMonths(month, 1))}>
+              <ChevronRight />
+            </IconButton>
+            <Button size="sm" onClick={() => showMonth(startOfMonth(parseISO(TODAY)))}>
+              오늘
+            </Button>
+            <Seg label="보기" value={view} onChange={setView} options={VIEWS} className="max-md:w-full md:ml-auto" />
+            {newButton("max-md:hidden")}
           </div>
-        </>
-      )}
-
-      {view === "table" && (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-          <TableView
-            items={tableRows}
-            tags={tags}
-            selection={selection}
-            onSelect={setSelection}
-            onUpdate={update}
-            onCreate={() => setCreating("")}
-          />
+          {/* 폰에서는 한 줄로 두고 옆으로 민다 */}
+          <div className="flex gap-2 max-md:-mx-5 max-md:overflow-x-auto max-md:px-5 max-md:py-0.5 max-md:[scrollbar-width:none] md:flex-wrap">
+            {newButton("shrink-0 md:hidden")}
+            <Filters tags={tags} hidden={hidden} onChange={setHidden} />
+          </div>
         </div>
-      )}
+
+        {view === "calendar" ? (
+          <>
+            {/* 미배치 할 일 보관함 */}
+            <DropZone id="tray" className="flex flex-wrap items-center gap-2 rounded-card border border-dashed border-line-strong px-3.5 py-2.5">
+              <span className="mr-1 flex items-center gap-[7px] text-[15px] text-muted">
+                <Inbox aria-hidden className="size-5" strokeWidth={1.6} />
+                미배치 {unscheduled.length}
+              </span>
+              {unscheduled.map((i) => (
+                <TrayChip key={i.id} item={i} selected={selection === i.id} onSelect={() => openItem(i.id)} />
+              ))}
+            </DropZone>
+            {phone ? (
+              <MonthPhone month={month} day={day} onDay={setDay} items={placed} tags={tags} selection={selection} onSelect={openItem} onCreateAt={setCreating} />
+            ) : (
+              <MonthGrid month={month} items={placed} tags={tags} selection={selection} onSelect={openItem} onResize={resizeItem} onCreateAt={setCreating} />
+            )}
+          </>
+        ) : (
+          <TableView items={tableRows} tags={tags} selection={selection} onSelect={openItem} onUpdate={updateItem} onCreate={() => setCreating("")} />
+        )}
+      </div>
 
       <DragOverlay dropAnimation={null}>
-        {overlay && (
-          <div
-            style={toneStyle(overlay.color)}
-            className="tone-bar flex max-w-[240px] items-center gap-1.5 rounded-r-md px-2 py-1.5 text-[12.5px] shadow-pop"
-          >
-            {overlay.priority && <PriorityBadge p={overlay.priority} />}
-            <span className="truncate font-medium">{overlay.title}</span>
+        {dragged && (
+          <div style={kindVars(dragged)} className="flex w-fit max-w-[240px] items-center gap-2 rounded-[9px] border-[1.5px] border-(--k) bg-(--ks) px-2.5 py-1.5 text-[14px]">
+            {dragged.priority && <PriorityBadge p={dragged.priority} compact />}
+            <span className="truncate">{dragged.title}</span>
           </div>
         )}
       </DragOverlay>
-
-      {selected && (
-        <DetailPanel
-          item={selected}
-          tags={tags}
-          onUpdate={(fn) => update(selected.id, fn)}
-          onDelete={() => {
-            deleteItem(selected.id);
-            setSelection(null);
-            flash(`'${selected.title}' 삭제`);
-          }}
-          onClose={() => setSelection(null)}
-        />
-      )}
 
       {creating !== null && (
         <NewItemDialog
@@ -356,15 +232,9 @@ export function WorkView() {
           onClose={() => setCreating(null)}
           onCreated={(id) => {
             setCreating(null);
-            setSelection(id);
+            openItem(id);
           }}
         />
-      )}
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-ink px-4 py-2.5 text-[13px] text-bg shadow-pop">
-          {toast}
-        </div>
       )}
     </DndContext>
   );
