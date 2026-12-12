@@ -10,7 +10,7 @@
 > 모든 화면이 MySQL·Object Storage에 저장됩니다. 메모 정리·위키 주석 반영·위키 모순 검토는 **Claude API**가 처리합니다
 > (`ANTHROPIC_API_KEY`가 없으면 이 세 기능은 동작하지 않고, 화면에 키가 없다고 알립니다). Claude Desktop은 커스텀 커넥터(MCP)로 연결합니다. → [로드맵](#로드맵)
 >
-> **Cloudflare로 옮기는 중** — 화면은 정적 파일, 데이터는 Worker + D1로 바꾸고 있습니다. 지금은 로그인·작업공간·항목까지 옮겼습니다.
+> **Cloudflare로 옮기는 중** — 화면은 정적 파일, 데이터는 Worker + D1로 바꾸고 있습니다. 로그인과 Claude가 필요 없는 일상 기능(항목·위키 주석과 변경·주의할 점·질문·재배치·설정)까지 옮겼습니다.
 > 아래 글의 MySQL·Docker·oci-prod 설명은 예전 구조입니다. 새 구조와 실행 방법 → [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md)
 
 ---

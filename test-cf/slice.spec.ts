@@ -36,8 +36,8 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => {
-    // 로그인 전 401은 정상, Agentation 프록시는 아직 옮기지 않음
-    if (m.type() === "error" && !/\/api\/(workspace|auth\/me|agentation)/.test(m.location().url)) errors.push(`${m.text()} ${m.location().url}`);
+    // 로그인 전 401은 정상
+    if (m.type() === "error" && !/\/api\/workspace/.test(m.location().url)) errors.push(`${m.text()} ${m.location().url}`);
   });
   await addVirtualAuthenticator(page);
 

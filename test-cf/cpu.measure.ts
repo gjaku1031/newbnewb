@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { eq } from "drizzle-orm";
 import { afterAll, describe, it } from "vitest";
+import type { Db } from "@/worker/db/client";
+import { wikiPages, wikiRevisions } from "@/worker/db/schema";
 import { WORKSPACE_QUERIES } from "@/worker/services/workspace";
 import { softAuthenticator } from "./authenticator";
 import { client, startServer, type Server } from "./server";
@@ -56,12 +59,21 @@ function sqliteMs(state: string) {
 const pct = (list: number[], p: number) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))];
 const rows: Record<string, string | number>[] = [];
 
+/** 100번 고친 문서 하나 — 이력 전문이 클 때 (모두 반영된 변경이라 작업공간에는 들어가지 않는다) */
+const manyRevisions = async (db: Db) => {
+  const [page] = await db.select().from(wikiPages).where(eq(wikiPages.slug, "ppt-template-rules"));
+  const text = { title: page.title, summary: page.summary, body: page.body };
+  const insert = (n: number) =>
+    db.insert(wikiRevisions).values({ id: `many-${n}`, slug: page.slug, version: n + 2, at: "2026-12-12 09:00:00", author: "claude", status: "applied", message: `${n}번째`, before: text, after: { ...text, summary: `${n}` }, conflicts: [] });
+  await db.batch([insert(0), ...Array.from({ length: 99 }, (_, i) => insert(i + 1))]);
+};
+
 describe("요청별 CPU", () => {
   it.each([
     ["목데이터 1벌", 1, 8810],
     ["목데이터 10벌", 10, 8820],
   ])("%s", { timeout: 300_000 }, async (label, seed, port) => {
-    const server = await startServer(port, { seed });
+    const server = await startServer(port, { seed, prepare: manyRevisions });
     servers.push(server);
     const pid = workerdOf(server.state);
     const c = client(server.origin);
@@ -112,6 +124,9 @@ describe("요청별 CPU", () => {
     await run("껍데기 화면 /wiki/<문서>", () => anonymous.call("/wiki/corporate-card"));
     await run("workspace (로그인 전 401)", () => anonymous.call("/api/workspace"));
     await run("workspace", () => c.call("/api/workspace"), sqliteMs(server.state));
+    await run("work (처리 중인지 묻기)", () => c.call("/api/work"));
+    await run("문서 이력 (버전 3개)", () => c.call("/api/wiki/corporate-card/revisions"));
+    await run("문서 이력 (버전 101개)", () => c.call("/api/wiki/ppt-template-rules/revisions"));
     await run("settings", () => c.call("/api/settings"));
     await run("rpc/saveItem (하위 10개)", (i) =>
       c.call("/api/rpc/saveItem", [

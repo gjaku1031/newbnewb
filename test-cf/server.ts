@@ -4,12 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
-import { connect } from "@/worker/db/client";
+import { connect, type Db } from "@/worker/db/client";
 import type { Env } from "@/worker/env";
 import { seedDemo } from "./seed";
 
-/** 빈 D1과 함께 진짜 Worker를 로컬 workerd로 띄운다 (wrangler dev). 화면 파일(out/)은 먼저 빌드돼 있어야 한다. seed: 목데이터를 몇 벌 넣을지 (0 = 빈 DB) */
-export async function startServer(port: number, { seed = 0, args = [] }: { seed?: number; args?: string[] } = {}) {
+/** 빈 D1과 함께 진짜 Worker를 로컬 workerd로 띄운다 (wrangler dev). 화면 파일(out/)은 먼저 빌드돼 있어야 한다. seed: 목데이터를 몇 벌 넣을지 (0 = 빈 DB), prepare: 그 뒤 더 넣을 것 */
+export async function startServer(port: number, { seed = 0, prepare, args = [] }: { seed?: number; prepare?: (db: Db) => Promise<void>; args?: string[] } = {}) {
   const state = mkdtempSync(join(tmpdir(), "newb-cf-"));
   const origin = `http://localhost:${port}`;
   const wrangler = (...args: string[]) =>
@@ -19,6 +19,7 @@ export async function startServer(port: number, { seed = 0, args = [] }: { seed?
   if (seed > 0) {
     const { env, dispose } = await getPlatformProxy<Env>({ persist: { path: join(state, "v3") } });
     await seedDemo(connect(env.DB), seed);
+    await prepare?.(connect(env.DB));
     await dispose();
   }
 
