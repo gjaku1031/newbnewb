@@ -8,6 +8,7 @@ import { getPlatformProxy } from "wrangler";
 import { connect, type Db } from "@/worker/db/client";
 import type { Role } from "@/lib/role";
 import type { Env } from "@/worker/env";
+import { holdStatements } from "./d1";
 import { seedDemo } from "./seed";
 
 /** 이 번호부터 비어 있는 포트 — 다른 작업 폴더에서 같은 시험이 돌고 있으면 그쪽 서버에 요청을 보내게 된다 */
@@ -31,8 +32,9 @@ export async function startServer(preferredPort: number, { seed = 0, prepare, ar
   wrangler("d1", "migrations", "apply", "newb", "--local");
   if (seed > 0) {
     const { env, dispose } = await getPlatformProxy<Env>({ persist: { path: join(state, "v3") } });
-    await seedDemo(connect(env.DB), seed);
-    await prepare?.(connect(env.DB));
+    const db = connect(holdStatements(env.DB));
+    await seedDemo(db, seed);
+    await prepare?.(db);
     await dispose();
   }
 
