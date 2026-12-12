@@ -28,13 +28,14 @@ function childEnv() {
 }
 const bin = () => process.env.CLAUDE_BIN || "claude";
 
-type Ran = { code: number | null; out: string; end: "exit" | "timeout" | "stopped" | "toobig" | "spawn" };
+type Ran = { code: number | null; out: string; err: string; end: "exit" | "timeout" | "stopped" | "toobig" | "spawn" };
 
 /** 시간이 지나거나 멈추라고 하면 자식이 띄운 것까지 함께 끝낸다 */
 function run(args: string[], opts: { stdin?: string; cwd?: string; timeoutMs: number; signal?: AbortSignal }): Promise<Ran> {
   return new Promise((done) => {
-    const child = spawn(bin(), args, { cwd: opts.cwd, env: childEnv(), stdio: ["pipe", "pipe", "ignore"], detached: true });
+    const child = spawn(bin(), args, { cwd: opts.cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"], detached: true });
     let out = "";
+    let err = "";
     let end: Ran["end"] = "exit";
     let hard: NodeJS.Timeout | undefined;
     const kill = (why: Ran["end"]) => {
@@ -54,13 +55,15 @@ function run(args: string[], opts: { stdin?: string; cwd?: string; timeoutMs: nu
       clearTimeout(timer);
       clearTimeout(hard);
       opts.signal?.removeEventListener("abort", onAbort);
-      done({ code, out, end });
+      done({ code, out, err, end });
     };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d: string) => {
       out += d;
       if (out.length > MAX_OUTPUT) kill("toobig");
     });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d: string) => void (err = (err + d).slice(0, 2_000)));
     child.on("error", () => {
       end = "spawn";
       finish(null);
@@ -131,7 +134,7 @@ export async function askClaude(kind: AnyRunnerKind, input: unknown, signal?: Ab
     if (ran.end === "timeout") return { ok: false, why: "timeout", detail: `${kind.timeoutSec}초 초과` };
     if (ran.end !== "exit") return { ok: false, why: "crash", detail: ran.end === "spawn" ? "claude를 실행할 수 없음" : "출력이 너무 큼" };
     const printed = parse(ran.out);
-    const failed = await failure(printed, ran.code);
+    const failed = await failure(printed, ran, prompt);
     if (failed) return failed;
     const checked = kind.schema.safeParse(printed!.structured_output);
     if (!checked.success) return { ok: false, why: "format", detail: "결과가 스키마와 다름" };
@@ -145,11 +148,18 @@ export async function askClaude(kind: AnyRunnerKind, input: unknown, signal?: Ab
   }
 }
 
-async function failure(p: Printed | null, code: number | null): Promise<Extract<Outcome, { ok: false }> | null> {
+/** 결과 없이 끝났을 때(옵션이 틀림 등) 오류 첫 줄. 넘긴 글의 조각이 섞여 있으면 남기지 않는다 */
+function errorLine(err: string, prompt: string) {
+  const line = err.trim().split("\n")[0].slice(0, 200);
+  const leaks = prompt.split("\n").some((l) => l.trim().length >= 4 && line.includes(l.trim().slice(0, 20)));
+  return line && !leaks ? ` — ${line}` : "";
+}
+
+async function failure(p: Printed | null, { code, err }: Ran, prompt: string): Promise<Extract<Outcome, { ok: false }> | null> {
   if (p?.stop_reason === "refusal") return { ok: false, why: "refused", detail: "Claude가 거절함" };
   if (p && code === 0 && !p.is_error) return null;
   const status = p?.api_error_status ?? null;
-  const detail = `종료 ${code}, ${p?.subtype ?? "출력 없음"}, api_error ${p?.api_error ?? "-"} ${status ?? ""}`.trim();
+  const detail = `종료 ${code}, ${p?.subtype ?? "출력 없음"}, api_error ${p?.api_error ?? "-"} ${status ?? ""}`.trim() + (p ? "" : errorLine(err, prompt));
   if (p?.api_error === "no_credential" || status === 401) return { ok: false, why: "login", detail };
   if (status === 429 || /\b(usage|session|weekly|5-hour|opus) limit\b|hit your limit/i.test(p?.is_error ? (p.result ?? "") : "")) return { ok: false, why: "limit", detail };
   if (p?.subtype === "error_max_structured_output_retries") return { ok: false, why: "format", detail };

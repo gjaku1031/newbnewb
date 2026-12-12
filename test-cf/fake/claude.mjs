@@ -25,6 +25,7 @@ if (args[0] === "auth") {
   else if (mode === "refuse") print({ stop_reason: "refusal", result: "" });
   else if (mode === "overloaded") print({ api_error_status: 529, result: "Overloaded" }, 1);
   else if (mode === "garbage") process.stdout.write("이건 JSON이 아님");
+  else if (mode === "badflag" || mode === "leak") process.stderr.write(mode === "leak" ? `Error: bad input: ${stdin}` : "Error: --json-schema is not valid\n자세히", () => process.exit(1));
   else if (mode === "hang") setTimeout(() => {}, 60_000);
   else print({ stop_reason: "end_turn", structured_output: answer, result: JSON.stringify(answer) });
 }
