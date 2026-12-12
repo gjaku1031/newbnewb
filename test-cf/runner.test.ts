@@ -73,6 +73,17 @@ describe("claude 부르기", () => {
     expect((out as { detail: string }).detail).not.toContain("회의");
   });
 
+  it("결과 없이 끝나면 오류 첫 줄을 기록에 남기되, 메모 글은 남기지 않는다", async () => {
+    fake.mode("badflag");
+    expect(await askClaude(newbMemo, INPUT)).toMatchObject({ why: "crash", detail: expect.stringMatching(/--json-schema is not valid$/) });
+    fake.mode("leak");
+    for (const text of ["낼 10시 회의", "김 과장 전화번호 물어보기"]) {
+      const out = (await askClaude({ ...newbMemo, prompt: (i) => i.text }, { ...INPUT, text })) as { detail: string };
+      expect(out.detail).not.toContain(text);
+      expect(out.detail).not.toContain("bad input");
+    }
+  });
+
   it("스키마와 다르거나 비어 있으면 format", async () => {
     for (const bad of [{}, { ...MEMO_ANSWER, events: "x" }, { ...MEMO_ANSWER, cleaned: "  " }]) {
       fake.answer(bad);

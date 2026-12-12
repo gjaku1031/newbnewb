@@ -14,7 +14,7 @@ export function fakeClaude() {
   };
   return {
     env: { CLAUDE_BIN: resolve("test-cf/fake/claude.mjs"), CLAUDE_CONFIG_DIR: dir },
-    mode: (m: "ok" | "login" | "expired" | "limit" | "refuse" | "overloaded" | "garbage" | "hang") => writeFileSync(join(dir, "mode"), m),
+    mode: (m: "ok" | "login" | "expired" | "limit" | "refuse" | "overloaded" | "garbage" | "badflag" | "leak" | "hang") => writeFileSync(join(dir, "mode"), m),
     answer: (v: unknown) => writeFileSync(join(dir, "answer.json"), JSON.stringify(v)),
     calls,
     remove: () => rmSync(dir, { recursive: true, force: true }),
