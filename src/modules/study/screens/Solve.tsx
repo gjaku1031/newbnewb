@@ -155,7 +155,12 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           </div>
         </>
       ) : (
-        bookLines(q.explanation, order).map((l, i) => <p key={i}>{l}</p>)
+        <>
+          <p className="tag">책의 짧은 해설이에요. 자세한 해설은 준비 중이에요.</p>
+          {bookLines(q.explanation, order).map((l, i) => (
+            <p key={i}>{l}</p>
+          ))}
+        </>
       )}
       {q.notices.map(
         (n, i) =>

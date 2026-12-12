@@ -100,6 +100,7 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           if (name === "폰") await page.getByRole("button", { name: "해설 보기" }).click();
           await expect(page.getByRole("heading", { name: "왜 이 답일까요" })).toBeInViewport();
           await expect(page.getByText("책에 오류가 있어 보여요")).toBeVisible();
+          await expect(page.getByText("준비 중이에요")).toHaveCount(0);
           await page.screenshot({ path: `${SHOTS}/공부-${name}-해설.png` });
           await page.getByRole("button", { name: "각주 1, 과일의 색 발췌 보기" }).first().click();
           await expect(page.getByRole("dialog")).toContainText("사과는 익으면 빨갛다.");
@@ -107,7 +108,11 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           await page.keyboard.press("Escape");
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await page.getByRole("button", { name: "즐겨찾기" }).click();
-        } else await expect(verdict).toHaveText("맞았어요");
+        } else {
+          await expect(verdict).toHaveText("맞았어요");
+          await page.getByText("자세한 해설은 준비 중이에요").scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${SHOTS}/공부-${name}-짧은-해설.png` });
+        }
         expect(await noOverflow(page)).toBe(true);
         await page.getByRole("button", { name: i < 5 ? "다음 문제" : "결과 보기" }).click();
       }
