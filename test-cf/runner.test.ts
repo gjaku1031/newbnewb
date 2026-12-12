@@ -1,5 +1,6 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { askEvery } from "@/components/workspace/store";
@@ -61,6 +62,23 @@ describe("claude 부르기", () => {
     expect(args[args.indexOf("--model") + 1]).toBe("claude-haiku-5-5");
     expect(cwd).toBe(realpathSync("test-cf/fake"));
     expect(await askClaude({ ...kind, readDir: "없는 폴더" }, "글")).toMatchObject({ ok: false, why: "crash" });
+  });
+
+  it("홈이나 그 위 폴더는 읽게 하지 않는다 (가리키는 링크도). 홈 안이나 옆의 폴더는 된다", async () => {
+    const top = mkdtempSync(join(tmpdir(), "newb-home-"));
+    const home = join(top, "me");
+    for (const dir of [join(home, "data"), join(home, "..data"), join(top, "me2")]) mkdirSync(dir, { recursive: true });
+    symlinkSync(home, join(top, "link"));
+    vi.stubEnv("HOME", home);
+    fake.answer({ a: 1 });
+    const ask = (readDir: string) => askClaude({ timeoutSec: 10, effort: "low", readDir, system: "s", schema: z.object({ a: z.number() }), prompt: () => "글" }, "글");
+    try {
+      for (const dir of ["~", "~/", "~/data/..", home, join(top, "link"), top, "/"]) expect(await ask(dir), dir).toMatchObject({ ok: false, why: "crash" });
+      expect(fake.calls()).toEqual([]);
+      for (const dir of ["~/data", "~/..data", join(top, "me2")]) expect(await ask(dir), dir).toEqual({ ok: true, result: { a: 1 } });
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
   });
 
   it.each([

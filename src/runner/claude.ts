@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import type { JobError } from "@/lib/jobs";
 import type { AnyRunnerKind } from "./kinds/types";
@@ -104,7 +104,13 @@ function jsonSchema(schema: z.ZodType) {
   return JSON.stringify({ ...z.toJSONSchema(schema), $schema: undefined });
 }
 
-const expand = (dir: string) => realpathSync(dir.replace(/^~(?=\/|$)/, homedir()));
+/** Claude가 읽을 폴더의 진짜 자리. 홈이나 그 위를 주면 실행기 토큰 파일과 로그인 정보까지 읽히므로 거절한다 */
+function readable(dir: string) {
+  const real = realpathSync(dir.replace(/^~(?=\/|$)/, homedir()));
+  const toHome = relative(real, realpathSync(homedir()));
+  if (!isAbsolute(toHome) && toHome.split("/")[0] !== "..") throw new RangeError("readDir가 홈이거나 그 위");
+  return real;
+}
 
 export async function askClaude(kind: AnyRunnerKind, input: unknown, signal?: AbortSignal): Promise<Outcome> {
   let cwd: string | undefined;
@@ -112,7 +118,7 @@ export async function askClaude(kind: AnyRunnerKind, input: unknown, signal?: Ab
   let prompt: string;
   try {
     prompt = await kind.prompt(input);
-    cwd = kind.readDir ? expand(kind.readDir) : (empty = mkdtempSync(join(tmpdir(), "newb-job-")));
+    cwd = kind.readDir ? readable(kind.readDir) : (empty = mkdtempSync(join(tmpdir(), "newb-job-")));
   } catch (e) {
     return { ok: false, why: "crash", detail: `준비 실패: ${e instanceof Error ? e.name : "알 수 없음"}` };
   }

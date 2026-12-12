@@ -19,6 +19,18 @@ const mark = () => window.history.state as Mark;
 /** Next가 적어 둔 것까지 그대로 두고 표만 바꾼다 (Next의 표가 있으면 화면을 다시 그리지 않는다) */
 const stamp = (more: Mark) => window.history.replaceState({ ...window.history.state, ...more }, "", window.location.href);
 
+/**
+ * 뒤로 가기는 부른 뒤 조금 있다가 끝난다. 그사이 칸을 더하면 엉뚱한 칸이 치워지므로, 더하는 일은 끝난 다음에 한다.
+ * (드롭다운을 닫자마자 옆 드롭다운을 열면 새로 연 것이 닫히던 까닭)
+ */
+let goingBack = false;
+const afterBack: (() => void)[] = [];
+export function goBack() {
+  goingBack = true;
+  window.history.back();
+}
+const whenSettled = (add: () => void) => void (goingBack ? afterBack.push(add) : add());
+
 let trail = START;
 let path: string | null = null;
 let poppedTo: string | null = null;
@@ -59,7 +71,7 @@ export const useTrail = () =>
 export function setSearch(params: URLSearchParams, add = false) {
   const search = params.toString();
   const url = window.location.pathname + (search && `?${search}`);
-  if (add) window.history.pushState(null, "", url);
+  if (add) whenSettled(() => window.history.pushState(null, "", url));
   else window.history.replaceState({ trail }, "", url);
 }
 
@@ -71,10 +83,22 @@ export const isPlainClick = (e: React.MouseEvent) => e.button === 0 && !e.metaKe
 /** 떠 있는 것들, 아래부터 */
 const layers: { id: string; close: () => void }[] = [];
 
+/**
+ * 떠 있는 동안 화면이 '지금 칸'에 적은 것(공부 화면이 남기는 고른 조건)은 시트의 칸에 적힌다.
+ * 그 칸을 치우고 화면의 칸에 닿으면 옮겨 적는다. Next가 적은 것(__…)은 화면의 칸 것을 그대로 둔다.
+ */
+let carried: { href: string; state: object } | null = null;
+const carry = () => {
+  const state = Object.entries(window.history.state ?? {}).filter(([key]) => key !== "layer" && !key.startsWith("__"));
+  carried = { href: window.location.href, state: Object.fromEntries(state) };
+};
+
 /** 이미 닫힌 시트의 칸에 내려앉았으면 한 칸 더 간다 */
 const skipClosedLayer = () => {
   const id = mark()?.layer;
-  if (id && !layers.some((l) => l.id === id)) window.history.back();
+  if (!id || layers.some((l) => l.id === id)) return false;
+  goBack();
+  return true;
 };
 
 if (typeof window !== "undefined") {
@@ -84,7 +108,11 @@ if (typeof window !== "undefined") {
     // 지금 칸보다 위에 떠 있던 것을 닫는다
     const keep = layers.findIndex((l) => l.id === id) + 1;
     for (const layer of layers.splice(keep).reverse()) layer.close();
-    skipClosedLayer();
+    if (skipClosedLayer()) return;
+    if (carried?.href === window.location.href) stamp(carried.state);
+    carried = null;
+    goingBack = false;
+    for (const add of afterBack.splice(0)) add();
   });
   // 시트를 띄운 채 새로고침하면 시트는 없고 칸만 남는다
   window.setTimeout(skipClosedLayer);
@@ -104,13 +132,18 @@ export function useBackCloses(onBack: () => void, enabled = true) {
     if (!enabled) return;
     const id = crypto.randomUUID();
     let opened = false;
+    let closed = false;
     // 한 박자 늦춘다: 개발 모드는 효과를 두 번 돌리고, 닫으면서 다른 시트를 열기도 한다
-    const opening = window.setTimeout(() => {
-      opened = true;
-      layers.push({ id, close: () => latest.current() });
-      window.history.pushState({ ...window.history.state, layer: id }, "", window.location.href);
-    });
+    const opening = window.setTimeout(() =>
+      whenSettled(() => {
+        if (closed) return;
+        opened = true;
+        layers.push({ id, close: () => latest.current() });
+        window.history.pushState({ ...window.history.state, layer: id }, "", window.location.href);
+      }),
+    );
     return () => {
+      closed = true;
       window.clearTimeout(opening);
       if (!opened) return;
       const i = layers.findIndex((l) => l.id === id);
@@ -118,7 +151,11 @@ export function useBackCloses(onBack: () => void, enabled = true) {
       layers.splice(i, 1);
       if (leaving.current) return;
       // 닫으면서 주소를 옮겼으면(새 항목 → 그 항목) 맨 위가 이 칸이 아니다
-      window.setTimeout(() => mark()?.layer === id && window.history.back());
+      window.setTimeout(() => {
+        if (mark()?.layer !== id) return;
+        carry();
+        goBack();
+      });
     };
   }, [enabled]);
   return () => void (leaving.current = true);

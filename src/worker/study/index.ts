@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ROLES } from "@/lib/role";
+import { DONT_KNOW } from "@/modules/study/types";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { favorites, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startSession } from "./service";
@@ -29,7 +30,7 @@ const SaveAnswer = z.object({
   sessionId: z.uuid(),
   pos: z.number().int().min(0).max(MAX_QUESTIONS),
   questionId: QuestionId,
-  picked: z.number().int().min(0).max(9),
+  picked: z.number().int().min(DONT_KNOW).max(9),
   unsure: z.boolean(),
   ms: z.number().int().min(0).max(86_400_000),
 });
