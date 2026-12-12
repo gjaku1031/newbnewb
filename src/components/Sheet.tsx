@@ -110,7 +110,7 @@ export function Sheet({ title, onClose, closeButton = false, children }: { title
 }
 
 /** 폰 자판이 가린 높이를 --kb에 넣어 시트가 자판 위로 올라오게 한다 */
-function useKeyboardHeight() {
+export function useKeyboardHeight() {
   useEffect(() => {
     const view = window.visualViewport;
     if (!view) return;

@@ -194,7 +194,7 @@ export function WikiArticle({
       onFocus={focusComment}
       requesting={requesting}
       onRequest={request}
-      blocked={claude ? undefined : "Claude API 키가 없어 반영할 수 없어요 (설정 → Claude API)"}
+      blocked={claude ? undefined : "아직 Claude가 반영할 수 없어요. 준비 중이에요"}
     />
   );
 

@@ -66,7 +66,7 @@ APP_ORIGIN=http://localhost:3000 npm run cf:invite -- --role owner
 **권한**
 
 - `studyApi`가 불릴 때는 로그인, 권한, 바꾸는 요청의 출처 확인이 끝나 있다. `user.role`이 `"study"`(공부만) 또는 `"owner"`(주인)다. 누구 기록인지는 **화면이 보낸 값이 아니라 `user.role`로** 정한다.
-- `study`가 쓸 수 있는 것은 `/api/study/*`, `auth/me`, 로그인·로그아웃뿐이다. 나머지는 없는 주소까지 403. `owner`는 모두 쓴다.
+- `study`가 쓸 수 있는 것은 `/api/study/*`, `auth/me`, 로그인·로그아웃뿐이다. 나머지는 없는 주소까지 403(말풍선 챗봇 `POST /api/chat`만 빼고). `owner`는 모두 쓴다.
 - 로그인해야 쓰는 주소는 `src/worker/routes.ts`의 표 하나에 있고, `roles`를 안 적으면 owner만이다. 공부 모듈은 이 표를 고칠 일이 없다.
 - `study/` 처리기 안에서 newb 표(`items`·`memos`·`wiki_*`·`sources`·`questions` …)를 읽으면 그대로 새어 나간다. `study_*` 표만 읽는다.
 - `test-cf/roles.test.ts`가 모든 주소를 study로 불러 본다. 공부 모듈에 없는 주소(`study/x`)는 계속 404여야 한다.
@@ -94,9 +94,21 @@ npm run cf:invite -- --role owner   # 주인
 | 하루 요청 10만, 읽은 줄 500만, 쓴 줄 10만 | 읽은 줄은 **결과가 아니라 훑은 줄**이다. 표 전체를 훑는 조회에는 색인을 둔다. 색인도 쓴 줄에 들어간다. newb와 함께 나눠 쓴다 |
 | DB 하나 500MB | 그림·소리 파일은 DB에 넣지 않는다 |
 
+## 말풍선 챗봇
+
+newb와 공부 화면 오른쪽 아래의 동그란 버튼. owner와 study 모두 쓴다. 서버 `src/worker/chat.ts`, 화면 `src/components/chat/`, 함께 쓰는 한도 `src/lib/chat.ts`.
+
+- Claude에게 가는 것은 창에 적은 대화와 짧은 안내문뿐이다. 대화는 그 기기의 `localStorage`에만 남고 서버에는 저장도 기록도 하지 않는다. DB에는 하루에 몇 번 물었는지만 남는다(`scheduled_runs`의 `chat.<권한>.<번호>` 줄, 다음 날 첫 질문이 치운다).
+- 한도: 질문 4천 자, 보내는 대화 2만 자(넘으면 오래된 것부터 뺀다), 답 4,096토큰, 한 사람 하루 50번(한국 시간 자정부터).
+- 답은 Claude API의 이벤트를 풀지 않고 그대로 흘려보내고 화면이 푼다. 조각마다 Worker가 풀면 긴 답에서 CPU 10ms를 넘길 수 있다. SDK는 Worker가 뜰 때 미리 한 번 돌려 둔다.
+- 답은 글자로만 그린다. HTML, 링크, 그림은 만들지 않는다.
+- 모델은 `claude-opus-5-5`, effort low. 안전 검사가 거절하면 서버 쪽 fallbacks `"default"`가 다른 모델로 이어 답한다.
+- 로컬에서 써 보기: 키를 명령에 적지 않고 환경 변수로 넘긴다. `CLOUDFLARE_INCLUDE_PROCESS_ENV=true node --env-file=<키 파일> node_modules/wrangler/bin/wrangler.js dev --port 8787 --infer-origin-from-routes=false --var APP_ORIGIN:http://localhost:8787`
+- CPU 재기: `npm run cf:build && MEASURE=chat npx vitest run --config vitest.cf.config.mts --silent=false`
+
 ## 올리는 순서
 
-Worker `newb`, D1 `newb`, 주소 `newb.maekr.cloud`. 설정은 `wrangler.jsonc`에 있고, 따로 넣을 비밀값은 아직 없다 (Claude 처리를 옮기면 `ANTHROPIC_API_KEY`). 배포와 D1을 고칠 수 있는 `CLOUDFLARE_API_TOKEN`이 필요하다.
+Worker `newb`, D1 `newb`, 주소 `newb.maekr.cloud`. 설정은 `wrangler.jsonc`에 있고, 비밀값은 `ANTHROPIC_API_KEY`(말풍선 챗봇)와 `RUNNER_TOKEN`(실행기, `docs/JOBS.md`)이고 `npx wrangler secret put <이름>`으로 넣는다. 없으면 그 기능만 쉬고 화면이 까닭을 알린다. 배포와 D1을 고칠 수 있는 `CLOUDFLARE_API_TOKEN`이 필요하다.
 
 ```bash
 npm ci && npm run cf:build

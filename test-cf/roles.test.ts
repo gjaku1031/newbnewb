@@ -47,7 +47,7 @@ function counts(): Record<string, number> {
 
 const me = async (c: Client) => (await c.call("/api/auth/me")).data.user?.role;
 
-/** study에게 열린 것은 이 넷과 공부 모듈뿐 */
+/** study에게 열린 것은 이 넷과 공부 모듈, 말풍선 챗봇(POST)뿐 */
 const STUDY_AUTH = ["auth/login/start", "auth/login/finish", "auth/logout"];
 const isOpen = (path: string) => path === "auth/me" || path.startsWith("study/") || STUDY_AUTH.includes(path);
 
@@ -68,8 +68,8 @@ function allPaths() {
 }
 
 describe("study", () => {
-  it("권한 표에서 study에게 열린 주소는 자기 확인과 공부 모듈뿐이다", () => {
-    expect(ROUTES.filter((r) => r.roles?.includes("study")).map((r) => r.path)).toEqual(["auth/me", "study/*"]);
+  it("권한 표에서 study에게 열린 주소는 자기 확인과 공부 모듈, 말풍선 챗봇뿐이다", () => {
+    expect(ROUTES.filter((r) => r.roles?.includes("study")).map((r) => r.path)).toEqual(["auth/me", "study/*", "chat"]);
   });
 
   it("모든 API 주소를 모든 방법으로 불러도 막히고, 응답에 newb 데이터가 없다", async () => {
@@ -88,6 +88,9 @@ describe("study", () => {
         if (isOpen(real)) {
           if (real.startsWith("study/")) expect(res.status, `${method} ${path}`).toBe(404);
           if (real === "auth/me") expect(res.status).toBe(method === "GET" ? 200 : 403);
+        } else if (real === "chat" && method === "POST") {
+          // 빈 질문이라 Claude를 부르기 전에 막힌다
+          expect(res.status).toBe(400);
         } else {
           expect(res.status, `${method} ${path}`).toBe(403);
           blocked++;

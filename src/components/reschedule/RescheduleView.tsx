@@ -46,7 +46,7 @@ function NoProposal({ applied }: { applied: RescheduleProposal | null }) {
         <Button size="sm" onClick={check} disabled={busy || !claude} className="mt-3">
           {busy ? "살펴보는 중… (1분 정도)" : "지금 살펴보기"}
         </Button>
-        {!claude && <p className="mt-2 text-danger">Claude API 키가 없어 살펴볼 수 없어요.</p>}
+        {!claude && <p className="mt-2 text-danger">아직 Claude가 살펴볼 수 없어요. 준비 중이에요.</p>}
         {message && (
           <p role="status" className="mt-2">
             {message}

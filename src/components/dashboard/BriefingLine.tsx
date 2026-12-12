@@ -51,7 +51,7 @@ export function BriefingLine({ morning }: { morning: MorningBriefing | null }) {
           </Button>
         </>
       )}
-      {!claude && <p className="mt-1 text-[14px] text-danger">Claude API 키가 없어 브리핑을 만들 수 없어요.</p>}
+      {!claude && <p className="mt-1 text-[14px] text-danger">아직 Claude가 브리핑을 만들 수 없어요. 준비 중이에요.</p>}
       {message && (
         <p role="status" className="mt-1 text-[14px] text-muted">
           {message}

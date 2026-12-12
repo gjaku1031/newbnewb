@@ -38,7 +38,8 @@ export async function settingsDetails(db: Db, env: Env, user: SessionUser): Prom
     mcpUrl: `${new URL(env.APP_ORIGIN).origin}/api/mcp`,
     passkeys: keys.map((k) => ({ ...k, current: k.id === user.passkeyId })),
     connections,
-    claude: { enabled: !!env.ANTHROPIC_API_KEY, model: env.CLAUDE_MODEL || DEFAULT_MODEL },
+    // 이 구역이 말하는 일(위키 반영·브리핑 등)은 아직 옮기지 않았다. API 키는 말풍선 챗봇만 쓴다
+    claude: { enabled: false, model: env.CLAUDE_MODEL || DEFAULT_MODEL },
     sources: { count: usage.count, bytes: Number(usage.bytes ?? 0) },
   };
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { authRoute } from "./authRoutes";
+import { warmUpChat } from "./chat";
 import type { Ctx } from "./context";
 import { connect } from "./db/client";
 import type { Env } from "./env";
@@ -12,6 +13,7 @@ import { sessionUser } from "./services/auth";
 import { warmUpLogin } from "./warmup";
 
 void warmUpLogin();
+void warmUpChat();
 
 /**
  * newb 서버 — 데이터만 다룬다. 화면은 정적 파일(out/)이고 여기서 그리지 않는다.
