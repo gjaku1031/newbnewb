@@ -1,5 +1,6 @@
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { Detail, Note, Notice, SessionResult } from "@/modules/study/types";
+import type { LastDaySheet } from "@/modules/study/lastday";
 import { NOW } from "../db/time";
 
 /*
@@ -186,3 +187,9 @@ export const studyLearned = sqliteTable(
   { who: text("who").notNull(), line: text("line").notNull(), at: text("at").notNull().default(NOW) },
   (t) => [primaryKey({ columns: [t.who, t.line] })],
 );
+
+/** 따로 만들어 넣는 한 덩어리 글. 지금은 시험 전날 '이것만 봐'(id = lastday) 하나 */
+export const studySheets = sqliteTable("study_sheets", {
+  id: text("id").primaryKey(),
+  body: text("body", { mode: "json" }).$type<LastDaySheet>().notNull(),
+});

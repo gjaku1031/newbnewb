@@ -46,7 +46,7 @@ test.beforeAll(async () => {
   expect(checks.filter((c) => c.ok !== 1)).toEqual([]);
 });
 test.afterAll(() => server?.stop());
-test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos; delete from study_plans; delete from study_steps"));
+test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos; delete from study_plans; delete from study_steps; delete from study_learned; delete from study_sheets"));
 
 async function open(page: Page, errors: string[], role: "study" | "owner" = "study") {
   page.on("pageerror", (e) => errors.push(e.message));
@@ -302,6 +302,59 @@ test.describe("회독 계획", () => {
     await page.goBack();
     await expect(page.getByText("오늘 계획, 2회독")).toBeVisible();
     expect(errors).toEqual([]);
+  });
+});
+
+test.describe("이것만 봐", () => {
+  test.use(phone);
+  test("낱말을 눌러 확인하고 외운 줄을 지운다. 인터넷이 없어도 다시 열리고, 그때 지운 것은 나중에 저장된다", async ({ page, context }) => {
+    test.setTimeout(300_000);
+    const errors: string[] = [];
+    const sheet = {
+      subjects: [{ subject: 1, lines: [{ id: "s1-1", chapter: 1, text: "사과는 ==빨강==이다." }, { id: "s1-2", chapter: 1, text: "배는 ==노랑==이다." }] }],
+      tables: [{ title: "과일 연도표", head: ["과일", "연도"], rows: [{ id: "t1-1", cells: ["사과", "1900년"] }] }],
+    };
+    server.sql(`insert into study_sheets (id, body) values ('lastday', '${JSON.stringify(sheet)}')`);
+    server.sql("insert into study_attempts (id, who, question_id, picked, ok, unsure, ms, created_at) values ('x', 'study', '24-01-02', 0, 0, 0, 1, '2026-12-01 00:00:00')");
+    await open(page, errors);
+    await page.goto(`${server.origin}/study#last`);
+    await page.reload();
+    await expect(page.getByText("4줄 남았어요")).toBeVisible();
+    await page.getByRole("button", { name: "답 보기" }).click();
+    await expect(page.getByText("정답 다2")).toBeVisible();
+    await page.getByRole("button", { name: "외웠어요" }).click();
+    await page.getByRole("button", { name: "다음: 과일학" }).click();
+    await expect(page.getByText("빨강")).toHaveCount(0);
+    await page.getByRole("button", { name: "가린 낱말 보기" }).first().click();
+    await expect(page.getByText("빨강")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-이것만봐.png` });
+    await page.getByRole("button", { name: "외웠어요" }).first().click();
+    await expect(page.getByText("2줄 남았어요")).toBeVisible();
+    await page.getByRole("button", { name: "방금 지운 줄 되돌리기" }).click();
+    await expect(page.getByText("3줄 남았어요")).toBeVisible();
+    await page.getByRole("button", { name: "외웠어요" }).first().click();
+    await expect.poll(() => count("select count(*) from study_learned")).toBe(2);
+    await expect(page.getByText("인터넷 없이도 열려요")).toBeVisible({ timeout: 30_000 });
+    expect(await noOverflow(page)).toBe(true);
+
+    await context.setOffline(true);
+    await page.goto(`${server.origin}/study#last`);
+    await page.reload();
+    await expect(page.getByText("2줄 남았어요")).toBeVisible();
+    await page.getByRole("button", { name: "다 보기" }).click();
+    await expect(page.getByText("노랑")).toBeVisible();
+    await page.getByRole("button", { name: "외웠어요" }).click();
+    await page.reload();
+    await expect(page.getByText("1줄 남았어요")).toBeVisible();
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => count("select count(*) from study_learned")).toBe(3);
+    expect(errors).toEqual([]);
+
+    // 로그아웃하면 받아 둔 것도 지운다
+    await context.clearCookies();
+    await page.reload();
+    await expect.poll(() => page.evaluate(async () => (await caches.keys()).length)).toBe(0);
   });
 });
 

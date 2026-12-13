@@ -3,8 +3,9 @@ import { useSyncExternalStore } from "react";
 import { countIn, daysLeft, percent, weakest } from "../logic";
 import { go } from "../nav";
 import { useStudy } from "../StudyApp";
-import { PLAN_ENDS } from "../plan";
+import { EXAM } from "../lastday";
 import { Bar, Head, Icon, primary, secondary } from "../ui";
+import { LastDayCard } from "./LastDay";
 import { PlanCard } from "./Plan";
 import { ScoreCard } from "./Progress";
 
@@ -43,6 +44,7 @@ export function Home() {
       <div className="cols">
         <div>
           <Head big over="1월 16일 토요일 시험" title={left === null ? "" : left > 0 ? `${left}일 남았어요` : left === 0 ? "오늘이에요" : "수고했어요"} />
+          <LastDayCard />
           <PlanCard />
           {!plan && (
             <div className="card">
@@ -53,7 +55,7 @@ export function Home() {
               {current && <Bar value={current.pos} max={current.size} />}
               <button
                 type="button"
-                className={today <= PLAN_ENDS ? secondary : primary}
+                className={today <= EXAM ? secondary : primary}
                 disabled={starting}
                 onClick={() => (current ? go(`solve-${current.id}`) : start({ from: "pick", scope: { kind: "all" }, freq: 3, first: "new", count: 5 }))}
               >

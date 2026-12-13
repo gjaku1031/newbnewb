@@ -2,6 +2,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { api, reason } from "../client";
 import { agenda, dateName, lateText, PLAN_ENDS, timeText, type Agenda, type Part } from "../plan";
+import { EVE } from "../lastday";
 import { jump } from "../nav";
 import { useStudy } from "../StudyApp";
 import type { Chapter, Overview, PlanStep } from "../types";
@@ -112,7 +113,7 @@ function Today({ plan }: { plan: Agenda }) {
           {late.length < due.length || late.length > 1 ? " 오래된 것부터 이어서 해요." : " 그것부터 이어서 해요."}
         </p>
       )}
-      <button type="button" className={next ? primary : secondary} disabled={starting} onClick={() => run(next ?? more)}>
+      <button type="button" className={next && overview.today < EVE ? primary : secondary} disabled={starting} onClick={() => run(next ?? more)}>
         <span className="two-line">
           {!next ? "조금 더 하기" : doneToday ? "이어서 하기" : "시작하기"}
           <small>{nameOf(next ?? more)}</small>

@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { ROLES } from "@/lib/role";
 import { ADD_MAX, DONT_KNOW } from "@/modules/study/types";
+import { LINE_ID } from "@/modules/study/lastday";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { QuestionId } from "./ids";
+import { loadLastDay, setLearned } from "./lastday";
 import { addAddition, cancelPlan, editAddition, favorites, finishStep, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startPlan, startSession } from "./service";
 
 /**
@@ -44,6 +46,7 @@ const SaveAnswer = z.object({
 });
 const Memo = z.object({ subject: Subject, chapter: Chapter, line: z.string().min(1).max(40), text: z.string().trim().max(2000) });
 const Step = z.object({ subject: Subject, chapter: Chapter, kind: z.enum(["note", "quiz"]) });
+const Learned = z.object({ line: z.string().regex(LINE_ID), on: z.boolean() });
 const Toggle = z.object({ questionId: QuestionId, on: z.boolean() });
 const Add = z
   .object({
@@ -76,6 +79,12 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
       // 한 사람이 풀고 아직 못 보낸 답이 다른 사람의 로그인으로 온 것. 화면은 이 답을 버리지 않고 남겨 둔다
       if (answer.who !== who) throw new HttpError(403, "다른 사람이 푼 답이에요");
       return json(await saveAnswer(db, who, answer));
+    }
+    case "GET lastday":
+      return json(await loadLastDay(db, who));
+    case "POST lastday": {
+      const { line, on } = Learned.parse(await body());
+      return json(await setLearned(db, who, line, on));
     }
     case "POST plan":
       return json(await startPlan(db, who));

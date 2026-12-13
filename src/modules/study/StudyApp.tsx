@@ -6,6 +6,7 @@ import { RoleContext } from "@/components/ModeToggle";
 import type { Role } from "@/lib/role";
 import { api, onConflict, reason, sendAnswers, useWaiting } from "./client";
 import { Home } from "./screens/Home";
+import { LastDayView } from "./screens/LastDay";
 import { NoteList, NoteView } from "./screens/Notes";
 import { Pick } from "./screens/Pick";
 import { Logout } from "./Logout";
@@ -175,6 +176,9 @@ function Screens({ who }: { who: Role }) {
   } else if (hash === "notes" || (chapter?.hasNote && place?.[1] === "note")) {
     tab = "notes";
     body = chapter ? <NoteView key={hash} chapter={chapter} /> : <NoteList />;
+  } else if (hash === "last") {
+    tab = "home";
+    body = <LastDayView />;
   } else if (hash === "pick") {
     tab = "pick";
     body = <Pick />;

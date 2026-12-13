@@ -243,6 +243,39 @@
         background: var(--ink);
       }
     }
+    /* 이것만 봐 */
+    .lastday {
+      .list .it {
+        align-items: flex-start;
+      }
+      .list small {
+        display: block;
+      }
+      .list .chip {
+        flex: none;
+      }
+      .box {
+        margin: 8px 0;
+        white-space: pre-line;
+      }
+    }
+    .mask {
+      min-width: 72px;
+      min-height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      background: var(--sunken);
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      position: relative;
+      /* 보이는 크기보다 누르는 자리를 넓게 */
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -6px 0;
+      }
+    }
     /* 홈의 오늘 계획 */
     .plan .late {
       padding: 12px 14px;
