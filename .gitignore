@@ -59,3 +59,7 @@ next-env.d.ts
 /.wrangler/
 /.open-next/
 .dev.vars*
+
+# 이 컴퓨터에만 두는 것 (저장소는 공개)
+/.private/
+/docs/STUDY_PLAN.md
