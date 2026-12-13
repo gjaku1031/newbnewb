@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Bookmark, BookOpen, Check, Star, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChatButton } from "@/components/chat/Chat";
 import { api, reason, saveAnswer } from "../client";
 import { bookLines, renumber, roundOf } from "../logic";
 import { go, leave, under } from "../nav";
@@ -276,6 +277,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           {answer && !wide && explanation}
         </main>
         <div className="foot">
+          <ChatButton placed />
           {answer ? (
             <>
               <div className="row sp">

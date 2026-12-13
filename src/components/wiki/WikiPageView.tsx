@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, ChevronLeft, ChevronRight, CornerDownLeft, MessageCircleQuestion } from "lucide-react";
-import { EmptyState, VerdictBadge } from "@/components/ui";
-import { KIND_META, displayKind } from "@/lib/items";
+import clsx from "clsx";
+import { ArrowUpRight, CornerDownLeft, MessageCircleQuestionMark } from "lucide-react";
+import { EmptyState, Group, KindTag, listClass, PageBody, PageHeader, rowClass, smallClass, VerdictBadge } from "@/components/ui";
+import { displayKind } from "@/lib/items";
 import { useItems } from "@/lib/itemStore";
 import { useQuestions } from "@/components/workspace/hooks";
 import { ItemLink } from "@/components/item/ItemPeek";
+import { asideRow } from "./OnThisPage";
 import { WikiArticle } from "./WikiArticle";
 import { orderedPages } from "./structure";
 import { findPage, useWiki } from "./store";
+
+const step = "rounded-btn border border-line px-4 py-3 font-medium hover:bg-sunken";
 
 /** 위키 페이지 화면 (본문·이력·주석 + 쓰인 곳·이전/다음·연결된 페이지) */
 export function WikiPageView({ slug }: { slug: string }) {
@@ -17,7 +21,19 @@ export function WikiPageView({ slug }: { slug: string }) {
   const items = useItems();
   const questions = useQuestions();
   const page = findPage(wiki, slug);
-  if (!page) return <EmptyState title="없는 페이지예요" />;
+  if (!page)
+    return (
+      <>
+        <PageHeader title="위키" />
+        <PageBody>
+          <EmptyState title="없는 페이지예요">
+            <Link href="/wiki" className="underline underline-offset-3">
+              위키 홈으로
+            </Link>
+          </EmptyState>
+        </PageBody>
+      </>
+    );
 
   const order = orderedPages(wiki.pages);
   const idx = order.findIndex((o) => o.page.slug === slug);
@@ -37,84 +53,63 @@ export function WikiPageView({ slug }: { slug: string }) {
       after={
         <>
           {(usedInItems.length > 0 || citedIn.length > 0) && (
-            <section className="mt-10">
-              <h2 className="text-[15px] font-semibold">쓰인 곳</h2>
-              <ul className="mt-3 space-y-1.5">
+            <Group title="쓰인 곳">
+              <ul className={listClass}>
                 {usedInItems.map((it) => (
                   <li key={it.id}>
-                    <ItemLink id={it.id} className="flex items-center gap-2 text-[13.5px] hover:text-accent-ink">
-                      <ArrowUpRight className="size-3.5 shrink-0 text-faint" />
-                      <span className="text-faint">{KIND_META[displayKind(it)].label}</span> {it.title}
+                    <ItemLink id={it.id} className={rowClass}>
+                      <KindTag kind={displayKind(it)} />
+                      <span className="min-w-0 flex-1">{it.title}</span>
                     </ItemLink>
                   </li>
                 ))}
                 {citedIn.map((q) => (
                   <li key={q.id}>
-                    <Link href={`/questions/${q.id}`} className="flex items-center gap-2 text-[13.5px] hover:text-accent-ink">
-                      <MessageCircleQuestion className="size-3.5 shrink-0 text-faint" />
-                      <span className="shrink-0 text-faint">질문</span>
-                      <span className="min-w-0 truncate">{q.question}</span>
+                    <Link href={`/questions/${q.id}`} className={rowClass}>
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] text-muted">
+                        <MessageCircleQuestionMark aria-hidden className="size-4" strokeWidth={1.6} />
+                        질문
+                      </span>
+                      <span className="min-w-0 flex-1">{q.question}</span>
                       <VerdictBadge v={q.verdict} />
                     </Link>
                   </li>
                 ))}
               </ul>
-            </section>
+            </Group>
           )}
 
-          {/* 이전 / 다음 */}
-          <div className="mt-12 grid gap-3 border-t border-line pt-8 sm:grid-cols-2">
-            {prev ? (
-              <Link
-                href={`/wiki/${prev.page.slug}`}
-                className="group rounded-xl border border-line px-4 py-3.5 transition-colors hover:border-line-strong hover:bg-surface"
-              >
-                <div className="flex items-center gap-1 text-[12.5px] text-muted">
-                  <ChevronLeft className="size-3.5" /> 이전
-                </div>
-                <div className="mt-1 text-[14.5px] font-semibold group-hover:text-accent-ink">{prev.page.title}</div>
+          <nav aria-label="이전과 다음 문서" className="grid grid-cols-2 gap-2.5">
+            {prev && (
+              <Link href={`/wiki/${prev.page.slug}`} className={step}>
+                <span className={clsx(smallClass, "block")}>이전</span>
+                {prev.page.title}
               </Link>
-            ) : (
-              <span />
             )}
             {next && (
-              <Link
-                href={`/wiki/${next.page.slug}`}
-                className="group rounded-xl border border-line px-4 py-3.5 text-right transition-colors hover:border-line-strong hover:bg-surface"
-              >
-                <div className="flex items-center justify-end gap-1 text-[12.5px] text-muted">
-                  다음 <ChevronRight className="size-3.5" />
-                </div>
-                <div className="mt-1 text-[14.5px] font-semibold group-hover:text-accent-ink">{next.page.title}</div>
+              <Link href={`/wiki/${next.page.slug}`} className={clsx(step, "col-start-2 text-right")}>
+                <span className={clsx(smallClass, "block")}>다음</span>
+                {next.page.title}
               </Link>
             )}
-          </div>
+          </nav>
         </>
       }
       aside={
-        outLinks.length > 0 || backLinks.length > 0 ? (
-          <div className="border-t border-line pt-5">
-            <div className="mb-2 text-[12.5px] font-semibold">연결된 페이지</div>
-            <ul className="space-y-1.5 text-[13px]">
-              {outLinks.map((p) => (
+        (outLinks.length > 0 || backLinks.length > 0) && (
+          <Group title="연결된 페이지">
+            <ul className="-mx-2.5">
+              {[...outLinks.map((p) => [p, ArrowUpRight] as const), ...backLinks.map((p) => [p, CornerDownLeft] as const)].map(([p, Icon]) => (
                 <li key={p.slug}>
-                  <Link href={`/wiki/${p.slug}`} className="flex items-center gap-1.5 text-muted hover:text-ink">
-                    <ArrowUpRight className="size-3.5 shrink-0 text-faint" />
-                    <span className="truncate">{p.title}</span>
-                  </Link>
-                </li>
-              ))}
-              {backLinks.map((p) => (
-                <li key={p.slug}>
-                  <Link href={`/wiki/${p.slug}`} className="flex items-center gap-1.5 text-muted hover:text-ink">
-                    <CornerDownLeft className="size-3.5 shrink-0 text-faint" />
-                    <span className="truncate">{p.title}</span>
+                  <Link href={`/wiki/${p.slug}`} className={asideRow}>
+                    <Icon aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.6} />
+                    {p.title}
                   </Link>
                 </li>
               ))}
             </ul>
-          </div>
-        ) : null
+          </Group>
+        )
       }
     />
   );

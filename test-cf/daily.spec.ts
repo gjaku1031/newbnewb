@@ -68,20 +68,20 @@ test("위키: 확인 대기인 변경을 펼쳐 보고 반영하면 문서·이�
   await expect(page.getByRole("heading", { name: /확인 대기/ })).toContainText("4");
   await page.goto(`${server.origin}/wiki/${REPORT}`);
   const article = page.locator("article");
-  await expect(article.getByText("모순 1건 · 반영 보류")).toBeVisible();
+  await expect(article.getByText("모순 1건이 있어 반영하지 않았어요")).toBeVisible();
   await expect(history(page).getByRole("listitem")).toHaveCount(3);
-  await expect(history(page).getByRole("button", { name: /v3 확인 대기/ })).toContainText(/\+[1-9]/);
+  await expect(history(page).getByRole("button", { name: /v3.*확인 대기/ })).toContainText(/\+[1-9]/);
   await article.getByRole("button", { name: "변경 내용" }).click();
   await expect(article.getByText("마감 시각을 고쳤어요").first()).toBeVisible();
   await shot(page, "6-위키-확인-대기");
 
   await saves(page, "applyRevision", () => page.getByRole("button", { name: "그래도 반영" }).click());
-  await expect(article.getByText("반영 보류")).toHaveCount(0);
-  await expect(history(page).getByRole("button", { name: /v3 반영됨/ })).toBeVisible();
+  await expect(article.getByText("반영하지 않았어요")).toHaveCount(0);
+  await expect(history(page).getByRole("button", { name: /v3.*반영됨/ })).toBeVisible();
   await page.reload();
   await expect(article.getByText("v3").first()).toBeVisible();
   await expect(article).toContainText("16:30");
-  await history(page).getByRole("button", { name: /v3 반영됨/ }).click();
+  await history(page).getByRole("button", { name: /v3.*반영됨/ }).click();
   await history(page).scrollIntoViewIfNeeded();
   await expect(history(page).getByText("본문 변경 없음")).toHaveCount(0);
   await shot(page, "7-위키-반영-뒤-이력");
@@ -92,7 +92,7 @@ test("위키: 확인 대기인 변경을 펼쳐 보고 반영하면 문서·이�
 test("위키: 같은 문서의 변경 두 개 — 하나를 반영하면 나머지는 덮어쓰지 않고, 취소할 수 있다", async ({ app: page }) => {
   await page.goto(`${server.origin}/wiki/${CARD}`);
   const article = page.locator("article");
-  const card = (message: string) => article.locator("section").filter({ hasText: "반영 보류" }).filter({ hasText: message });
+  const card = (message: string) => article.locator("section").filter({ hasText: "반영하지 않았어요" }).filter({ hasText: message });
   await saves(page, "applyRevision", () => card("첫째").getByRole("button", { name: "그래도 반영" }).click());
   await expect(card("첫째")).toHaveCount(0);
   await saves(page, "applyRevision", () => card("둘째").getByRole("button", { name: "그래도 반영" }).click());
@@ -105,14 +105,14 @@ test("위키: 같은 문서의 변경 두 개 — 하나를 반영하면 나머�
 
   await saves(page, "cancelRevision", () => card("둘째").getByRole("button", { name: "취소" }).click());
   await page.reload();
-  await expect(history(page).getByRole("button", { name: /취소 둘째/ })).toBeVisible();
+  await expect(history(page).getByRole("button", { name: /둘째.*취소/ })).toBeVisible();
   await expect(article).toContainText("첫째 변경");
-  await expect(article.getByText("반영 보류")).toHaveCount(0);
+  await expect(article.getByText("반영하지 않았어요")).toHaveCount(0);
 });
 
 test("위키: 검토 중이면 가볍게 묻기만 하다가, 끝나면 화면이 바뀐다", async ({ app: page }) => {
   await page.goto(`${server.origin}/wiki/${ERP}`);
-  await expect(page.getByText("Claude 검토 중")).toBeVisible();
+  await expect(page.getByText(/Claude가 v\d+ 검토 중/)).toBeVisible();
   let heavy = 0;
   let light = 0;
   page.on("request", (r) => {
@@ -122,10 +122,15 @@ test("위키: 검토 중이면 가볍게 묻기만 하다가, 끝나면 화면�
   await expect.poll(() => light, { timeout: 15_000 }).toBeGreaterThan(2);
   expect(heavy).toBe(0);
   server.sql("update wiki_revisions set status = 'pending', updated_at = '2999-01-01 00:00:00.000' where id = 'rev-reviewing'");
-  await expect(page.getByText("반영 보류")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("반영하지 않았어요")).toBeVisible({ timeout: 15_000 });
   expect(heavy).toBe(1);
   // 이력도 새로 받는다
   await expect(history(page).getByRole("button", { name: /확인 대기/ })).toBeVisible();
+  // 모순이 하나도 없이 기다리는 것은 검토를 안 한 변경이다
+  await expect(page.getByRole("region", { name: "변경 확인" })).toContainText("모순 검토를 안 해서");
+  await page.goto(`${server.origin}/wiki`);
+  await expect(page.getByRole("listitem").filter({ hasText: "검토 중인 변경" })).toContainText("검토 안 함");
+  await expect(page.locator("body")).not.toContainText("모순 0건");
 });
 
 test("위키: 이력을 못 받으면 알리고 다시 받을 수 있다", async ({ page }) => {
@@ -145,7 +150,7 @@ test("위키: 이력을 못 받으면 알리고 다시 받을 수 있다", async
 test("주석: 달고 고치고 지운다", async ({ app: page }) => {
   await page.goto(`${server.origin}/wiki/${REPORT}`);
   const panel = page.getByRole("region", { name: "주석" });
-  await page.locator("article").getByRole("button", { name: "주석", exact: true }).click();
+  await panel.getByRole("button", { name: "문서에 주석" }).click();
   await panel.getByLabel("주석 내용").fill("예시를 하나 더 넣어 주세요");
   await saves(page, "addComment", () => panel.getByRole("button", { name: "추가", exact: true }).click());
   await page.reload();
@@ -209,6 +214,24 @@ test("질문: 피드백과 알아온 답이 남는다", async ({ app: page }) =>
   expect((await workspace(page)).questions.find((x) => x.id === q.id)!.feedback).toBe("up");
 });
 
+test("질문: '할 일로 등록'은 질문 제목이 채워진 새 항목 창을 열고, 만들면 그 항목이 열린다", async ({ app: page }) => {
+  const q = (await workspace(page)).questions.find((x) => x.missing.length > 0)!;
+  server.sql(`update questions set item_id = null where id = '${q.id}'`);
+  await page.goto(`${server.origin}/questions/${q.id}`);
+  const before = (await workspace(page)).items.length;
+  const sheet = page.getByRole("dialog", { name: "새 항목" });
+  await page.getByRole("button", { name: "할 일로 등록" }).click();
+  await expect(sheet.getByLabel("제목")).toHaveValue(q.question);
+  await sheet.getByRole("button", { name: "취소" }).click();
+  await expect(sheet).toHaveCount(0);
+  expect((await workspace(page)).items).toHaveLength(before);
+
+  await page.getByRole("button", { name: "할 일로 등록" }).click();
+  await saves(page, "saveItem", () => sheet.getByRole("button", { name: "만들기" }).click());
+  await expect(page.getByRole("dialog").getByLabel("제목", { exact: true })).toHaveValue(q.question);
+  expect((await workspace(page)).items.filter((i) => i.title === q.question && i.kind === "task")).toHaveLength(1);
+});
+
 test("재배치: 반영하면 날짜가 바뀌고 다시 누를 수 없다", async ({ app: page }) => {
   await page.goto(`${server.origin}/reschedule`);
   await saves(page, "applyReschedule", () => page.getByRole("button", { name: "선택한 변경 캘린더에 반영" }).click());
@@ -232,4 +255,55 @@ test("설정: 브리핑 시각과 요일이 남는다", async ({ app: page }) =>
   await expect(page.getByRole("button", { name: "토", exact: true })).toHaveAttribute("aria-pressed", "true");
   // 화면 주석 도구는 개발할 때만
   expect(await page.locator("[data-feedback-toolbar], [class*=agentation]").count()).toBe(0);
+});
+
+test.describe("폰", () => {
+  test.use({ viewport: { width: 393, height: 759 }, hasTouch: true, isMobile: true });
+
+  test("위키: 문단을 누르면 주석 버튼이 나오고, 시트에서 쓴 주석이 남는다", async ({ app: page }) => {
+    await page.goto(`${server.origin}/wiki/ppt-template-rules`);
+    const line = page.locator(".prose-wiki li").first();
+    const button = line.getByRole("button", { name: /에 주석$/ });
+    await expect(button).toHaveCSS("opacity", "0");
+    await line.tap({ position: { x: 40, y: 12 } });
+    await expect(button).toHaveCSS("opacity", "1");
+    await button.tap();
+    const sheet = page.getByRole("dialog", { name: "주석" });
+    await expect(sheet.getByLabel("주석 내용")).toBeFocused();
+    await sheet.getByLabel("주석 내용").fill("폰에서 단 주석");
+    await saves(page, "addComment", () => sheet.getByRole("button", { name: "추가", exact: true }).tap());
+    await expect(sheet).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("region", { name: "주석" }).getByText("폰에서 단 주석")).toBeVisible();
+  });
+
+  test("위키: 목차 시트에서 찾아 다른 문서로 가면 시트가 닫힌다", async ({ app: page }) => {
+    await page.goto(`${server.origin}/wiki/ppt-template-rules`);
+    await page.getByRole("button", { name: "목차", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "위키 목차" });
+    await sheet.getByLabel("위키 검색").fill("없는 문서 이름");
+    await expect(sheet.getByText("찾는 페이지가 없어요")).toBeVisible();
+    await sheet.getByLabel("위키 검색").fill("법인카드");
+    await sheet.getByRole("link", { name: /법인카드 사용 규정/ }).tap();
+    await expect(page).toHaveURL(`${server.origin}/wiki/${CARD}`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("법인카드 사용 규정");
+    await expect(sheet).toHaveCount(0);
+  });
+
+  test("메모: 빠른 메모 시트에서 쓴 메모가 남고, 지우면 없어진다", async ({ app: page }) => {
+    await page.goto(`${server.origin}/wiki`);
+    await page.getByRole("button", { name: "빠른 메모" }).tap();
+    const sheet = page.getByRole("dialog", { name: "빠른 메모" });
+    await sheet.getByLabel("메모").fill("폰에서 쓴 메모");
+    await sheet.getByRole("button", { name: "메모", exact: true }).tap();
+    await expect(sheet).toHaveCount(0);
+    await page.getByRole("link", { name: "보기", exact: true }).tap();
+    const memo = page.locator("article").filter({ hasText: "폰에서 쓴 메모" });
+    // 시험 서버에는 실행기가 없다
+    await expect(memo).toContainText("나중에 정리돼요");
+    await saves(page, "deleteMemo", () => memo.getByRole("button", { name: "메모 삭제" }).tap());
+    await page.reload();
+    await expect(page.getByLabel("메모", { exact: true }).first()).toBeVisible();
+    await expect(memo).toHaveCount(0);
+  });
 });

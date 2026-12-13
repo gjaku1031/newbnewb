@@ -31,7 +31,7 @@ export function ServerSettings() {
   }, [ready]);
 
   const error = failed && (
-    <p role="alert" className="text-[13.5px] text-danger">
+    <p role="alert" className="text-danger">
       설정을 불러오지 못했어요. 새로고침해 주세요.
     </p>
   );

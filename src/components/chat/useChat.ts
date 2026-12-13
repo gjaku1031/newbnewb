@@ -1,0 +1,114 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ChatError, readAnswer, toSend, type ChatTurn } from "@/lib/chat";
+import type { Role } from "@/lib/role";
+
+/** 화면에 보이는 말 하나 */
+export interface Message extends ChatTurn {
+  /** 질문: 답을 받지 못한 까닭 */
+  failed?: string;
+  /** 답 아래에 붙는 작은 안내 */
+  note?: string;
+}
+
+/* 대화는 이 기기에만 둔다. 한 브라우저를 둘이 번갈아 써도 섞이지 않게 사람마다 따로 */
+const KEEP = 100;
+const keyOf = (who: Role) => `newb.chat.${who}`;
+
+function load(who: Role): Message[] {
+  try {
+    const found = JSON.parse(localStorage.getItem(keyOf(who)) ?? "[]") as Message[];
+    const last = found.at(-1);
+    // 답을 받는 동안 화면을 닫았다
+    if (last?.role === "user" && !last.failed) last.failed = "답을 받기 전에 화면이 닫혔어요.";
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+function save(who: Role, messages: Message[]) {
+  try {
+    if (messages.length) localStorage.setItem(keyOf(who), JSON.stringify(messages.slice(-KEEP)));
+    else localStorage.removeItem(keyOf(who));
+  } catch {
+    /* 저장이 막혀 있으면 이번 화면에서만 */
+  }
+}
+
+async function send(messages: ChatTurn[], signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages }), signal }).catch((error: unknown) => {
+    if (signal.aborted) throw error;
+    throw new ChatError("인터넷에 연결되지 않았어요. 연결을 확인하고 다시 물어보세요.");
+  });
+  if (res.ok && res.body) return res.body;
+  if (res.status === 401) throw new ChatError("로그인이 풀렸어요. 화면을 새로 고쳐 다시 로그인해 주세요.");
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  throw new ChatError(body?.error ?? "답을 받지 못했어요. 잠시 뒤 다시 물어보세요.");
+}
+
+/** 대화와 받고 있는 답. 창을 닫아도 답은 계속 받는다 */
+export function useChat(who: Role) {
+  const [messages, setMessages] = useState(() => load(who));
+  /** 받고 있는 답의 글. 받는 중이 아니면 null */
+  const [answering, setAnswering] = useState<string | null>(null);
+  const call = useRef<AbortController | null>(null);
+
+  useEffect(() => save(who, messages), [who, messages]);
+  useEffect(() => () => call.current?.abort(), []);
+
+  const ask = async (all: Message[]) => {
+    const control = new AbortController();
+    call.current = control;
+    setMessages(all);
+    setAnswering("");
+    const { turns, dropped } = toSend(all);
+    let text = "";
+    let frame = 0;
+    const question = all.at(-1)!;
+    const fail = (failed: string): Message[] => [...all.slice(0, -1), { ...question, failed }];
+    const answer = (note?: string): Message[] => [...all, { role: "assistant", text, note }];
+    let next: Message[];
+    try {
+      const end = await readAnswer(await send(turns, control.signal), (more) => {
+        text += more;
+        // 조각이 잦아도 화면은 한 번 그릴 때 한 번만 바꾼다
+        frame ||= requestAnimationFrame(() => {
+          frame = 0;
+          if (call.current === control) setAnswering(text);
+        });
+      });
+      if (end === "refused" || !text.trim()) next = fail("이 질문에는 Claude가 답하지 않았어요. 다르게 물어보세요.");
+      else next = answer(end === "cut" ? "답이 길어 여기서 끊겼어요. '이어서'라고 적으면 이어 써요." : dropped ? "대화가 길어 앞부분은 빼고 물었어요." : undefined);
+    } catch (error) {
+      if (control.signal.aborted) next = text.trim() ? answer("여기서 멈췄어요.") : fail("답을 받기 전에 멈췄어요.");
+      else {
+        const why = error instanceof ChatError ? error.message : "답을 받지 못했어요. 잠시 뒤 다시 물어보세요.";
+        next = text.trim() ? answer(why) : fail(why);
+      }
+    }
+    cancelAnimationFrame(frame);
+    // 그사이 새 대화를 시작했으면 버린다
+    if (call.current !== control) return;
+    call.current = null;
+    setAnswering(null);
+    setMessages(next);
+  };
+
+  return {
+    messages,
+    answering,
+    ask: (text: string) => void ask([...messages, { role: "user", text }]),
+    /** 답을 못 받은 마지막 질문을 다시 묻는다 */
+    retry: () => void ask([...messages.slice(0, -1), { role: "user", text: messages.at(-1)!.text }]),
+    stop: () => call.current?.abort(),
+    clear: () => {
+      const running = call.current;
+      call.current = null;
+      running?.abort();
+      setAnswering(null);
+      setMessages([]);
+    },
+  };
+}

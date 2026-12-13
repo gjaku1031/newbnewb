@@ -10,6 +10,7 @@ import type {
   WikiPage,
 } from "@/lib/types";
 import type { RevisionSummary, WikiComment } from "@/lib/wikiTypes";
+import type { RunnerView } from "@/lib/jobs";
 import type { Memo } from "@/lib/memoTypes";
 
 /**
@@ -29,8 +30,10 @@ export interface WorkspaceSnapshot {
   cautions: Caution[];
   briefing: { morning: MorningBriefing | null; evening: EveningBriefing | null };
   reschedule: RescheduleProposal | null;
-  /** Claude API 키가 있는지 — 없으면 메모 정리·위키 주석 반영·모순 검토가 돌지 않는다 */
+  /** Claude가 위키 주석 반영·모순 검토·브리핑을 할 수 있는지. 아직 옮기지 않아 늘 false (메모 정리는 runner) */
   claude: boolean;
+  /** Claude 작업 실행기의 상태 — 메모 정리가 지금 되는지. 안내 문구는 lib/runnerNotice.ts */
+  runner: RunnerView;
   /** Claude Desktop(MCP) 연결 — 마지막 호출은 UTC "YYYY-MM-DD HH:mm:ss" */
   mcp: { connections: number; lastUsedAt: string | null };
   /** 대시보드 알림 설정 (아침 브리핑 시각·요일, 0=일 … 6=토) */

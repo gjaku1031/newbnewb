@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { CircleAlert, CircleCheck, Loader2, Upload, X } from "lucide-react";
-import { Button } from "@/components/ui";
+import { Dropdown } from "@/components/Dropdown";
+import { Sheet } from "@/components/Sheet";
+import { Button, IconButton, listClass, Note, smallClass } from "@/components/ui";
 import { addSource } from "@/lib/api";
 import { checkFile, ExtractError, MAX_TEXT_CHARS, type Extracted, type TextFileType } from "@/lib/extract";
 import { sourceTypeLabel } from "@/lib/labels";
@@ -13,17 +15,17 @@ import { extractFile } from "./extractFile";
 
 const FORMATS = ["DOCX", "XLSX", "PPTX", "HWP", "HWPX", "TXT", "MD"];
 const ACCEPT = FORMATS.map((f) => `.${f.toLowerCase()}`).join(",");
-const TYPES: SourceType[] = ["manual", "guideline", "boss_answer", "peer_advice", "note"];
+const TYPES = (["manual", "guideline", "boss_answer", "peer_advice", "note"] as const).map((t) => [t, sourceTypeLabel[t]] as const);
 
 export function UploadButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="primary" onClick={() => setOpen(true)}>
-        <Upload className="size-4" strokeWidth={2} />
+      <Button size="sm" variant="primary" onClick={() => setOpen(true)}>
+        <Upload />
         문서 추가
       </Button>
-      {open && <UploadModal onClose={() => setOpen(false)} />}
+      {open && <UploadSheet onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -41,7 +43,7 @@ interface Row {
 
 const count = (n: number) => n.toLocaleString("en");
 
-function UploadModal({ onClose }: { onClose: () => void }) {
+function UploadSheet({ onClose }: { onClose: () => void }) {
   const [dragging, setDragging] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [type, setType] = useState<SourceType>("guideline");
@@ -103,116 +105,79 @@ function UploadModal({ onClose }: { onClose: () => void }) {
     setSaving(false);
   };
 
+  if (done)
+    return (
+      <Sheet title="위키에 문서 추가" closeButton onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <Note tone="ok" icon={CircleCheck} title={`문서 ${savedCount}개의 글자를 저장했어요`}>
+            <p>아직 위키로 정리하지는 않았어요.</p>
+          </Note>
+          {refused.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="text-[15px] font-medium text-muted">저장하지 않은 파일</p>
+              <FileRows rows={refused} />
+            </div>
+          )}
+          <Button variant="primary" onClick={onClose} className="md:self-end">
+            닫기
+          </Button>
+        </div>
+      </Sheet>
+    );
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div role="dialog" aria-label="위키에 문서 추가" className="relative max-h-full w-full max-w-[560px] overflow-y-auto rounded-2xl border border-line bg-surface shadow-pop">
-        <div className="flex items-start justify-between gap-4 px-6 pt-5">
-          <h2 className="text-[17px] font-semibold">위키에 문서 추가</h2>
-          <button
-            aria-label="닫기"
-            onClick={onClose}
-            className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-sunken"
-          >
-            <X className="size-4" />
-          </button>
+    <Sheet title="위키에 문서 추가" onClose={onClose}>
+      <div className="flex flex-col gap-3.5">
+        <label
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            add(Array.from(e.dataTransfer.files));
+          }}
+          className={clsx(
+            "flex cursor-pointer flex-col items-center gap-2 rounded-card border border-dashed p-6 text-center has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-ink",
+            dragging ? "border-accent bg-accent-soft" : "border-line-strong hover:bg-sunken",
+          )}
+        >
+          <Upload aria-hidden className="size-5 text-muted" strokeWidth={1.6} />
+          파일을 끌어다 놓거나 눌러서 선택
+          <span className={smallClass}>{FORMATS.join(", ")}</span>
+          <input
+            type="file"
+            multiple
+            accept={ACCEPT}
+            className="sr-only"
+            onChange={(e) => {
+              add(Array.from(e.target.files ?? []));
+              // 같은 파일을 다시 고를 수 있게
+              e.target.value = "";
+            }}
+          />
+        </label>
+        <p className={smallClass}>글자만 저장하고 원본 파일은 보관하지 않아요. PDF와 이미지는 아직 올릴 수 없어요.</p>
+
+        {rows.length > 0 && <FileRows rows={rows} onRemove={saving ? undefined : (id) => setRows((list) => list.filter((r) => r.id !== id))} />}
+
+        <div className="flex items-center justify-between gap-3">
+          어떤 자료인가요?
+          <Dropdown label="자료 종류" options={TYPES} value={type} onChange={setType} />
         </div>
 
-        {done ? (
-          <div className="px-6 py-6">
-            <div className="flex items-start gap-3 rounded-xl bg-ok-soft p-4">
-              <CircleCheck className="mt-0.5 size-5 shrink-0 text-ok" />
-              <div className="text-[13.5px] leading-relaxed">
-                <div className="font-semibold">문서 {savedCount}개의 글자를 저장했어요</div>
-                <div className="text-muted">아직 위키로 정리하지는 않았어요.</div>
-              </div>
-            </div>
-            {refused.length > 0 && (
-              <div className="mt-4">
-                <div className="text-[13px] font-medium">저장하지 않은 파일</div>
-                <FileRows rows={refused} />
-              </div>
-            )}
-            <div className="mt-5 flex justify-end">
-              <Button onClick={onClose}>닫기</Button>
-            </div>
-          </div>
-        ) : (
-          <div className="px-6 pt-5 pb-6">
-            <label
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                add(Array.from(e.dataTransfer.files));
-              }}
-              className={clsx(
-                "flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-9 text-center transition-colors",
-                dragging ? "border-accent bg-accent-soft" : "border-line-strong hover:bg-sunken",
-              )}
-            >
-              <Upload className="size-6 text-muted" />
-              <div className="mt-2 text-[14px] font-medium">파일을 끌어다 놓거나 클릭해서 선택</div>
-              <div className="mt-2 flex flex-wrap justify-center gap-1">
-                {FORMATS.map((f) => (
-                  <span key={f} className="rounded-[5px] bg-sunken px-1.5 py-0.5 text-[11.5px] text-muted">
-                    {f}
-                  </span>
-                ))}
-              </div>
-              <div className="mt-2 text-[12px] text-muted">글자만 저장하고 원본 파일은 보관하지 않아요. PDF와 이미지는 아직 올릴 수 없어요.</div>
-              <input
-                type="file"
-                multiple
-                accept={ACCEPT}
-                className="hidden"
-                onChange={(e) => {
-                  add(Array.from(e.target.files ?? []));
-                  // 같은 파일을 다시 고를 수 있게
-                  e.target.value = "";
-                }}
-              />
-            </label>
-
-            {rows.length > 0 && <FileRows rows={rows} onRemove={saving ? undefined : (id) => setRows((list) => list.filter((r) => r.id !== id))} />}
-
-            <div className="mt-5">
-              <div className="mb-2 text-[13px] font-medium">어떤 자료인가요?</div>
-              <div className="flex flex-wrap gap-1.5">
-                {TYPES.map((t) => (
-                  <button
-                    key={t}
-                    onClick={() => setType(t)}
-                    className={clsx(
-                      "h-8 rounded-full border px-3 text-[13px] transition-colors",
-                      type === t
-                        ? "border-accent bg-accent-soft font-medium text-accent-ink"
-                        : "border-line text-muted hover:bg-sunken",
-                    )}
-                  >
-                    {sourceTypeLabel[t]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-2">
-              <Button variant="ghost" onClick={onClose}>
-                취소
-              </Button>
-              <Button variant="primary" onClick={save} disabled={saving || reading || ready.length === 0}>
-                <Upload className="size-4" />
-                {saving ? "저장하는 중…" : reading ? "읽는 중…" : ready.length > 1 ? `${ready.length}개 저장` : "저장"}
-              </Button>
-            </div>
-          </div>
-        )}
+        <div className="flex justify-end gap-2.5">
+          <Button variant="ghost" onClick={onClose}>
+            취소
+          </Button>
+          <Button variant="primary" onClick={save} disabled={saving || reading || ready.length === 0}>
+            {saving ? "저장하는 중…" : reading ? "읽는 중…" : ready.length > 1 ? `${ready.length}개 저장` : "저장"}
+          </Button>
+        </div>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -220,17 +185,17 @@ const reasonOf = (error: unknown) => (error instanceof ExtractError ? error.mess
 
 function FileRows({ rows, onRemove }: { rows: Row[]; onRemove?: (id: string) => void }) {
   return (
-    <ul className="mt-3 max-h-[240px] space-y-1 overflow-y-auto text-[13px]">
+    <ul className={clsx(listClass, "shrink-0")}>
       {rows.map(({ id, name, state }) => (
-        <li key={id} className="flex items-center gap-2 rounded-md bg-sunken px-3 py-1.5">
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{name}</span>
+        <li key={id} className="flex min-h-14 items-center gap-2 py-1.5 pr-1.5 pl-4">
+          <span className="min-w-0 flex-1 leading-snug">
+            {name}
             <RowStatus state={state} />
           </span>
           {onRemove && state.step !== "saved" && (
-            <button type="button" aria-label={`${name} 빼기`} onClick={() => onRemove(id)} className="grid size-6 shrink-0 place-items-center rounded text-muted hover:bg-surface hover:text-ink">
-              <X className="size-3.5" />
-            </button>
+            <IconButton label={`${name} 빼기`} onClick={() => onRemove(id)}>
+              <X />
+            </IconButton>
           )}
         </li>
       ))}
@@ -239,29 +204,29 @@ function FileRows({ rows, onRemove }: { rows: Row[]; onRemove?: (id: string) => 
 }
 
 function RowStatus({ state }: { state: Row["state"] }) {
-  const line = "flex items-center gap-1 text-[12px]";
+  const line = "flex items-start gap-1.5 text-[14px] [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:stroke-[1.6]";
   if (state.step === "reading" || state.step === "saving")
     return (
       <span className={clsx(line, "text-muted")}>
-        <Loader2 className="size-3 animate-spin" /> {state.step === "reading" ? "글자를 읽는 중" : "저장하는 중"}
+        <Loader2 aria-hidden className="motion-safe:animate-spin" /> {state.step === "reading" ? "글자를 읽는 중" : "저장하는 중"}
       </span>
     );
   if (state.step === "saved")
     return (
       <span className={clsx(line, "text-ok")}>
-        <CircleCheck className="size-3" /> 저장함
+        <CircleCheck aria-hidden /> 저장함
       </span>
     );
   if (state.step === "refused" || state.error)
     return (
       <span className={clsx(line, "text-danger")}>
-        <CircleAlert className="size-3 shrink-0" /> {state.step === "refused" ? state.reason : state.error}
+        <CircleAlert aria-hidden /> {state.step === "refused" ? state.reason : state.error}
       </span>
     );
   const { total } = state.doc;
   return total > MAX_TEXT_CHARS ? (
     <span className={clsx(line, "text-warn")}>
-      <CircleAlert className="size-3 shrink-0" /> 글자가 많아 앞 {count(MAX_TEXT_CHARS)}자만 저장돼요 (전체 {count(total)}자). 모두 남기려면 나눠서 올려 주세요
+      <CircleAlert aria-hidden /> 글자가 많아 앞 {count(MAX_TEXT_CHARS)}자만 저장돼요 (전체 {count(total)}자). 모두 남기려면 나눠서 올려 주세요
     </span>
   ) : (
     <span className={clsx(line, "text-muted")}>글자 {count(total)}자</span>

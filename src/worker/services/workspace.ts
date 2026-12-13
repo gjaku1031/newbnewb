@@ -1,6 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { seoulNow } from "@/lib/today";
+import { NO_RUNNER, RUNNER_QUERY } from "../jobs/queue";
 
 /**
  * 작업공간 스냅샷 (GET /api/workspace) — 화면 전체가 쓰는 데이터를 한 번에.
@@ -97,6 +98,7 @@ const ONES = {
   morning: "select payload as j from briefings where kind = 'morning' order by date desc limit 1",
   evening: "select payload as j from briefings where kind = 'evening' order by date desc limit 1",
   reschedule: rows({ id: "id", createdAt: dt("at"), summary: "summary", items: "json(items)", appliedAt: dt("applied_at") }, "reschedule_proposals order by at desc limit 1"),
+  runner: RUNNER_QUERY,
   settings: rows({ morningTime: "morning_time", days: "json(days)" }, "user_settings where id = 1"),
   mcp: `select json_object('connections', count(distinct t.grant_id), 'lastUsedAt', max(t.last_used_at)) as j
     from oauth_tokens t join oauth_clients c on c.id = t.client_id where t.expires_at > strftime('%Y-%m-%d %H:%M:%f', 'now')`,
@@ -129,6 +131,7 @@ export async function loadWorkspace(d1: D1Database, claude: boolean): Promise<st
     briefing: `{"morning":${one.morning ?? null},"evening":${one.evening ?? null}}`,
     reschedule: one.reschedule ?? "null",
     claude: String(claude),
+    runner: one.runner ?? JSON.stringify(NO_RUNNER),
     mcp: one.mcp!,
     settings: one.settings ?? JSON.stringify(DEFAULT_SETTINGS),
   };

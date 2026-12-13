@@ -25,27 +25,59 @@ export function Card({ children, className, as: As = "div" }: { children: React.
   return <As className={clsx("rounded-card border border-line bg-surface", className)}>{children}</As>;
 }
 
-export function CardTitle({
-  children,
-  icon,
-  right,
-  className,
-}: {
-  children: React.ReactNode;
-  icon?: React.ReactNode;
-  right?: React.ReactNode;
-  className?: string;
-}) {
+/** 제목이 바깥에 붙는 묶음. 안에는 보통 listClass 목록이나 Card가 온다 */
+export function Group({ title, right, id, className, children }: { title: React.ReactNode; right?: React.ReactNode; id?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className={clsx("flex items-center justify-between gap-3 px-5 pt-4 pb-3", className)}>
-      <h2 className="flex items-center gap-2 text-[15px] font-medium text-muted">
-        {icon}
-        {children}
-      </h2>
-      {right}
-    </div>
+    <section id={id} className={clsx("flex flex-col gap-2.5", className)}>
+      <div className="flex min-h-6 items-center gap-2">
+        <h2 className="flex-1 text-[15px] leading-snug font-medium text-muted">{title}</h2>
+        {right}
+      </div>
+      {children}
+    </section>
   );
 }
+
+/** 눈에 띄어야 하는 알림 상자. title은 색 있는 굵은 첫 줄 */
+export function Note({
+  tone,
+  icon: Icon,
+  title,
+  right,
+  children,
+  ...rest
+}: { tone: "ok" | "warn" | "danger" | "accent"; icon?: LucideIcon; title?: React.ReactNode; right?: React.ReactNode } & Omit<React.HTMLAttributes<HTMLElement>, "title" | "className">) {
+  return (
+    <section
+      {...rest}
+      className={clsx(
+        "flex flex-col gap-2 rounded-btn px-4.5 py-4",
+        { ok: "bg-ok-soft", warn: "bg-warn-soft", danger: "bg-danger-soft", accent: "bg-accent-soft" }[tone],
+      )}
+    >
+      {title && (
+        <div className="flex items-center gap-2">
+          <strong className={clsx("flex min-w-0 flex-1 items-center gap-2 font-semibold", { ok: "text-ok", warn: "text-warn", danger: "text-danger", accent: "text-accent-ink" }[tone])}>
+            {Icon && <Icon aria-hidden className="size-5 shrink-0" strokeWidth={1.6} />}
+            {title}
+          </strong>
+          {right}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** 줄마다 선으로 나뉜 목록의 ul·ol */
+export const listClass = "overflow-hidden rounded-card border border-line bg-surface [&>li+li]:border-t [&>li+li]:border-line";
+/** 목록의 한 줄 (링크·버튼·글자) */
+export const rowClass = "flex min-h-14 w-full items-center gap-3.5 px-4.5 py-3 text-left -outline-offset-2 [a&]:hover:bg-sunken [button&]:hover:bg-sunken";
+/** 점으로 나열하는 짧은 글 */
+export const dotsClass =
+  "flex flex-col gap-2 [&>li]:relative [&>li]:pl-4 [&>li]:before:absolute [&>li]:before:top-[0.65em] [&>li]:before:left-0.5 [&>li]:before:size-[5px] [&>li]:before:rounded-full [&>li]:before:bg-muted";
+/** 작은 보조 글 */
+export const smallClass = "text-[14px] font-normal text-muted";
 
 /** primary: 화면에서 가장 중요한 일 하나. secondary: 그 밖의 버튼. ghost: 취소·더 보기처럼 조용한 것 */
 export function Button({
@@ -99,18 +131,20 @@ export function Seg<T extends string | number>({
   options,
   value,
   onChange,
+  disabled,
   className,
 }: {
   label: string;
   options: readonly (readonly [value: T, label: React.ReactNode])[];
   value: T;
   onChange: (value: T) => void;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
     <div role="group" aria-label={label} className={clsx(segClass, className)}>
       {options.map(([v, text]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={clsx(segItemClass(v === value), "min-h-10")}>
+        <button key={v} type="button" aria-pressed={v === value} disabled={disabled} onClick={() => onChange(v)} className={clsx(segItemClass(v === value), "min-h-10")}>
           {text}
         </button>
       ))}
@@ -242,35 +276,9 @@ export function ProgressBar({
   return (
     <div className={clsx("h-1.5 w-full overflow-hidden rounded-full bg-sunken", className)}>
       <div
-        className={clsx("h-full rounded-full transition-[width]", tone === "ok" || value === 100 ? "bg-ok" : "bg-accent")}
+        className={clsx("h-full rounded-full transition-[width]", tone === "ok" ? "bg-ok" : "bg-accent")}
         style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
       />
-    </div>
-  );
-}
-
-/** 원형 진척률 */
-export function ProgressRing({ value, size = 44, stroke = 4.5 }: { value: number; size?: number; stroke?: number }) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const done = value >= 100;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--sunken)" strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={done ? "var(--ok)" : "var(--accent)"}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - value / 100)}
-        />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-[11px] font-semibold tabular">{value}%</span>
     </div>
   );
 }

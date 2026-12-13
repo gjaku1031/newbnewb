@@ -27,5 +27,6 @@ export async function loadWorkspace(db: Exec): Promise<WorkspaceSnapshot> {
     listConnections(db),
   ]);
   const lastUsed = connections.map((c) => c.lastUsedAt).filter((x): x is string => !!x).sort().pop() ?? null;
-  return { version, now: seoulNow(), items, tags, wiki, memos, questions, cautions, briefing, reschedule, claude: claudeEnabled(), settings, mcp: { connections: connections.length, lastUsedAt: lastUsed } };
+  return { version, now: seoulNow(), items, tags, wiki, memos, questions, cautions, briefing, reschedule, runner: { state: "off", loginExpiresAt: null },
+    claude: claudeEnabled(), settings, mcp: { connections: connections.length, lastUsedAt: lastUsed } };
 }

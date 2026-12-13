@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { Button } from "@/components/ui";
 import { get } from "@/lib/api";
 import { seoulToday } from "@/lib/today";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
@@ -33,17 +34,16 @@ export function ExportWikiButton() {
   };
 
   return (
-    <span className="flex items-center gap-2">
-      {failed && <span className="text-[12.5px] text-danger">내보내지 못했어요</span>}
-      <button
-        type="button"
-        onClick={run}
-        disabled={busy}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken disabled:opacity-50"
-      >
-        <Download className="size-3.5" />
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {failed && (
+        <span role="alert" className="text-danger">
+          내보내지 못했어요
+        </span>
+      )}
+      <Button size="sm" onClick={run} disabled={busy}>
+        <Download />
         {busy ? "만드는 중…" : "내보내기"}
-      </button>
+      </Button>
     </span>
   );
 }

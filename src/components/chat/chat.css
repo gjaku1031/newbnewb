@@ -1,0 +1,137 @@
+/* 말풍선 챗봇. 여기에는 자리 잡기와 답의 모양만 있고, 나머지는 Tailwind로 그린다 */
+@layer components {
+  /* ───────── 버튼의 자리 ───────── */
+  .chat-button {
+    position: fixed;
+    z-index: 20;
+    right: 16px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    @media (width >= 43.75rem) {
+      right: 28px;
+    }
+    /* 공부 화면은 1000px부터 메뉴가 왼쪽으로 가서 아래가 빈다 */
+    @media (width >= 1000px) {
+      bottom: 28px;
+    }
+  }
+  /* newb 화면: 빠른 메모 버튼의 왼쪽 */
+  .chat-button.beside {
+    right: 84px;
+    @media (width >= 43.75rem) {
+      right: 96px;
+      bottom: 28px;
+    }
+  }
+  /* 공부 화면 아래에 알림 줄이 떠 있으면 그 위로 */
+  body:has(.study > .status) .chat-button:not(.placed) {
+    margin-bottom: 48px;
+  }
+  /* 문제 풀기: 폰은 '정답 확인' 줄의 오른쪽 끝에 들어가 선택지를 가리지 않는다. 넓은 화면은 문제 쪽 단의 구석 */
+  .chat-button.placed {
+    position: absolute;
+    right: 20px;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    @media (width >= 620px) {
+      right: max(28px, calc(50% - 320px));
+    }
+    @media (width >= 1000px) {
+      right: calc(100% + 24px);
+      bottom: 28px;
+    }
+  }
+  .study .foot:has(> .chat-button.placed) {
+    position: relative;
+    > .btn {
+      @media (width < 1000px) {
+        max-width: calc(100% - 68px);
+      }
+    }
+  }
+  @media (width >= 1000px) {
+    .study .solve:has(.chat-button.placed) > main {
+      padding-bottom: 100px;
+    }
+  }
+  body:has(.chat-button.placed) .chat-button:not(.placed) {
+    /* Tailwind의 grid가 뒤 층이라 이기지 않게 */
+    display: none !important;
+  }
+
+  /* ───────── 넓은 화면의 작은 창 ───────── */
+  .chat-window {
+    --from-bottom: max(96px, calc(var(--kb) + 12px));
+    position: fixed;
+    z-index: 40;
+    right: 28px;
+    bottom: var(--from-bottom);
+    width: 420px;
+    height: min(640px, calc(100dvh - var(--from-bottom) - 20px));
+  }
+  /* 쓰던 빠른 메모를 가리지 않게 그 왼쪽에 */
+  @media (width >= 60rem) {
+    body:has([role="dialog"][aria-label="빠른 메모"]) .chat-window {
+      right: 440px;
+    }
+  }
+
+  /* ───────── 답 ───────── */
+  .chat-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    h3 {
+      margin-top: 4px;
+      font-weight: 600;
+    }
+    strong {
+      font-weight: 600;
+    }
+    hr {
+      border-color: var(--line);
+    }
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    li {
+      display: flex;
+      gap: 8px;
+      > :first-child {
+        flex: none;
+        min-width: 12px;
+        color: var(--muted);
+      }
+      > :last-child {
+        min-width: 0;
+      }
+    }
+    li[data-deep] {
+      padding-left: 20px;
+    }
+    blockquote {
+      padding-left: 12px;
+      border-left: 2px solid var(--line-strong);
+      color: var(--muted);
+      white-space: pre-line;
+    }
+    code {
+      padding: 1px 5px;
+      border-radius: 6px;
+      background: var(--sunken);
+      font-size: 0.9em;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--sunken);
+      font-size: 14px;
+      code {
+        padding: 0;
+        background: none;
+        font-size: inherit;
+      }
+    }
+  }
+}

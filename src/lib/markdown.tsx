@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment } from "react";
-import { headingId, type TitleOf } from "@/lib/markdownText";
+import { headingId, plainText, type TitleOf } from "@/lib/markdownText";
 import { useTitleOf } from "@/components/workspace/hooks";
 
 export { extractHeadings } from "@/lib/markdownText";
@@ -22,10 +22,10 @@ function inline(text: string, keyBase: string, titleOf: TitleOf): React.ReactNod
     if (part.startsWith("[[") && part.endsWith("]]")) {
       const slug = part.slice(2, -2);
       const title = titleOf(slug);
-      // 아직 없는 페이지는 링크 없이 흐리게
+      // 아직 없는 페이지는 링크 없이
       if (!title)
         return (
-          <span key={key} className="text-faint" title="아직 없는 페이지">
+          <span key={key} className="text-muted" title="아직 없는 페이지">
             {slug}
           </span>
         );
@@ -39,8 +39,11 @@ function inline(text: string, keyBase: string, titleOf: TitleOf): React.ReactNod
   });
 }
 
-export function Markdown({ source, className }: { source: string; className?: string }) {
+/** tool: 문단마다 붙일 버튼 (줄 번호, 기호를 뺀 글). picked·active: 표시할 줄 */
+export function Markdown({ source, tool, picked, active }: { source: string; tool?: (line: number, text: string) => React.ReactNode; picked?: number | null; active?: number }) {
   const titleOf = useTitleOf();
+  const mark = (line: number) => ({ "data-line": line, "data-picked": line === picked || undefined, "data-active": line === active || undefined });
+  const toolFor = (line: number, text: string) => tool?.(line, plainText(text, titleOf).trim());
   const lines = source.split("\n");
   const blocks: React.ReactNode[] = [];
   let i = 0;
@@ -53,8 +56,9 @@ export function Markdown({ source, className }: { source: string; className?: st
     }
     if (line.startsWith("## ")) {
       blocks.push(
-        <h2 key={i} id={headingId(h++)} className="scroll-mt-6" data-line={i}>
+        <h2 key={i} id={headingId(h++)} className="scroll-mt-6" {...mark(i)}>
           {inline(line.slice(3), `h${i}`, titleOf)}
+          {toolFor(i, line.slice(3))}
         </h2>,
       );
       i++;
@@ -65,8 +69,9 @@ export function Markdown({ source, className }: { source: string; className?: st
       const from = i;
       while (i < lines.length && lines[i].startsWith("> ")) buf.push(lines[i++].slice(2));
       blocks.push(
-        <blockquote key={`q${i}`} data-line={from}>
+        <blockquote key={`q${i}`} {...mark(from)}>
           {inline(buf.join(" "), `q${i}`, titleOf)}
+          {toolFor(from, buf.join(" "))}
         </blockquote>,
       );
       continue;
@@ -78,8 +83,9 @@ export function Markdown({ source, className }: { source: string; className?: st
       blocks.push(
         <ul key={`u${i}`}>
           {items.map((t, k) => (
-            <li key={k} data-line={from + k}>
+            <li key={k} {...mark(from + k)}>
               {inline(t, `u${i}-${k}`, titleOf)}
+              {toolFor(from + k, t)}
             </li>
           ))}
         </ul>,
@@ -93,8 +99,9 @@ export function Markdown({ source, className }: { source: string; className?: st
       blocks.push(
         <ol key={`o${i}`}>
           {items.map((t, k) => (
-            <li key={k} data-line={from + k}>
+            <li key={k} {...mark(from + k)}>
               {inline(t, `o${i}-${k}`, titleOf)}
+              {toolFor(from + k, t)}
             </li>
           ))}
         </ol>,
@@ -102,11 +109,12 @@ export function Markdown({ source, className }: { source: string; className?: st
       continue;
     }
     blocks.push(
-      <p key={i} data-line={i}>
+      <p key={i} {...mark(i)}>
         {inline(line, `p${i}`, titleOf)}
+        {toolFor(i, line)}
       </p>,
     );
     i++;
   }
-  return <div className={className ?? "prose-wiki"}>{blocks}</div>;
+  return <div className="prose-wiki">{blocks}</div>;
 }

@@ -54,13 +54,6 @@
 
   /* 폰 자판이 가린 높이 (Sheet가 채운다) */
   --kb: 0px;
-
-  /* 옮기는 동안만: 아직 새 값으로 바꾸지 않은 화면이 쓴다 */
-  --faint: var(--muted);
-  --info: var(--accent-ink);
-  --info-soft: var(--accent-soft);
-  --shadow-card: none;
-  --shadow-pop: none;
 }
 
 @theme inline {
@@ -72,7 +65,6 @@
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
-  --color-faint: var(--faint);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
@@ -86,10 +78,6 @@
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
-  --color-info: var(--info);
-  --color-info-soft: var(--info-soft);
-  --shadow-card: var(--shadow-card);
-  --shadow-pop: var(--shadow-pop);
   --font-sans: var(--sans);
   --font-serif: var(--serif);
 
@@ -175,74 +163,100 @@
   scrollbar-color: var(--line-strong) transparent;
 }
 
-/* 태그처럼 사용자가 고른 색을 --tone으로 받아 쓰는 조각 */
-.tone-chip {
-  color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 12%, transparent);
-}
-.tone-dot {
-  background: var(--tone);
-}
-.tone-bar {
-  border-left: 3px solid var(--tone);
-  background: color-mix(in srgb, var(--tone) 10%, var(--surface));
-}
-@media (prefers-color-scheme: dark) {
-  .tone-bar {
-    background: color-mix(in srgb, var(--tone) 20%, var(--surface));
+/* 위키 본문 (lib/markdown.tsx) */
+.prose-wiki {
+  font-size: 1.06em;
+  line-height: 1.8;
+  /* 문단·목록 한 줄: 가리키면 바탕이 생기고 '주석' 버튼이 나온다 */
+  :where([data-line]) {
+    position: relative;
+    margin-inline: -12px;
+    padding: 5px 12px;
+    border-radius: 10px;
+  }
+  h2 {
+    margin: 26px -12px 6px;
+    padding-block: 3px;
+    font: 500 21px/1.35 var(--serif);
+  }
+  & > h2:first-child {
+    margin-top: 0;
+  }
+  blockquote {
+    padding-left: 24px;
+    font-family: var(--serif);
+  }
+  ol {
+    counter-reset: n;
+  }
+  li {
+    padding-left: 34px;
+    &::before {
+      position: absolute;
+      left: 13px;
+      color: var(--muted);
+      content: "·";
+    }
+  }
+  ol > li {
+    counter-increment: n;
+    &::before {
+      content: counter(n);
+    }
+  }
+  strong {
+    font-weight: 600;
+  }
+  code {
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--sunken);
+    font: 500 0.88em/1.5 ui-monospace, Menlo, monospace;
+  }
+  a {
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .comment-here {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    display: flex;
+    min-height: 36px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+    font: 500 14px/1 var(--sans);
+    opacity: 0;
+    pointer-events: none;
+    user-select: none;
+    translate: 0 -50%;
+  }
+  [data-active] {
+    background: var(--accent-soft);
+  }
+  [data-picked] {
+    background: var(--sunken);
+  }
+  [data-picked] .comment-here,
+  .comment-here:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
-.tone-text {
-  color: var(--tone);
-}
-
-/* 위키 본문 (간단한 마크다운 렌더 결과) */
-.prose-wiki h2 {
-  font-size: 1.05rem;
-  font-weight: 650;
-  margin: 1.6rem 0 0.6rem;
-}
-.prose-wiki h2:first-child {
-  margin-top: 0;
-}
-.prose-wiki p {
-  margin: 0.5rem 0;
-  line-height: 1.75;
-}
-.prose-wiki ul,
-.prose-wiki ol {
-  margin: 0.5rem 0;
-  padding-left: 1.3rem;
-  line-height: 1.75;
-}
-.prose-wiki ul { list-style: disc; }
-.prose-wiki ol { list-style: decimal; }
-.prose-wiki li::marker { color: var(--faint); }
-.prose-wiki blockquote {
-  margin: 0.8rem 0;
-  padding: 0.6rem 0.9rem;
-  border-left: 3px solid var(--accent);
-  background: var(--accent-soft);
-  border-radius: 0 8px 8px 0;
-  color: var(--ink);
-}
-.prose-wiki code {
-  font-size: 0.85em;
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-  background: var(--sunken);
-}
-.prose-wiki strong { font-weight: 650; }
-.prose-wiki a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-
-/* 여러 날 일정 막대 배경 */
-.tone-chip-soft {
-  background: color-mix(in srgb, var(--tone) 14%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 22%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  .tone-chip-soft {
-    background: color-mix(in srgb, var(--tone) 26%, var(--surface));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 40%, transparent);
+@media (hover: hover) {
+  .prose-wiki [data-line]:has(.comment-here):hover {
+    background: var(--sunken);
+    & code {
+      background: var(--surface);
+    }
+    & .comment-here {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 }

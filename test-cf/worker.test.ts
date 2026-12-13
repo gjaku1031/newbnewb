@@ -136,7 +136,7 @@ describe("로그인 → 저장 → 다시 읽기", () => {
     expect((await c.call("/api/rpc/saveItem", [item], { Origin: "https://evil.example" })).status).toBe(403);
     expect((await c.call("/api/rpc/saveItem", [item], { "Content-Type": "text/plain" })).status).toBe(415);
     expect((await c.call("/api/rpc/saveItem", [{ ...item, due: "2026-02-31" }])).status).toBe(400);
-    expect((await c.call("/api/rpc/addMemo", [{ id: "m1", text: "x" }])).status).toBe(501);
+    expect((await c.call("/api/rpc/requestClaudeEdit", ["weekly-report"])).status).toBe(501);
     expect((await c.call("/api/rpc/constructor", [])).status).toBe(501);
   });
 });

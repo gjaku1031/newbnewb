@@ -7,7 +7,7 @@ export interface PageContent {
   body: string;
 }
 
-/** reviewing = Claude 검토 중, pending = 모순 있어 확인 대기, applied = 반영됨, cancelled = 취소 */
+/** reviewing = Claude 검토 중, pending = 확인 대기(모순이 있음. conflicts가 비었으면 검토를 안 함), applied = 반영됨, cancelled = 취소 */
 export type RevisionStatus = "reviewing" | "pending" | "applied" | "cancelled";
 
 export type RevisionAuthor = "me" | "claude";

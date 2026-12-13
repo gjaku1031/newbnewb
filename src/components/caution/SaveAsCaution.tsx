@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import type { QuestionRecord } from "@/lib/types";
 import { addCaution, useCautions } from "@/lib/cautionStore";
-import { Button } from "@/components/ui";
+import { Button, buttonClass } from "@/components/ui";
 
 /** 질문 기록 → 주의할 점으로 남기기 (이미 남겼으면 바로가기) */
 export function SaveAsCaution({ q }: { q: QuestionRecord }) {
@@ -13,9 +13,9 @@ export function SaveAsCaution({ q }: { q: QuestionRecord }) {
     return (
       <Link
         href={`/wiki/cautions#${saved.id}`}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-warn-soft px-2.5 text-[13px] font-medium text-warn hover:brightness-[0.98]"
+        className={buttonClass({ variant: "ghost", size: "sm" })}
       >
-        <ShieldAlert className="size-3.5" /> 주의할 점에 있음
+        <ShieldAlert /> 주의할 점에 있음
       </Link>
     );
   }
@@ -35,7 +35,7 @@ export function SaveAsCaution({ q }: { q: QuestionRecord }) {
         })
       }
     >
-      <ShieldAlert className="size-3.5" /> 주의할 점으로 남기기
+      <ShieldAlert /> 주의할 점으로 남기기
     </Button>
   );
 }

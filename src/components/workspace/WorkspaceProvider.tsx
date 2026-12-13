@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { IconButton } from "@/components/ui";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { SnapshotContext, checkServerWork, clearSaveError, refresh, seed, useSaveError } from "./store";
 
@@ -48,12 +49,12 @@ function SaveErrorBanner() {
   return (
     <div
       role="alert"
-      className="fixed inset-x-4 bottom-4 z-[60] mx-auto flex max-w-[420px] items-center gap-3 rounded-xl border border-danger/30 bg-surface px-4 py-3 text-[13.5px] shadow-pop"
+      className="fixed inset-x-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-[420px] items-center gap-2 rounded-btn border border-danger bg-danger-soft py-2 pr-2 pl-4.5 text-[15px] md:bottom-9"
     >
       <span className="min-w-0 flex-1 text-danger">{error}</span>
-      <button aria-label="닫기" onClick={clearSaveError} className="grid size-7 place-items-center rounded-md text-muted hover:bg-sunken">
-        <X className="size-4" />
-      </button>
+      <IconButton label="닫기" onClick={clearSaveError}>
+        <X />
+      </IconButton>
     </div>
   );
 }

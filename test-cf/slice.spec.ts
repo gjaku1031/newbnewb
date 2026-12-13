@@ -69,9 +69,12 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
 
   await page.goto(`${server.origin}/settings`);
   await expect(page.getByRole("listitem").filter({ hasText: "지금 이 로그인" })).toHaveCount(1);
-  await expect(page.getByText("API 키 없음")).toBeVisible();
+  await expect(page.getByText("준비 중", { exact: true })).toBeVisible();
   await shot(page, "4-설정");
-  await page.getByRole("button", { name: "로그아웃" }).click();
+  // 화면에는 로그아웃이 없다. 로그인이 끝난 것은 남겨 둔 API로 만든다
+  await expect(page.getByRole("button", { name: "로그아웃" })).toHaveCount(0);
+  expect(await page.evaluate(async () => (await fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status)).toBe(200);
+  await page.reload();
   await expect(page.getByRole("button", { name: "Passkey로 로그인" })).toBeVisible();
   expect((await page.request.get(`${server.origin}/api/workspace`)).status()).toBe(401);
 

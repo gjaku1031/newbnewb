@@ -1,11 +1,13 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ApiError, get } from "@/lib/api";
+import { useRecordTrail } from "@/lib/trail";
 import type { Role } from "@/lib/role";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { isStudyPath, RoleContext } from "@/components/ModeToggle";
+import { Chat } from "@/components/chat/Chat";
 import { SignedOut } from "@/components/auth/SignedOut";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { AppShell } from "@/components/shell/AppShell";
@@ -46,6 +48,7 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
   const [me, load] = useLoad<{ user: { role: Role } }>("auth/me");
   const pathname = usePathname();
   const router = useRouter();
+  useRecordTrail(`${pathname}?${useSearchParams()}`);
   const lost = me.at === "ready" && me.value.user.role !== "owner" && !isStudyPath(pathname);
   useEffect(() => {
     if (lost) router.replace("/study");
@@ -56,7 +59,10 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
   if (me.at === "failed") return <LoadFailed onRetry={load} />;
   return (
     <RoleContext value={me.value.user.role}>
-      {isStudyPath(pathname) ? children : <Workspace onSignedOut={load}>{children}</Workspace>}
+      {/* 일과 공부를 오가도 대화와 받던 답이 이어지게 바깥에 하나만 둔다 */}
+      <Chat who={me.value.user.role} beside={!isStudyPath(pathname)}>
+        {isStudyPath(pathname) ? children : <Workspace onSignedOut={load}>{children}</Workspace>}
+      </Chat>
     </RoleContext>
   );
 }

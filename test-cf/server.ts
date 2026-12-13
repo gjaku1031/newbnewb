@@ -94,6 +94,12 @@ export async function startServer(preferredPort: number, { seed = 0, prepare, ar
 
 export type Server = Awaited<ReturnType<typeof startServer>>;
 
+/**
+ * 연결을 매번 새로 연다. invite()처럼 동기로 도는 명령이 이 프로세스를 10초 넘게 세우면(서버가 바쁠 때),
+ * 그사이 서버가 닫은 연결을 모르고 다시 써서 "other side closed"로 실패한다.
+ */
+export const FRESH = { Connection: "close" };
+
 /** 브라우저처럼 쿠키와 Origin을 보내는 클라이언트 */
 export function client(origin: string) {
   let cookie = "";
@@ -104,7 +110,7 @@ export function client(origin: string) {
     async call(path: string, body?: unknown, headers: Record<string, string> = {}) {
       const res = await fetch(`${origin}${path}`, {
         method: body === undefined ? "GET" : "POST",
-        headers: { ...(body === undefined ? {} : { "Content-Type": "application/json", Origin: origin }), ...(cookie ? { Cookie: cookie } : {}), ...headers },
+        headers: { ...FRESH, ...(body === undefined ? {} : { "Content-Type": "application/json", Origin: origin }), ...(cookie ? { Cookie: cookie } : {}), ...headers },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "manual",
       });

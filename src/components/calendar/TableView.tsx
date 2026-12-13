@@ -4,34 +4,37 @@ import { useState } from "react";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import type { Item } from "@/lib/types";
-import {
-  PRIORITY_ORDER,
-  STATUSES,
-  displayKind,
-  progress,
-  type Tag,
-} from "@/lib/items";
+import { displayKind, PRIORITY_ORDER, progress, STATUSES, type Tag } from "@/lib/items";
+import { fmt } from "@/lib/date";
 import { Dropdown } from "@/components/Dropdown";
+import { Due } from "@/components/item/fields";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS } from "@/components/item/options";
-import { ItemTagChip, KindTag, PriorityBadge, StatusBadge } from "@/components/ui";
-import { dueLabel, dueTone, fmt } from "@/lib/date";
+import { IconButton, ItemTagChip, KindTag, listClass, PriorityBadge, ProgressBar, rowClass, StatusBadge } from "@/components/ui";
+import { usePhone } from "@/components/usePhone";
+import { asCal, endDay, isMultiDay, isPlaced, shortDate, startDay } from "./model";
 
-type SortKey = "title" | "kind" | "status" | "priority" | "date" | "due" | "progress";
+const COLUMNS = [
+  ["title", "이름"],
+  ["kind", "유형"],
+  ["status", "진행"],
+  ["priority", "우선순위"],
+  ["date", "날짜"],
+  ["due", "마감"],
+  ["progress", "달성률"],
+] as const;
+type SortKey = (typeof COLUMNS)[number][0];
 
 const KIND_ORDER = { event: 0, simple: 1, task: 2 } as const;
 
-const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
-
-function dateText(i: Item) {
-  if (!i.start) return null;
-  const s = i.start.slice(0, 10);
-  const e = (i.end ?? i.start).slice(0, 10);
-  if (e > s) return `${md(s)} – ${md(e)}`;
-  if (i.allDay) return `${fmt(s, "M/d (EEE)")} 종일`;
-  return `${fmt(s, "M/d (EEE)")} ${i.start.slice(11, 16)}–${(i.end ?? i.start).slice(11, 16)}`;
+function dateText(item: Item) {
+  if (!isPlaced(item)) return "미배치";
+  const i = asCal(item);
+  if (isMultiDay(i)) return `${shortDate(startDay(i))}–${shortDate(endDay(i))}`;
+  const day = fmt(startDay(i), "M/d (EEE)");
+  return i.allDay ? `${day} 종일` : `${day} ${i.start.slice(11, 16)}–${i.end.slice(11, 16)}`;
 }
 
-/** 노션 데이터베이스(표) 보기 — 월별 */
+/** 표 보기 — 월별. 폰에서는 한 줄에 한 항목씩. 진행과 우선순위는 여기서 바로 바꾼다 */
 export function TableView({
   items,
   tags,
@@ -47,7 +50,10 @@ export function TableView({
   onUpdate: (id: string, fn: (i: Item) => Item) => void;
   onCreate: () => void;
 }) {
+  const phone = usePhone();
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "date", dir: 1 });
+  const turn = () => setSort((s) => ({ ...s, dir: s.dir === 1 ? -1 : 1 }));
+  const Arrow = sort.dir === 1 ? ArrowUp : ArrowDown;
 
   const val = (i: Item, key: SortKey): string | number => {
     switch (key) {
@@ -75,138 +81,135 @@ export function TableView({
     return c * sort.dir || (a.start ?? "").localeCompare(b.start ?? "");
   });
 
-  const head = (key: SortKey, label: string, className?: string) => (
-    <th className={clsx("px-3 py-2 text-left font-medium", className)}>
+  const cells = (i: Item) => ({
+    title: (
       <button
         type="button"
-        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
-        className={clsx("inline-flex items-center gap-1 hover:text-ink", sort.key === key && "text-ink")}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect(i.id);
+        }}
+        className={clsx("text-left font-medium", i.status === "done" && "text-muted line-through decoration-1")}
       >
-        {label}
-        {sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+        {i.title}
       </button>
-    </th>
-  );
+    ),
+    status: i.kind === "task" && (
+      <Dropdown variant="bare" label="진행 바꾸기" value={i.status} options={STATUS_OPTIONS} onChange={(status) => onUpdate(i.id, (x) => ({ ...x, status }))}>
+        {i.status ? <StatusBadge status={i.status} /> : "—"}
+      </Dropdown>
+    ),
+    priority: i.kind === "task" && (
+      <Dropdown variant="bare" label="우선순위 바꾸기" value={i.priority} options={PRIORITY_OPTIONS} onChange={(priority) => onUpdate(i.id, (x) => ({ ...x, priority }))}>
+        {i.priority ? <PriorityBadge p={i.priority} /> : "—"}
+      </Dropdown>
+    ),
+    due: i.due && (
+      <>
+        {fmt(i.due, "M/d (EEE)")} {i.status !== "done" && <Due date={i.due} />}
+      </>
+    ),
+    tags: i.tags.flatMap((id) => tags.filter((t) => t.id === id)).map((t) => <ItemTagChip key={t.id} label={t.label} color={t.color} />),
+    progress: i.subItems.length > 0 && (
+      <span className="flex items-center gap-2.5 text-[14px] whitespace-nowrap text-muted tabular">
+        <ProgressBar value={progress(i) ?? 0} className="md:w-16" />
+        {i.subItems.filter((s) => s.done).length}/{i.subItems.length}
+      </span>
+    ),
+  });
 
   const newRow = (
-    <button
-      type="button"
-      onClick={onCreate}
-      className="flex w-full items-center gap-1.5 px-4 py-2.5 text-left text-[13.5px] text-faint hover:bg-sunken/60 hover:text-ink"
-    >
-      <Plus className="size-4" /> 새 항목
+    <button type="button" onClick={onCreate} className={clsx(rowClass, "border-t border-line text-muted")}>
+      <Plus aria-hidden className="size-5" strokeWidth={1.6} /> 새 항목
     </button>
   );
 
-  if (rows.length === 0) {
+  if (rows.length === 0)
     return (
-      <div>
-        <div className="px-6 py-12 text-center text-[13.5px] text-muted">이번 달 항목이 없어요</div>
-        <div className="border-t border-line">{newRow}</div>
+      <div className={listClass}>
+        <p className={clsx(rowClass, "text-muted")}>이번 달 항목이 없어요</p>
+        {newRow}
       </div>
     );
-  }
 
+  if (phone)
+    return (
+      <section className="flex flex-col gap-2.5">
+        <div className="flex items-center gap-2">
+          <h2 className="flex-1 text-[15px] font-medium text-muted">{rows.length}개</h2>
+          <Dropdown variant="bare" label="정렬" options={COLUMNS.map(([key, label]) => [key, `${label}순`] as const)} value={sort.key} onChange={(key) => setSort((s) => ({ ...s, key }))} />
+          <IconButton label={sort.dir === 1 ? "내림차순으로" : "오름차순으로"} onClick={turn}>
+            <Arrow />
+          </IconButton>
+        </div>
+        <ul className={listClass}>
+          {rows.map((i) => {
+            const c = cells(i);
+            return (
+              <li key={i.id} className="flex flex-col gap-1 px-4 pt-3 pb-2">
+                {c.title}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-muted">
+                  <KindTag kind={displayKind(i)} />
+                  <span>{dateText(i)}</span>
+                  {c.due && <span>마감 {c.due}</span>}
+                  {c.tags}
+                </div>
+                {i.kind === "task" && (
+                  <div className="flex items-center gap-3.5">
+                    {c.status}
+                    {c.priority}
+                    <span className="flex-1">{c.progress}</span>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+
+  const head = ([key, label]: (typeof COLUMNS)[number]) => (
+    <th key={key} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className="px-2.5 first:pl-4.5">
+      <button type="button" onClick={() => (sort.key === key ? turn() : setSort({ key, dir: 1 }))} className="inline-flex min-h-10 items-center gap-1 hover:text-ink">
+        {label}
+        {sort.key === key && <Arrow aria-hidden className="size-[15px]" strokeWidth={1.6} />}
+      </button>
+    </th>
+  );
+  const cell = "h-13 px-2.5 py-1 whitespace-nowrap";
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[980px] border-collapse text-[13.5px]">
+    <div className="overflow-x-auto rounded-card border border-line bg-surface">
+      <table className="w-full border-collapse text-left text-[15px]">
         <thead>
-          <tr className="border-b border-line text-[12.5px] text-muted">
-            {head("title", "이름", "w-[34%] pl-4")}
-            {head("kind", "유형")}
-            {head("status", "진행")}
-            {head("priority", "우선순위")}
-            {head("date", "날짜")}
-            {head("due", "마감")}
-            <th className="px-3 py-2 text-left font-medium">태그</th>
-            {head("progress", "달성률", "pr-4")}
+          <tr className="h-11.5 whitespace-nowrap text-muted [&>th]:font-normal">
+            {COLUMNS.slice(0, 6).map(head)}
+            <th className="px-2.5">태그</th>
+            {head(COLUMNS[6])}
           </tr>
         </thead>
         <tbody>
           {rows.map((i) => {
-            const isTask = i.kind === "task";
-            const done = isTask && i.status === "done";
-            const pct = progress(i);
-            const hasSubs = i.subItems.length > 0;
-            const date = dateText(i);
+            const c = cells(i);
             return (
-              <tr
-                key={i.id}
-                onClick={() => onSelect(i.id)}
-                className={clsx(
-                  "cursor-pointer border-b border-line last:border-b-0 hover:bg-sunken/60",
-                  selection === i.id && "bg-accent-soft/60",
-                )}
-              >
-                <td className="py-2.5 pr-3 pl-4">
-                  <span className={clsx("font-medium", done && "text-muted line-through")}>{i.title}</span>
-                </td>
-                <td className="px-3 py-2.5">
+              <tr key={i.id} onClick={() => onSelect(i.id)} className={clsx("cursor-pointer border-t border-line", selection === i.id ? "bg-accent-soft" : "hover:bg-sunken/55")}>
+                <td className="h-13 min-w-[230px] py-1 pr-2.5 pl-4.5">{c.title}</td>
+                <td className={cell}>
                   <KindTag kind={displayKind(i)} />
                 </td>
-                <td className="px-3 py-2.5">
-                  {isTask && (
-                    <Dropdown variant="bare" label="진행 바꾸기" value={i.status} options={STATUS_OPTIONS} onChange={(status) => onUpdate(i.id, (x) => ({ ...x, status }))}>
-                      {i.status ? <StatusBadge status={i.status} /> : "—"}
-                    </Dropdown>
-                  )}
+                <td className={cell}>{c.status}</td>
+                <td className={cell}>{c.priority}</td>
+                <td className={clsx(cell, !i.start && "text-muted")}>{dateText(i)}</td>
+                <td className={cell}>{c.due}</td>
+                <td className={cell}>
+                  <span className="flex gap-2">{c.tags}</span>
                 </td>
-                <td className="px-3 py-2.5">
-                  {isTask && (
-                    <Dropdown variant="bare" label="우선순위 바꾸기" value={i.priority} options={PRIORITY_OPTIONS} onChange={(priority) => onUpdate(i.id, (x) => ({ ...x, priority }))}>
-                      {i.priority ? <PriorityBadge p={i.priority} /> : "—"}
-                    </Dropdown>
-                  )}
-                </td>
-                <td className="px-3 py-2.5 whitespace-nowrap text-muted tabular">
-                  {date ?? <span className="text-faint">미배치</span>}
-                </td>
-                <td className="px-3 py-2.5 whitespace-nowrap tabular">
-                  {i.due ? (
-                    <>
-                      <span className="text-muted">{fmt(i.due, "M/d (EEE)")}</span>
-                      {!done && (
-                        <span
-                          className={clsx(
-                            "ml-1.5 text-[12px] font-medium",
-                            dueTone(i.due) === "danger" ? "text-danger" : dueTone(i.due) === "warn" ? "text-warn" : "text-faint",
-                          )}
-                        >
-                          {dueLabel(i.due)}
-                        </span>
-                      )}
-                    </>
-                  ) : null}
-                </td>
-                <td className="px-3 py-2.5">
-                  <span className="flex flex-wrap gap-1">
-                    {i.tags.map((id) => {
-                      const t = tags.find((x) => x.id === id);
-                      return t ? <ItemTagChip key={id} label={t.label} color={t.color} /> : null;
-                    })}
-                  </span>
-                </td>
-                <td className="py-2.5 pr-4 pl-3">
-                  {isTask && hasSubs && pct !== null && (
-                    <span className="flex items-center gap-2">
-                      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken">
-                        <span
-                          className={clsx("block h-full rounded-full", pct === 100 ? "bg-ok" : "bg-accent")}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </span>
-                      <span className="text-[12px] text-muted tabular">
-                        {i.subItems.filter((s) => s.done).length}/{i.subItems.length}
-                      </span>
-                    </span>
-                  )}
-                </td>
+                <td className={cell}>{c.progress}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <div className="border-t border-line">{newRow}</div>
+      {newRow}
     </div>
   );
 }
