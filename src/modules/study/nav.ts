@@ -111,7 +111,9 @@ export const leave = () => trail && trail.length > 1 && move(trail.slice(0, -1))
 
 /** 들어온 곳을 모르고 연 화면의 윗단계를 나중에 알았을 때 끼워 넣는다 */
 export function under(parents: Trail) {
-  if (!trail || landing || !read()?.guessed) return;
+  const entry = read();
+  // 뒤로 간 직후에는 기록이 먼저 바뀌고 화면은 아직 그 전 것일 수 있다. 그때 적으면 떠난 화면이 되살아난다
+  if (!trail || landing || !entry?.guessed || entry.trail.join() !== trail.join()) return;
   const path = [HOME, ...parents, trail.at(-1)!];
   lay(path, 1);
   show(path);
