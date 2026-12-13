@@ -691,6 +691,36 @@
     .ln[data-open="true"] {
       background: var(--accent-soft);
     }
+    /* 내가 더한 설명. 책에서 온 글과 구별되게 점선 상자 안에 */
+    .add {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 10px 0 4px;
+      padding: 12px 14px;
+      border: 1px dashed var(--line-strong);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 17px;
+      line-height: 1.65;
+      p {
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+      }
+      small {
+        color: var(--accent-ink);
+      }
+      .from {
+        color: var(--muted);
+      }
+      > textarea {
+        margin: 6px 0;
+      }
+      .ic {
+        margin: -10px -12px -10px 0;
+      }
+    }
     .qs {
       display: flex;
       flex-wrap: wrap;

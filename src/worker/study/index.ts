@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { ROLES } from "@/lib/role";
-import { DONT_KNOW } from "@/modules/study/types";
+import { ADD_MAX, DONT_KNOW } from "@/modules/study/types";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { QuestionId } from "./ids";
-import { cancelPlan, favorites, finishStep, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startPlan, startSession } from "./service";
+import { addAddition, cancelPlan, editAddition, favorites, finishStep, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startPlan, startSession } from "./service";
 
 /**
  * 공부 모듈의 API (/api/study/*).
@@ -45,6 +45,15 @@ const SaveAnswer = z.object({
 const Memo = z.object({ subject: Subject, chapter: Chapter, line: z.string().min(1).max(40), text: z.string().trim().max(2000) });
 const Step = z.object({ subject: Subject, chapter: Chapter, kind: z.enum(["note", "quiz"]) });
 const Toggle = z.object({ questionId: QuestionId, on: z.boolean() });
+const Add = z
+  .object({
+    id: z.uuid(),
+    to: z.union([z.object({ subject: Subject, chapter: Chapter }).strict(), z.object({ questionId: QuestionId }).strict()]),
+    line: z.object({ id: z.string().min(1).max(40), text: z.string().min(1).max(2000) }).strict().nullable(),
+    text: z.string().trim().min(1).max(ADD_MAX),
+  })
+  .strict();
+const EditAdd = z.object({ id: z.uuid(), text: z.string().trim().max(ADD_MAX) }).strict();
 /** 한 번에 받는 문제 수. 화면은 푸는 만큼 나눠 받는다 */
 const Batch = z.array(QuestionId).min(1).max(20);
 
@@ -76,6 +85,10 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
       return json(await finishStep(db, who, Step.parse(await body())));
     case "POST memos":
       return json(await saveMemo(db, who, Memo.parse(await body())));
+    case "POST adds":
+      return json(await addAddition(db, who, Add.parse(await body())));
+    case "POST adds/edit":
+      return json(await editAddition(db, who, EditAdd.parse(await body())));
     case "POST favorites": {
       const { questionId, on } = Toggle.parse(await body());
       return json(await setFavorite(db, who, questionId, on));

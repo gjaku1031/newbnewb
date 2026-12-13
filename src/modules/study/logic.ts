@@ -1,4 +1,4 @@
-import type { Chapter, Freq, Scope, Subject } from "./types";
+import type { Addition, Chapter, Freq, Scope, Subject } from "./types";
 
 /** 화면의 계산 (DOM과 서버를 모르는 것만) */
 
@@ -74,3 +74,24 @@ export function bookLines(explanation: string, order: number[]) {
 
 /** "24-06-06" → "24회 6번" */
 export const roundOf = (id: string) => `${Number(id.slice(0, 2))}회 ${Number(id.slice(6))}번`;
+
+/* ───────── 내가 더한 설명 ───────── */
+
+/** 강조와 각주 표시를 걷어 낸 글 */
+export const plain = (text: string) => text.replace(/==(.+?)==/g, "$1").replace(/\[\[\w+\]\]/g, "");
+
+/**
+ * 더한 설명이 지금 어느 줄 아래에 오는지. 노트를 다시 만들면 줄 번호가 밀리므로 글이 같은 줄을 찾는다.
+ * 글이 바뀌었거나 없어졌으면 rest(맨 끝)로 보낸다 — 번호만 같은 엉뚱한 줄에 붙이지 않는다.
+ */
+export function placeAdds(adds: Addition[], lines: { id: string; text: string }[]) {
+  const at: Record<string, Addition[]> = {};
+  const rest: Addition[] = [];
+  for (const add of adds) {
+    const same = add.lineText === null ? [] : lines.filter((l) => plain(l.text) === plain(add.lineText!));
+    const line = same.find((l) => l.id === add.line) ?? (same.length === 1 ? same[0] : undefined);
+    if (line) (at[line.id] ??= []).push(add);
+    else rest.push(add);
+  }
+  return { at, rest };
+}

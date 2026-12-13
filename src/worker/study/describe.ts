@@ -1,5 +1,5 @@
-import { bookLines, renumber, roundOf } from "@/modules/study/logic";
-import { DONT_KNOW, type Cite, type Question } from "@/modules/study/types";
+import { bookLines, placeAdds, plain, renumber, roundOf } from "@/modules/study/logic";
+import { DONT_KNOW, type Cite, type NotePage, type Question } from "@/modules/study/types";
 
 /**
  * 지금 보는 문제를 말풍선 챗봇이 읽을 글로 (src/worker/chat.ts). 선택지 번호는 모두 화면에 놓인 순서다.
@@ -20,9 +20,31 @@ export function describeQuestion(q: Question, order: number[], picked: number | 
     }
     parts.push(`# 책에 실린 해설\n${bookLines(q.explanation, order).join("\n")}`);
     for (const n of q.notices) parts.push(n.kind === "error" ? `# 책의 오류\n책에는: ${renumber(n.book, order)}\n맞는 내용: ${renumber(n.right, order)}` : `# ${n.title}\n${renumber(n.text, order)}`);
+    if (q.adds.length) {
+      const { at, rest } = placeAdds(q.adds, q.choices.map((text, i) => ({ id: `${i}`, text })));
+      parts.push(`# 사용자가 전에 더한 설명\n${[...order.flatMap((choice) => (at[choice] ?? []).map((a) => `${place(choice)} 선택지 아래: ${a.text}`)), ...rest.map((a) => `해설 끝: ${a.text}`)].join("\n")}`);
+    }
   }
-  // 화면의 표시를 걷어 낸다: ==강조==, [[각주]]
-  return parts.join("\n\n").replace(/==(.+?)==/g, "$1").replace(/\[\[(\w+)\]\]/g, "[$1]");
+  return unmark(parts.join("\n\n"));
 }
 
+/** 화면의 표시를 걷어 낸다: ==강조==, [[각주]] */
+const unmark = (text: string) => text.replace(/==(.+?)==/g, "$1").replace(/\[\[(\w+)\]\]/g, "[$1]");
+
 const citeText = ({ lines = [], head, rows = [] }: Cite) => [...lines, ...[...(head ? [head] : []), ...rows].map((cells) => cells.join(" | "))].join("\n");
+
+/** 지금 보는 정리 노트를 챗봇이 읽을 글로. 줄 앞의 [l5]는 설명을 넣을 자리를 고를 때 쓰는 번호. line: 사용자가 누른 줄 */
+export function describeNote(title: string, { note, adds }: NotePage, line: string | null): string {
+  const { at, rest } = placeAdds(adds, note.lines.filter((l) => l.kind === "text"));
+  const mine = (text: string) => `(사용자가 전에 더한 설명) ${text}`;
+  const parts = note.lines.flatMap((l) => {
+    if (l.kind === "title") return [`\n## ${l.text}`];
+    if (l.kind === "cite") return [`책 발췌, ${note.cites[l.cite].book} ${note.cites[l.cite].page}쪽:\n${unmark(citeText(note.cites[l.cite]))}`];
+    if (l.kind === "error") return [`책 오류 주의: ${plain(l.text)}`];
+    return [`[${l.id}] ${plain(l.text)}`, ...(at[l.id] ?? []).map((a) => mine(a.text))];
+  });
+  parts.push(...rest.map((a) => mine(a.text)));
+  const pressed = note.lines.find((l) => l.kind === "text" && l.id === line);
+  if (pressed?.kind === "text") parts.push(`\n# 사용자가 지금 누른 줄\n[${pressed.id}] ${plain(pressed.text)}`);
+  return `${title} 정리 노트\n${parts.join("\n")}`;
+}

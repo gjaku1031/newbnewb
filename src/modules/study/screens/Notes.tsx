@@ -1,13 +1,15 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChatButton, useSeen } from "@/components/chat/Chat";
 import { buttonClass } from "@/components/ui";
-import { api, reason } from "../client";
-import { roundOf } from "../logic";
+import { Added } from "../Added";
+import { api, reason, watchAdds } from "../client";
+import { placeAdds, roundOf } from "../logic";
 import { leave, useKept } from "../nav";
-import { useStudy } from "../StudyApp";
+import { chapterTitle, useStudy } from "../StudyApp";
 import { usePlan } from "./Plan";
-import type { Chapter, NotePage, NoteQuiz } from "../types";
+import type { Addition, Chapter, NotePage, NoteQuiz } from "../types";
 import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
 
 let last = 0;
@@ -93,6 +95,14 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
     );
     return () => void (stale = true);
   }, [subject, no, attempt, setPage]);
+  useEffect(
+    () =>
+      watchAdds((to, change) => {
+        const now = pages.get(name);
+        if (now && "subject" in to && to.subject === subject && to.chapter === no) setPage({ ...now, adds: change(now.adds) });
+      }),
+    [name, subject, no, setPage],
+  );
 
   const save = async (text: string) => {
     const memo = { subject, chapter: no, line: line!, text: text.trim() };
@@ -117,6 +127,11 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
     );
 
   const note = page?.note;
+  const lines = useMemo(() => note?.lines.filter((l) => l.kind === "text").map(({ id, text }) => ({ id, text })) ?? [], [note]);
+  const bookName = `${chapterTitle(overview, { subject, chapter: no }).subject} ${no}장 노트`;
+  useSeen(useMemo(() => (lines.length ? { name: bookName, lines, note: { subject, chapter: no, line } } : null), [bookName, lines, subject, no, line]));
+  const added = placeAdds(page?.adds ?? [], lines);
+  const to = { subject, chapter: no };
   const noted = note ? citesIn(note.lines.map((l) => ("text" in l ? l.text : ""))) : [];
   return (
     <div className="split">
@@ -173,8 +188,10 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
                             {related(l.questions)}
                           </Warn>
                         );
-                      return <Line key={i} text={l.text} memo={page.memos[l.id]} open={line === l.id} onOpen={() => setLine(line === l.id ? null : l.id)} related={related(l.questions)} />;
+                      return <Line key={i} text={l.text} memo={page.memos[l.id]} open={line === l.id} onOpen={() => setLine(line === l.id ? null : l.id)} related={related(l.questions)} adds={added.at[l.id]} to={to} />;
                     })}
+                    {added.rest.length > 0 && <h2>내가 더한 설명</h2>}
+                    <Added list={added.rest} to={to} lost />
                   </div>
                   <CiteList cites={note.cites} order={noted} />
                 </WithCites>
@@ -225,7 +242,7 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
 }
 
 /** 줄 글을 누르면 주석을 단다. 각주와 관련 기출은 따로 눌린다 */
-function Line({ text, memo, open, onOpen, related }: { text: string; memo?: string; open: boolean; onOpen: () => void; related: React.ReactNode }) {
+function Line({ text, memo, open, onOpen, related, adds, to }: { text: string; memo?: string; open: boolean; onOpen: () => void; related: React.ReactNode; adds?: Addition[]; to: { subject: number; chapter: number } }) {
   const body = text.replace(/\[\[\w+\]\]/g, "");
   return (
     <div className="ln" data-open={open}>
@@ -247,6 +264,7 @@ function Line({ text, memo, open, onOpen, related }: { text: string; memo?: stri
       <Rich text={(text.match(/\[\[\w+\]\]/g) ?? []).join("")} />
       {related}
       {memo && <q>내 주석: {memo}</q>}
+      <Added list={adds} to={to} />
     </div>
   );
 }
@@ -267,6 +285,7 @@ function MemoForm({ before, onSave, onClose }: { before: string; onSave: (text: 
         setError(failed);
       }}
     >
+      <ChatButton placed />
       <label htmlFor="memo">고른 줄에 주석 달기</label>
       <textarea id="memo" autoFocus maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} placeholder="강의에서 들은 내용, 헷갈리는 점" />
       {error && <p role="alert">{error}</p>}

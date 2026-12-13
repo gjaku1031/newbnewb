@@ -15,7 +15,7 @@ import { client, startServer } from "./server";
 const MADE_UP: Question = {
   id: "24-01-01", subject: 1, chapter: 1, freq: 4, rate: 70, stem: "가상 도시 누리시의 돌봄 조례에 관한 설명으로 옳은 것은?", box: null,
   choices: ["신청은 시장만 할 수 있다.", "대상은 70세 이상이다.", "지원 기간은 6개월이고 한 번 늘릴 수 있다.", "비용은 모두 본인이 낸다."], answer: 2,
-  explanation: "① 본인과 가족도 신청할 수 있다.\n② 대상은 65세 이상이다.\n④ 비용은 시가 낸다.", notices: [], favorite: false, reported: false,
+  explanation: "① 본인과 가족도 신청할 수 있다.\n② 대상은 65세 이상이다.\n④ 비용은 시가 낸다.", notices: [], adds: [], favorite: false, reported: false,
   detail: { why: ["지원 기간은 6개월이고 ==한 번== 늘릴 수 있다.[[c1]]"], choices: ["본인과 가족도 신청한다.", "65세 이상이다.", "맞는 설명이다.[[c1]]", "시가 낸다."], tip: "6개월 더하기 한 번", cites: { c1: { book: "지어낸 책", page: 3, title: "누리시 돌봄 조례", lines: ["지원 기간은 6개월로 하되 한 번만 늘릴 수 있다."] } } },
 };
 

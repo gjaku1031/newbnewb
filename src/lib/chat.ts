@@ -1,10 +1,14 @@
+import { ADD_MAX, type AddPlace } from "@/modules/study/types";
+
 /** 말풍선 챗봇: 화면과 서버가 함께 쓰는 모양과 한도 */
 
 export interface ChatTurn {
   role: "user" | "assistant";
   text: string;
-  /** 질문: 보면서 물은 공부 문제의 번호 */
+  /** 질문: 보면서 물은 공부 문제의 번호(24-06-06)나 노트의 과목-단원(6-6) */
   about?: string;
+  /** 답: 노트나 해설에 넣을 글의 미리보기. Claude가 도구에 적은 그대로 */
+  draft?: { place: string; text: string };
 }
 
 /** 공부 화면에서 지금 보는 문제. 내용은 서버가 찾아 붙인다 */
@@ -14,6 +18,57 @@ export interface ChatProblem {
   order: number[];
   /** 고른 선택지의 원래 번호, 모르겠으면 -1. '정답 확인' 전이면 null이고, 그때는 정답과 해설을 보내지 않는다 */
   picked: number | null;
+}
+
+/** 공부 화면에서 지금 보는 정리 노트 */
+export interface ChatNote {
+  subject: number;
+  chapter: number;
+  /** 사용자가 누른 줄의 id */
+  line: string | null;
+}
+
+/** 지금 보는 것. name과 lines는 화면에서만 쓰고 서버에 보내지 않는다. lines: 설명을 더할 수 있는 줄(노트의 줄, 문제의 선택지) */
+export type ChatSeen = { name: string; lines: { id: string; text: string }[] } & ({ problem: ChatProblem; note?: undefined } | { note: ChatNote; problem?: undefined });
+export const aboutOf = (seen: ChatSeen) => (seen.problem ? seen.problem.id : `${seen.note.subject}-${seen.note.chapter}`);
+/** 지금 보는 것에 설명을 더할 수 있는지. 문제는 정답을 확인한 뒤에만 */
+export const canAdd = (seen: ChatSeen) => !seen.problem || seen.problem.picked !== null;
+
+/** 미리보기를 만드는 도구의 이름. 저장은 사용자가 '넣기'를 눌러야 된다 */
+export const PREVIEW_TOOL = "preview_addition";
+
+/** 화면에 보이는 미리보기 */
+export interface Draft {
+  /** 저장할 때의 고유 번호. 여러 번 보내도 한 번만 저장된다 */
+  id: string;
+  place: string;
+  text: string;
+  /** 넣을 노트나 문제와 그 이름 */
+  to: AddPlace;
+  name: string;
+  /** 이 줄 아래에 넣는다. null이면 맨 끝 */
+  line: { id: string; text: string } | null;
+  saved?: boolean;
+}
+
+/** Claude가 도구에 적은 것을 미리보기로. 만들 수 없으면 까닭(글)을 준다 */
+export function toDraft(input: Record<string, unknown>, seen: ChatSeen | undefined): Draft | string {
+  if (!seen) return "정리 노트나 문제를 연 채로 말하면 넣을 수 있어요.";
+  if (!canAdd(seen)) return "정답을 확인한 뒤에 해설에 넣을 수 있어요.";
+  const text = typeof input.text === "string" ? input.text.trim() : "";
+  if (!text) return "넣을 글을 만들지 못했어요. 다시 말해 주세요.";
+  if (text.length > ADD_MAX) return "넣을 글이 너무 길어요. 더 짧게 넣어 달라고 말해 주세요.";
+  const place = typeof input.place === "string" ? input.place.trim().slice(0, 40) : "";
+  // 문제의 자리는 화면에 놓인 선택지 번호다
+  const id = seen.problem ? `${seen.problem.order[Number.parseInt(place) - 1]}` : place.replace(/[[\]]/g, "");
+  return {
+    id: crypto.randomUUID(),
+    place,
+    text,
+    to: seen.problem ? { questionId: seen.problem.id } : { subject: seen.note.subject, chapter: seen.note.chapter },
+    name: seen.problem ? `${seen.name} 해설` : seen.name,
+    line: seen.lines.find((l) => l.id === id) ?? null,
+  };
 }
 
 export const CHAT_LIMITS = {
@@ -40,7 +95,7 @@ export const CHAT_LIMITS = {
   perDay: 50,
 } as const;
 
-const size = (turns: readonly ChatTurn[]) => turns.reduce((sum, t) => sum + t.text.length, 0);
+const size = (turns: readonly ChatTurn[]) => turns.reduce((sum, t) => sum + t.text.length + (t.draft?.text.length ?? 0), 0);
 
 /** 질문으로 시작해 질문으로 끝나고, 질문과 답이 번갈아 나오며, 한도 안인지 */
 export const isSendable = (turns: readonly ChatTurn[]) =>
@@ -48,7 +103,7 @@ export const isSendable = (turns: readonly ChatTurn[]) =>
   turns.length <= CHAT_LIMITS.turns &&
   size(turns) <= CHAT_LIMITS.conversation &&
   turns.at(-1)!.text.length <= CHAT_LIMITS.question &&
-  turns.every((t, i) => t.role === (i % 2 ? "assistant" : "user") && t.text.trim() !== "");
+  turns.every((t, i) => t.role === (i % 2 ? "assistant" : "user") && (t.text.trim() !== "" || (i % 2 === 1 && !!t.draft)));
 
 /** 화면이 갖고 있는 말 */
 export interface KeptTurn extends ChatTurn {
@@ -85,14 +140,14 @@ export function toSend<T extends KeptTurn>(all: readonly T[]): { turns: ChatTurn
   if (over(CHAT_LIMITS.tokens)) while (pairs.length && over(CHAT_LIMITS.tokensAfterDrop)) pairs.shift()!.forEach((t) => gone.add(t));
   const kept = gone.size ? all.map((t) => (gone.has(t) ? { ...t, out: true } : t)) : [...all];
   return {
-    turns: [...pairs.flat(), question].map(({ role, text, about }) => ({ role, text, about })),
+    turns: [...pairs.flat(), question].map(({ role, text, about, draft }) => ({ role, text, about, draft: draft && { place: draft.place, text: draft.text } })),
     kept,
     before: tokensOf(pairs),
     dropped: kept.some((t) => t.out),
   };
 }
 
-/** refused: Claude가 답하지 않음, cut: 길이 한도에서 끊김, look: 책을 찾겠다고 함 (blocks를 붙여 다시 부른다) */
+/** refused: Claude가 답하지 않음, cut: 길이 한도에서 끊김, look: 도구를 부름 (책 찾기면 blocks를 붙여 다시 부르고, 미리보기면 화면에 보인다) */
 export type ChatEnd = "done" | "cut" | "refused" | "look";
 
 /** Claude가 한 말의 조각. 책을 찾겠다고 하면 받은 그대로 돌려보낸다 */
@@ -150,7 +205,7 @@ function toBlocks(parts: Part[]): ChatBlock[] {
 }
 
 /** Claude API가 보내는 이벤트(SSE)를 읽는다. 서버는 CPU를 아끼려고 받은 그대로 넘긴다. */
-export async function readAnswer(body: ReadableStream<Uint8Array>, on: { text: (more: string) => void; /** 책을 찾겠다는 말이 나오기 시작할 때 */ look?: () => void; tokens?: (count: { sent: number; written: number }) => void }): Promise<{ end: ChatEnd; blocks: ChatBlock[] }> {
+export async function readAnswer(body: ReadableStream<Uint8Array>, on: { text: (more: string) => void; /** 도구를 부르기 시작할 때 */ look?: (tool: string) => void; tokens?: (count: { sent: number; written: number }) => void }): Promise<{ end: ChatEnd; blocks: ChatBlock[] }> {
   const reader = body.pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>).getReader();
   let rest = "";
   let reason: string | undefined;
@@ -169,7 +224,7 @@ export async function readAnswer(body: ReadableStream<Uint8Array>, on: { text: (
       const event = JSON.parse(line.slice(5)) as StreamEvent;
       if (event.type === "content_block_start") {
         parts.set(event.index!, { block: event.content_block!, json: "" });
-        if (event.content_block!.type === "tool_use") on.look?.();
+        if (event.content_block!.type === "tool_use") on.look?.(event.content_block!.name as string);
       } else if (event.type === "content_block_delta") {
         const part = parts.get(event.index!);
         const { type, text = "", thinking = "", signature = "", partial_json = "" } = event.delta!;

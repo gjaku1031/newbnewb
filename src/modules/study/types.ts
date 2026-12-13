@@ -104,6 +104,7 @@ export interface Question {
   rate: number;
   favorite: boolean;
   reported: boolean;
+  adds: Addition[];
 }
 
 /** '모르겠어요'를 눌렀을 때의 picked. 맞은 것으로 세지 않고, 복습은 틀린 것과 같다 */
@@ -191,4 +192,19 @@ export interface Note {
 export interface NotePage {
   note: Note;
   memos: Record<string, string>;
+  adds: Addition[];
 }
+
+/** 챗봇의 답을 다듬어 내가 더한 설명. 책에서 온 글과 섞이지 않게 따로 둔다 */
+export interface Addition {
+  id: string;
+  /** 이 줄 아래에 둔다: 노트 줄의 id나 선택지의 원래 번호. null이면 맨 끝 */
+  line: string | null;
+  /** 넣을 때 그 줄에 적혀 있던 글 */
+  lineText: string | null;
+  text: string;
+}
+/** 더한 설명이 들어간 노트나 문제 */
+export type AddPlace = { subject: number; chapter: number } | { questionId: string };
+/** 더한 설명 하나의 글자 수 */
+export const ADD_MAX = 1_000;

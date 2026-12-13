@@ -26,7 +26,7 @@
   body:has(.study > .status) .chat-button:not(.placed) {
     margin-bottom: 48px;
   }
-  /* 문제 풀기: 폰은 '정답 확인' 줄의 오른쪽 끝에 들어가 선택지를 가리지 않는다. 넓은 화면은 문제 쪽 단의 구석 */
+  /* 노트의 주석 칸도 같다. 문제 풀기: 폰은 '정답 확인' 줄의 오른쪽 끝에 들어가 선택지를 가리지 않는다. 넓은 화면은 문제 쪽 단의 구석 */
   .chat-button.placed {
     position: absolute;
     right: 20px;
@@ -39,9 +39,15 @@
       bottom: 28px;
     }
   }
+  /* 노트의 주석 칸은 아래에 메뉴가 있어 여백이 좁다 */
+  .study .note > .foot > .chat-button.placed {
+    @media (width < 1000px) {
+      bottom: 12px;
+    }
+  }
   .study .foot:has(> .chat-button.placed) {
     position: relative;
-    > .btn {
+    > :is(.btn, .row:last-child) {
       @media (width < 1000px) {
         max-width: calc(100% - 68px);
       }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { D1Database } from "@cloudflare/workers-types";
 import { DONT_KNOW, type Answer, type Session } from "@/modules/study/types";
-import { bookLines, daysLeft, level, renumber, score, weakest } from "@/modules/study/logic";
+import { bookLines, daysLeft, level, placeAdds, renumber, score, weakest } from "@/modules/study/logic";
 import { guess, next } from "@/modules/study/nav";
 import { koreaDate, nextReview, shuffle } from "@/worker/study/review";
 import * as study from "@/worker/study/service";
@@ -29,7 +29,7 @@ const QUESTIONS = [
 ] as const;
 
 beforeEach(async () => {
-  const tables = ["plans", "steps", "attempts", "states", "sessions", "memos", "notes", "questions", "chapters", "subjects"];
+  const tables = ["plans", "steps", "attempts", "states", "sessions", "memos", "adds", "notes", "questions", "chapters", "subjects"];
   await d1.batch([
     ...tables.map((t) => d1.prepare(`delete from study_${t}`)),
     d1.prepare("insert into study_subjects values (1, 1, '첫 과목'), (2, 1, '둘째 과목')"),
@@ -245,7 +245,7 @@ describe("문제·즐겨찾기·표시", () => {
     const [a, b] = await study.loadQuestions(d1, ME, ["24-01-02", "24-01-01"]);
     expect(a).toEqual({
       id: "24-01-02", subject: 1, chapter: 1, stem: "24-01-02번 문제", box: null, choices: ["가", "나", "다", "라", "마"], answer: 2, explanation: "풀이",
-      detail: null, notices: [], freq: 4, rate: 50, favorite: true, reported: true,
+      detail: null, notices: [], adds: [], freq: 4, rate: 50, favorite: true, reported: true,
     });
     expect(b).toMatchObject({ id: "24-01-01", favorite: false, reported: false });
     await solveOne("24-01-02", { picked: 0 });
@@ -267,12 +267,73 @@ describe("정리 노트", () => {
     const memo = (line: string, text: string) => study.saveMemo(d1, ME, { subject: 1, chapter: 1, line, text });
     await memo("l1", "처음");
     await memo("l1", "고침");
-    expect(await study.loadNote(d1, ME, 1, 1)).toEqual({ note, memos: { l1: "고침" } });
+    expect(await study.loadNote(d1, ME, 1, 1)).toEqual({ note, memos: { l1: "고침" }, adds: [] });
     expect((await study.loadNote(d1, "owner", 1, 1)).memos).toEqual({});
     await expect(memo("없는 줄", "글")).rejects.toMatchObject({ status: 404 });
     await memo("l1", "");
     expect((await study.loadNote(d1, ME, 1, 1)).memos).toEqual({});
     await expect(study.loadNote(d1, ME, 1, 2)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("내가 더한 설명", () => {
+  const lines = (...texts: string[]) => texts.map((text, i) => ({ kind: "text", id: `l${i + 1}`, text }));
+  const putNote = (...texts: string[]) =>
+    d1.prepare("insert into study_notes values (1, 1, ?) on conflict (subject, chapter) do update set body = excluded.body").bind(JSON.stringify({ lines: lines(...texts), summary: [], quiz: [], cites: {} })).run();
+  const to = { subject: 1, chapter: 1 };
+  const add = (over: object = {}, who = ME) => study.addAddition(d1, who, { id: crypto.randomUUID(), to, line: { id: "l2", text: "둘째 줄" }, text: "쉬운 설명", ...over } as never);
+  /** 화면에 나올 자리 */
+  const places = async () => {
+    const { note, adds } = await study.loadNote(d1, ME, 1, 1);
+    const { at, rest } = placeAdds(adds, note.lines.filter((l) => l.kind === "text"));
+    return { ...Object.fromEntries(Object.entries(at).map(([id, list]) => [id, list.map((a) => a.text)])), rest: rest.map((a) => a.text) };
+  };
+
+  it("원본은 그대로 두고 줄에 잇는다. 같은 것을 다시 보내도 하나고, 고치고 지울 수 있다", async () => {
+    await putNote("첫째 줄", "둘째 줄");
+    const before = await d1.prepare("select body from study_notes").first("body");
+    const id = crypto.randomUUID();
+    await add({ id });
+    await add({ id });
+    await add({ line: null, text: "끝에 둘 설명" });
+    expect(await places()).toEqual({ l2: ["쉬운 설명"], rest: ["끝에 둘 설명"] });
+    expect((await study.loadNote(d1, "owner", 1, 1)).adds).toEqual([]);
+    for (const text of ["남이 고침", ""]) await study.editAddition(d1, "owner", { id, text }).catch(() => {});
+    expect(await places()).toMatchObject({ l2: ["쉬운 설명"] });
+    await study.editAddition(d1, ME, { id, text: "고침" });
+    expect(await places()).toMatchObject({ l2: ["고침"] });
+    await study.editAddition(d1, ME, { id, text: "" });
+    expect(await places()).toEqual({ rest: ["끝에 둘 설명"] });
+    await expect(study.editAddition(d1, ME, { id, text: "또" })).rejects.toMatchObject({ status: 404 });
+    expect(await d1.prepare("select body from study_notes").first("body")).toBe(before);
+  });
+
+  it("노트를 다시 넣어 번호가 밀려도 제 줄을 따라가고, 줄이 바뀌었으면 다른 줄에 붙지 않고 맨 끝에 남는다", async () => {
+    await putNote("첫째 줄", "둘째 줄");
+    await add();
+    await putNote("첫째 줄", "새로 끼운 줄", "둘째 ==줄==[[c1]]");
+    expect(await places()).toEqual({ l3: ["쉬운 설명"], rest: [] });
+    await putNote("첫째 줄", "전혀 다른 줄");
+    expect(await places()).toEqual({ rest: ["쉬운 설명"] });
+  });
+
+  it("그사이 줄이 바뀌었거나, 없는 노트나 문제이거나, 너무 많으면 넣지 않는다", async () => {
+    await putNote("첫째 줄", "둘째 줄");
+    for (const over of [{ line: { id: "l2", text: "예전 글" } }, { line: { id: "l9", text: "둘째 줄" } }, { to: { subject: 1, chapter: 2 }, line: null }, { to: { questionId: "99-01-01" }, line: null }, { to: { questionId: "24-01-01" }, line: { id: "0", text: "나" } }])
+      await expect(add(over), JSON.stringify(over)).rejects.toMatchObject({ status: 409 });
+    for (let i = 0; i < 50; i++) await add();
+    await expect(add()).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("해설은 선택지에 잇고, 푼 기록과 정답은 그대로다", async () => {
+    await solveOne("24-01-01");
+    const kept = await state("24-01-01");
+    await add({ to: { questionId: "24-01-01" }, line: { id: "1", text: "나" }, text: "나가 틀린 까닭" });
+    await add({ to: { questionId: "24-01-01" }, line: null, text: "해설 끝" });
+    const [q, other] = await study.loadQuestions(d1, ME, ["24-01-01", "24-01-02"]);
+    expect(q.adds.map(({ line, lineText, text }) => [line, lineText, text])).toEqual([["1", "나", "나가 틀린 까닭"], [null, null, "해설 끝"]]);
+    expect([q.answer, other.adds]).toEqual([2, []]);
+    expect(await state("24-01-01")).toEqual(kept);
   });
 });
 

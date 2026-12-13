@@ -16,6 +16,11 @@ const { defaultBrowserType: _b, ...pad } = devices["iPad Pro 11 landscape"];
 void [_a, _b];
 const ANSWER = "점심 메뉴라면 **김치찌개**가 무난해요.\n\n- 빨리 나와요\n- 대개 만 원 안쪽이에요\n\n1. 식당을 고르고\n2. 12시 전에 가세요\n\n```\n<img src=x onerror=\"window.hacked=1\">\n```\n<b>굵게 아님</b>";
 
+const NOTE = {
+  lines: [{ kind: "title", text: "사과란" }, { kind: "text", id: "l1", text: "사과는 ==과일==이다." }, ...Array.from({ length: 12 }, (_, i) => ({ kind: "text", id: `l${i + 2}`, text: `과일 이야기 ${i + 1}째 줄` }))],
+  summary: ["사과 = 빨강"], quiz: [], cites: {},
+};
+
 let server: Server;
 let claude: Awaited<ReturnType<typeof fakeAnthropic>>;
 test.beforeAll(async () => {
@@ -27,7 +32,7 @@ test.beforeAll(async () => {
     explanation: "풀이의 첫 줄\n① 첫째\n② 둘째\n④ 넷째\n⑤ 다섯째", detail: null, notices: [],
   }));
   const input = join(server.state, "app.json");
-  writeFileSync(input, JSON.stringify({ subjects: [{ id: 1, period: 1, title: "과일학" }], chapters: [{ subject: 1, no: 1, title: "사과" }], questions, notes: {} }));
+  writeFileSync(input, JSON.stringify({ subjects: [{ id: 1, period: 1, title: "과일학" }], chapters: [{ subject: 1, no: 1, title: "사과" }], questions, notes: { "1-1": NOTE } }));
   execFileSync("node", ["tools/study/build-sql.mjs", input, server.state]);
   execFileSync("npx", ["wrangler", "d1", "execute", "newb", "--local", "--persist-to", server.state, "--file", join(server.state, "study.sql")], { env: { ...process.env, CI: "1" } });
 });
@@ -38,7 +43,7 @@ test.afterAll(() => {
 test.beforeEach(() => {
   claude.set({ answer: ANSWER });
   claude.calls.length = 0;
-  server.sql("delete from scheduled_runs; delete from study_states; delete from study_attempts; delete from study_sessions");
+  server.sql("delete from scheduled_runs; delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_adds");
 });
 
 async function signIn(page: Page, role: Role, path = "/") {
@@ -368,6 +373,117 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await button(page).click();
       await expect(panel(page)).toBeVisible();
       await expect(together).toHaveCount(0);
+    });
+  });
+}
+
+for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
+  test.describe(`넣기 ${name}`, () => {
+    test.use(device);
+    const added = (page: Page) => page.getByRole("complementary", { name: "내가 더한 설명" });
+    const preview = (page: Page) => panel(page).getByRole("region", { name: "넣을 글 미리보기" });
+    const offer = (place: string, text: string) => claude.set({ answer: "", looks: [[{ name: "preview_addition", input: { place, text } }]], every: 30 });
+
+    test("노트: 누른 줄을 같이 보며 묻고, 미리보기에서 '넣기'를 눌러야 줄 아래에 들어간다. 고치고 지울 수 있다", async ({ page }) => {
+      await signIn(page, "study", "/study");
+      await page.goto(`${server.origin}/study#note-1-1`);
+      await button(page).click();
+      const together = panel(page).getByRole("status").filter({ hasText: "같이 봐요" });
+      await expect(together).toContainText("과일학 1장 노트를 같이 봐요");
+      await shot(page, `넣기-${name}-노트-같이-보기`);
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+      await page.getByRole("button", { name: "사과는 과일이다." }).click();
+      await expect(button(page)).toHaveCount(1);
+      for (const b of ["닫기", "저장"]) await apart(page, button(page), page.locator(".foot").getByRole("button", { name: b }));
+      await shot(page, `넣기-${name}-줄을-누름`);
+      await button(page).click();
+      await expect(together).toContainText("누른 줄: 사과는 과일이다.");
+      claude.set({ answer: "씨를 품은 열매라서 과일이에요." });
+      await ask(page, "너무 추상적이야");
+      await expect(panel(page).getByText("씨를 품은 열매라서")).toBeVisible();
+      expect(JSON.stringify(claude.calls[0].body.messages)).toContain("# 사용자가 지금 누른 줄\\n[l1]");
+
+      offer("l1", "씨를 품은 열매를 과일이라 한다.\n<b>예: 사과</b>");
+      await panel(page).getByRole("button", { name: "노트에 넣기" }).click();
+      await expect(panel(page).getByText("넣을 글을 다듬는 중")).toBeVisible();
+      await expect(preview(page)).toContainText("과일학 1장 노트, ‘사과는 과일이다.’ 아래");
+      await shot(page, `넣기-${name}-노트-미리보기`);
+      // 누르기 전에는 저장되지 않는다
+      expect(server.sql("select 'n=' || count(*) n from study_adds")).toContain("n=0");
+      await expect(added(page)).toHaveCount(0);
+      await preview(page).getByRole("button", { name: "넣기" }).click();
+      await expect(preview(page).getByText("넣었어요")).toBeVisible();
+      await expect(preview(page).getByRole("button", { name: "넣기" })).toHaveCount(0);
+      await shot(page, `넣기-${name}-노트-넣음`);
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+      await expect(page.locator(".ln").first().getByText("<b>예: 사과</b>")).toBeVisible();
+      await page.locator(".foot").getByRole("button", { name: "닫기" }).click();
+      await shot(page, `넣기-${name}-노트`);
+
+      await page.reload();
+      await expect(added(page)).toContainText("씨를 품은 열매를");
+      await button(page).click();
+      await expect(preview(page).getByText("넣었어요")).toBeVisible();
+      claude.set({ answer: "네." });
+      await ask(page, "또 볼 것 있어?");
+      await expect(panel(page).getByText("네.", { exact: true })).toBeVisible();
+      expect(JSON.stringify(claude.calls.at(-1)!.body.messages.at(-1))).toContain("전에 더한 설명) 씨를 품은");
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+
+      await page.getByRole("button", { name: "더한 설명 고치기" }).click();
+      await page.getByLabel("더한 설명 고치기").fill("고친 설명");
+      await shot(page, `넣기-${name}-노트-고치기`);
+      await page.getByRole("button", { name: "저장" }).click();
+      await expect(added(page)).toContainText("고친 설명");
+      await page.getByRole("button", { name: "더한 설명 고치기" }).click();
+      await page.getByRole("button", { name: "지우기" }).click();
+      await expect(added(page)).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByRole("button", { name: "사과는 과일이다." })).toBeVisible();
+      await expect(added(page)).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+
+    test("해설: 정답 확인 전에는 넣기가 없고, 확인한 뒤 화면에 보이는 선택지 아래에 들어간다", async ({ page }) => {
+      await signIn(page, "study", "/study");
+      await page.goto(`${server.origin}/study#pick`);
+      await page.getByRole("button", { name: /풀기|시작/ }).last().click();
+      await expect(page.getByRole("button", { name: "정답 확인" })).toBeVisible();
+      await button(page).click();
+      claude.set({ answer: "색을 떠올려 보세요." });
+      await ask(page, "힌트");
+      await expect(panel(page).getByText("색을 떠올려")).toBeVisible();
+      await expect(panel(page).getByRole("button", { name: "해설에 넣기" })).toHaveCount(0);
+      // Claude가 말을 듣지 않고 도구를 불러도 글이 보이지 않는다
+      offer("1", "정답은 다번");
+      await ask(page, "해설에 넣어줘");
+      await expect(panel(page).getByText("정답을 확인한 뒤에 해설에 넣을 수 있어요")).toBeVisible();
+      await expect(panel(page).getByText("정답은 다번")).toHaveCount(0);
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+
+      await page.getByRole("button", { name: /정답 다/ }).click();
+      await page.getByRole("button", { name: "정답 확인" }).click();
+      const options = page.locator("ol.opts > li");
+      const at = (await options.allTextContents()).findIndex((t) => t.includes("오답 나")) + 1;
+      await button(page).click();
+      claude.set({ answer: "파란 과일은 드물어요." });
+      await ask(page, `${at}번은 왜 틀려?`);
+      await expect(panel(page).getByText("파란 과일은 드물어요.")).toBeVisible();
+      offer(`${at}`, "파란 과일은 드물다.");
+      await panel(page).getByRole("button", { name: "해설에 넣기" }).click();
+      await expect(preview(page)).toContainText(/문제 해설, ‘오답 나\d’ 아래/);
+      await shot(page, `넣기-${name}-해설-미리보기`);
+      // 인터넷이 끊겼으면 알리고, 다시 누르면 들어간다
+      await page.route("**/api/study/adds", (r) => r.abort());
+      await preview(page).getByRole("button", { name: "넣기" }).click();
+      await expect(preview(page).getByRole("alert")).toBeVisible();
+      await page.unroute("**/api/study/adds");
+      await preview(page).getByRole("button", { name: "넣기" }).click();
+      await expect(preview(page).getByText("넣었어요")).toBeVisible();
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+      await expect(options.nth(at - 1)).toContainText("파란 과일은 드물다.");
+      await options.nth(at - 1).scrollIntoViewIfNeeded();
+      await shot(page, `넣기-${name}-해설`);
     });
   });
 }

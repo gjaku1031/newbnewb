@@ -37,8 +37,8 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       await fn();
       return (cpuNs(pid) - before) / 1e6;
     };
-    const chat = (messages: object[], problem?: object, steps?: object[]) => async () => {
-      const { status } = await c.call("/api/chat", { messages, problem, steps });
+    const chat = (messages: object[], problem?: object, steps?: object[], note?: object) => async () => {
+      const { status } = await c.call("/api/chat", { messages, problem, note, steps });
       if (status !== 200) throw new Error(`${status}`);
     };
     const short = [{ role: "user", text: "점심 뭐 먹지?" }];
@@ -65,10 +65,18 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       const detail = { why: ["가나다 ".repeat(150)], choices: Array(5).fill("라마바 ".repeat(40)), tip: "사아자", cites: { c1: { book: "책", page: 1, title: "제목", lines: Array(10).fill("차카타 ".repeat(30)) } } };
       server.sql(`insert into study_questions (id, subject, chapter, freq, rate, stem, choices, answer, explanation, detail) values ('24-01-01', 1, 1, 3, 50, '문제', '["1","2","3","4","5"]', 2, '풀이', '${JSON.stringify(detail)}')`);
       const problem = { id: "24-01-01", order: [1, 2, 3, 4, 0], picked: 0 };
+      // 실제 노트는 대개 11KB, 가장 큰 것이 127줄 21KB
+      const body = { lines: Array.from({ length: 127 }, (_, i) => ({ kind: "text", id: `l${i}`, text: `${i} ==가나== 다라마바사 `.repeat(6) })), summary: [], quiz: [], cites: {} };
+      server.sql(`insert into study_notes values (1, 1, '${JSON.stringify(body)}')`);
+      server.sql(`insert into study_adds (id, who, subject, chapter, line, line_text, text) values ${body.lines.slice(0, 50).map((l) => `('${l.id}', 'owner', 1, 1, '${l.id}', '${l.text}', '${"더한 설명 ".repeat(30)}')`).join(", ")}`);
+      const note = { subject: 1, chapter: 1, line: "l5" };
       const talk = (sentence: string, chars: number) => Array.from({ length: 101 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: sentence.repeat(Math.ceil(chars / 101 / sentence.length)) }));
       const korean = "사회복지사는 개인과 가족, 집단과 지역사회를 돕는다.\n";
       await run("챗봇: 짧은 질문, 짧은 답", chat(short));
       await run("챗봇: 짧은 질문 + 문제", chat(short, problem));
+      await run("챗봇: 짧은 질문 + 가장 큰 노트와 더한 설명 50개", chat(short, undefined, undefined, note));
+      await run("노트 열기 (가장 큰 노트와 더한 설명 50개)", () => c.call("/api/study/notes/1-1"));
+      await run("챗봇: 한국어 11만 자 + 가장 큰 노트와 더한 설명 50개", chat(talk(korean, 110_000), undefined, undefined, note));
       await run("챗봇: 한국어 11만 자 (10만 토큰쯤) + 문제", chat(talk(korean, 110_000), problem));
       // 책 글은 실제와 비슷한 크기로(세 쪽에 5천 자쯤). D1이 실제 책에서 점수를 매기는 시간은 여기에 없다 — DB를 기다리는 시간이라 Worker CPU로 치지 않는다
       seedBooks(server);

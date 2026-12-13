@@ -1,9 +1,10 @@
 import clsx from "clsx";
 import { Bookmark, BookOpen, Check, Star, X } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChatButton } from "@/components/chat/Chat";
-import { api, reason, saveAnswer } from "../client";
-import { bookLines, renumber, roundOf } from "../logic";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChatButton, useSeen } from "@/components/chat/Chat";
+import { Added } from "../Added";
+import { api, reason, saveAnswer, watchAdds } from "../client";
+import { bookLines, placeAdds, renumber, roundOf } from "../logic";
 import { go, leave, under } from "../nav";
 import { chapterTitle, useStudy } from "../StudyApp";
 import { DONT_KNOW, type Answer, type Question, type Session, type SessionResult } from "../types";
@@ -52,6 +53,14 @@ export function Solve({ session, sessionId, onChange }: { session: Session | nul
     void load();
     return () => void (stale = true);
   }, [session, sessionId, wanted, onChange, attempt]);
+
+  useEffect(
+    () =>
+      watchAdds((to, change) => {
+        if ("questionId" in to) setQuestions((all) => (all[to.questionId] ? { ...all, [to.questionId]: { ...all[to.questionId], adds: change(all[to.questionId].adds) } } : all));
+      }),
+    [],
+  );
 
   // 링크로 바로 연 문제면 그 단원에서 들어온 것으로 친다
   useEffect(() => {
@@ -110,6 +119,11 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
   const ok = picked === q.answer;
   const unknown = answer?.picked === DONT_KNOW;
   const title = chapterTitle(overview, q);
+  const choices = useMemo(() => q.choices.map((text, i) => ({ id: `${i}`, text })), [q.choices]);
+  const checked = answer?.picked ?? null;
+  useSeen(useMemo(() => ({ name: `${roundOf(q.id)} 문제`, lines: choices, problem: { id: q.id, order, picked: checked } }), [q.id, choices, order, checked]));
+  const added = placeAdds(q.adds, choices);
+  const to = { questionId: q.id };
 
   const check = (choice: number | null) => {
     if (choice === null || answer) return;
@@ -172,6 +186,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           ))}
         </>
       )}
+      <Added list={added.rest} to={to} />
       {q.notices.map(
         (n, i) =>
           n.kind === "error" && (
@@ -256,6 +271,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
                         <Rich text={why} />
                       </p>
                     )}
+                    <Added list={added.at[choice]} to={to} />
                   </div>
                 </li>
               ) : (
@@ -277,7 +293,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           {answer && !wide && explanation}
         </main>
         <div className="foot">
-          <ChatButton placed problem={{ id: q.id, order, picked: answer?.picked ?? null }} />
+          <ChatButton placed />
           {answer ? (
             <>
               <div className="row sp">

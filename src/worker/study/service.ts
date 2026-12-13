@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { DONT_KNOW, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type PlanRequest, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
+import { DONT_KNOW, type Addition, type AddPlace, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type PlanRequest, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
 import { HttpError } from "../http";
 import { koreaDate, nextReview, shuffle } from "./review";
 
@@ -189,15 +189,19 @@ export const finishStep = (db: D1Database, who: string, s: { subject: number; ch
 
 /* ───────── 문제 ───────── */
 
-type QuestionRow = Omit<Question, "choices" | "detail" | "notices" | "favorite" | "reported"> & { choices: string; detail: string | null; notices: string; favorite: number; reported: number };
+type QuestionRow = Omit<Question, "choices" | "detail" | "notices" | "adds" | "favorite" | "reported"> & { choices: string; detail: string | null; notices: string; adds: string; favorite: number; reported: number };
+
+/** 더한 설명을 넣은 순서대로 모은 JSON */
+const addsOf = (where: string) =>
+  `(select json_group_array(json_object('id', id, 'line', line, 'lineText', line_text, 'text', text)) from (select * from study_adds where who = ${where} order by created_at, id)) adds`;
 
 /** 보낸 순서대로 */
 export async function loadQuestions(db: D1Database, who: string, ids: string[]): Promise<Question[]> {
   const { results } = await db
     .prepare(
       `select q.id, q.subject, q.chapter, q.stem, q.box, q.choices, q.answer, q.explanation, q.detail, q.notices, q.freq, q.rate,
-         s.favorite_at is not null favorite, s.reported_at is not null reported
-       from json_each(?) j join study_questions q on q.id = j.value left join study_states s on s.who = ? and s.question_id = q.id order by j.key`,
+         s.favorite_at is not null favorite, s.reported_at is not null reported, ${addsOf("?2 and question_id = q.id")}
+       from json_each(?1) j join study_questions q on q.id = j.value left join study_states s on s.who = ?2 and s.question_id = q.id order by j.key`,
     )
     .bind(JSON.stringify(ids), who)
     .all<QuestionRow>();
@@ -206,6 +210,7 @@ export async function loadQuestions(db: D1Database, who: string, ids: string[]):
     choices: JSON.parse(q.choices),
     detail: q.detail && JSON.parse(q.detail),
     notices: JSON.parse(q.notices),
+    adds: JSON.parse(q.adds),
     favorite: !!q.favorite,
     reported: !!q.reported,
   }));
@@ -344,13 +349,14 @@ export async function favorites(db: D1Database, who: string): Promise<Favorite[]
 export async function loadNote(db: D1Database, who: string, subject: number, chapter: number): Promise<NotePage> {
   const row = await db
     .prepare(
-      `select body, (select json_group_object(line, text) from study_memos m where m.who = ? and m.subject = n.subject and m.chapter = n.chapter) memos
-       from study_notes n where subject = ? and chapter = ?`,
+      `select body, (select json_group_object(line, text) from study_memos m where m.who = ?1 and m.subject = n.subject and m.chapter = n.chapter) memos,
+         ${addsOf("?1 and subject = n.subject and chapter = n.chapter")}
+       from study_notes n where n.subject = ?2 and n.chapter = ?3`,
     )
     .bind(who, subject, chapter)
-    .first<{ body: string; memos: string }>();
+    .first<{ body: string; memos: string; adds: string }>();
   if (!row) throw new HttpError(404, "아직 노트가 없어요");
-  return { note: JSON.parse(row.body), memos: JSON.parse(row.memos) };
+  return { note: JSON.parse(row.body), memos: JSON.parse(row.memos), adds: JSON.parse(row.adds) };
 }
 
 /** 빈 글이면 지운다 */
@@ -366,4 +372,37 @@ export async function saveMemo(db: D1Database, who: string, m: { subject: number
     .bind(...key, m.text)
     .run();
   if (meta.changes === 0) throw new HttpError(404, "없는 줄이에요");
+}
+
+/* ───────── 내가 더한 설명 ───────── */
+
+/** 노트나 문제 하나에 더할 수 있는 개수 */
+const ADDS_A_PLACE = 50;
+
+/**
+ * 노트나 해설에 설명을 더한다. 원본은 건드리지 않는다.
+ * 미리보기에서 본 줄이 지금도 그 글일 때만 넣는다: 그사이 노트를 다시 넣었으면 다른 줄에 붙을 수 있다.
+ */
+export async function addAddition(db: D1Database, who: string, a: { id: string; to: AddPlace; line: { id: string; text: string } | null; text: string }): Promise<Addition> {
+  const values = [a.id, who, a.line?.id ?? null, a.line?.text ?? null, a.text] as const;
+  const added = (columns: string, place: string, from: string, line: string, mine: string) =>
+    `insert into study_adds (id, who, line, line_text, text, ${columns}) select ?1, ?2, ?3, ?4, ?5, ${place} from ${from}
+     and (?3 is null or exists (select 1 from ${line})) and (select count(*) from study_adds where who = ?2 and ${mine}) < ${ADDS_A_PLACE} on conflict (id) do nothing`;
+  const statement =
+    "questionId" in a.to
+      ? db.prepare(added("question_id", "?6", "study_questions q where q.id = ?6", "json_each(q.choices) l where l.key = cast(?3 as integer) and l.value = ?4", "question_id = ?6")).bind(...values, a.to.questionId)
+      : db
+          .prepare(added("subject, chapter", "?6, ?7", "study_notes n where n.subject = ?6 and n.chapter = ?7", "json_each(n.body, '$.lines') l where l.value ->> 'id' = ?3 and l.value ->> 'text' = ?4", "subject = ?6 and chapter = ?7"))
+          .bind(...values, a.to.subject, a.to.chapter);
+  const { meta } = await statement.run();
+  // 답을 받지 못해 다시 보낸 것이면 이미 들어 있다
+  if (!meta.changes && !(await db.prepare("select 1 from study_adds where id = ? and who = ?").bind(a.id, who).first())) throw new HttpError(409, `넣을 자리가 바뀌었거나 이미 ${ADDS_A_PLACE}개를 넣었어요. 다시 물어봐 주세요.`);
+  return { id: a.id, line: values[2], lineText: values[3], text: a.text };
+}
+
+/** 빈 글이면 지운다 */
+export async function editAddition(db: D1Database, who: string, { id, text }: { id: string; text: string }) {
+  if (!text) return void (await db.prepare("delete from study_adds where id = ? and who = ?").bind(id, who).run());
+  const { meta } = await db.prepare("update study_adds set text = ? where id = ? and who = ?").bind(text, id, who).run();
+  if (!meta.changes) throw new HttpError(404, "이미 지운 설명이에요");
 }

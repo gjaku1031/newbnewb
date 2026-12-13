@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, get, post } from "@/lib/api";
 import type { Role } from "@/lib/role";
-import type { Answer, Favorite, NotePage, Overview, Question, Session, StartRequest } from "./types";
+import type { Addition, AddPlace, Answer, Favorite, NotePage, Overview, Question, Session, StartRequest } from "./types";
 
 /** 공부 모듈의 API 부르기. 답은 인터넷이 끊겨도 잃지 않게 기기에 먼저 적고 보낸다 */
 
@@ -20,6 +20,27 @@ export const api = {
   cancelPlan: () => post("study/plan/cancel", {}),
   finishStep: (step: { subject: number; chapter: number; kind: "note" | "quiz" }) => post("study/plan/steps", step),
   memo: (memo: { subject: number; chapter: number; line: string; text: string }) => post("study/memos", memo),
+};
+
+/* ───────── 내가 더한 설명 ─────────
+   말풍선 챗봇에서 넣으면 뒤에 떠 있는 노트나 해설에도 바로 나오게, 바뀐 것을 화면들에 알린다 */
+
+type AddChange = (to: AddPlace, change: (now: Addition[]) => Addition[]) => void;
+const watchers = new Set<AddChange>();
+export const watchAdds = (run: AddChange) => {
+  watchers.add(run);
+  return () => void watchers.delete(run);
+};
+export const adds = {
+  create: async (to: AddPlace, add: { id: string; line: { id: string; text: string } | null; text: string }) => {
+    const made = await post<Addition>("study/adds", { to, ...add });
+    watchers.forEach((run) => run(to, (now) => [...now.filter((a) => a.id !== made.id), made]));
+  },
+  /** 빈 글이면 지운다 */
+  edit: async (to: AddPlace, id: string, text: string) => {
+    await post("study/adds/edit", { id, text });
+    watchers.forEach((run) => run(to, (now) => (text ? now.map((a) => (a.id === id ? { ...a, text } : a)) : now.filter((a) => a.id !== id))));
+  },
 };
 
 export const reason = (error: unknown) => (error instanceof ApiError ? error.message : "인터넷 연결을 확인해 주세요.");

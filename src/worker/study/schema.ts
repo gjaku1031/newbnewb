@@ -72,6 +72,29 @@ export const studyMemos = sqliteTable(
   (t) => [primaryKey({ columns: [t.who, t.subject, t.chapter, t.line] })],
 );
 
+/**
+ * 챗봇의 답을 다듬어 사용자가 노트나 해설에 더한 설명. 노트에 더한 것은 subject와 chapter, 해설에 더한 것은 question_id를 적는다.
+ * 노트의 줄 id는 차례대로 매긴 번호라 노트를 다시 만들면 밀린다. 그래서 줄의 글도 적어 두고 글로 찾는다 (logic.ts의 placeAdds)
+ */
+export const studyAdds = sqliteTable(
+  "study_adds",
+  {
+    /** 화면이 만든 고유 번호. 같은 것을 두 번 보내도 한 번만 남는다 */
+    id: text("id").primaryKey(),
+    who: text("who").notNull(),
+    subject: integer("subject"),
+    chapter: integer("chapter"),
+    questionId: text("question_id"),
+    /** 노트 줄의 id나 선택지의 원래 번호. 비어 있으면 맨 끝 */
+    line: text("line"),
+    /** 넣을 때 그 줄에 적혀 있던 글 */
+    lineText: text("line_text"),
+    text: text("text").notNull(),
+    createdAt: text("created_at").notNull().default(NOW),
+  },
+  (t) => [index("study_adds_note").on(t.who, t.subject, t.chapter), index("study_adds_question").on(t.who, t.questionId)],
+);
+
 /** 푼 기록. 풀 때마다 한 줄. 푼 직후 '헷갈려요'만 바뀔 수 있다 */
 export const studyAttempts = sqliteTable("study_attempts", {
   id: text("id").primaryKey(),

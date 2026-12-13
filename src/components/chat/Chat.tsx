@@ -1,35 +1,39 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowUp, BookOpen, MessageCircle, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, BookOpen, BookPlus, Check, MessageCircle, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal, useKeyboardHeight } from "@/components/Sheet";
 import { Button, fieldClass, IconButton } from "@/components/ui";
 import { usePhone } from "@/components/usePhone";
-import { CHAT_LIMITS, type ChatProblem } from "@/lib/chat";
+import { aboutOf, canAdd, CHAT_LIMITS, PREVIEW_TOOL, type ChatSeen, type Draft } from "@/lib/chat";
 import type { Role } from "@/lib/role";
-import { roundOf } from "@/modules/study/logic";
+import { plain, roundOf } from "@/modules/study/logic";
 import { Answer } from "./Answer";
 import { useChat, type Message } from "./useChat";
 import "./chat.css";
 
 /**
  * 말풍선 챗봇: 오른쪽 아래 동그란 버튼과 대화창. 아무 질문이나 받는다 (서버: src/worker/chat.ts).
- * 폰은 아래에서 올라오는 시트, 넓은 화면은 뒤 화면을 계속 보면서 쓰는 작은 창. 창에 적은 글과, 공부 화면에서는 지금 보는 문제를 보낸다.
+ * 폰은 아래에서 올라오는 시트, 넓은 화면은 뒤 화면을 계속 보면서 쓰는 작은 창. 창에 적은 글과, 공부 화면에서는 지금 보는 문제나 노트를 보낸다.
+ * 답이 마음에 들면 미리보기를 보고 노트나 해설에 넣는다. 저장은 미리보기의 '넣기'를 누를 때만 된다.
  */
 
-const ToggleContext = createContext<{ open: boolean; toggle: () => void; look: (problem: ChatProblem | null) => void } | null>(null);
+const ToggleContext = createContext<{ open: boolean; toggle: () => void; look: (seen: ChatSeen | null) => void } | null>(null);
 
-/** placed: 화면이 직접 자리를 잡아 줄 때 (문제 풀기). 그동안 오른쪽 아래의 버튼은 숨는다. problem: 그 화면에서 보는 문제 */
-export function ChatButton({ placed, beside, problem }: { placed?: boolean; beside?: boolean; problem?: ChatProblem }) {
-  const chat = useContext(ToggleContext);
-  const look = chat?.look;
-  const seen = problem && JSON.stringify(problem);
+/** 지금 화면에 떠 있는 문제나 노트를 챗봇에 알린다. 바뀔 때만 새로 만든 값을 넘긴다 (useMemo) */
+export function useSeen(seen: ChatSeen | null) {
+  const look = useContext(ToggleContext)?.look;
   useEffect(() => {
     if (!look || !seen) return;
-    look(JSON.parse(seen));
+    look(seen);
     return () => look(null);
   }, [look, seen]);
+}
+
+/** placed: 화면이 직접 자리를 잡아 줄 때 (문제 풀기, 노트의 주석 칸). 그동안 오른쪽 아래의 버튼은 숨는다 */
+export function ChatButton({ placed, beside }: { placed?: boolean; beside?: boolean }) {
+  const chat = useContext(ToggleContext);
   if (!chat) return null;
   return (
     <button
@@ -49,11 +53,11 @@ export function ChatButton({ placed, beside, problem }: { placed?: boolean; besi
 /** beside: 빠른 메모 버튼이 있는 화면이라 그 옆에 선다 */
 export function Chat({ who, beside, children }: { who: Role; beside: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  /** 화면에 떠 있는 문제와, 사용자가 같이 보지 않겠다고 뺀 문제의 번호 */
-  const [problem, look] = useState<ChatProblem | null>(null);
+  /** 화면에 떠 있는 문제나 노트와, 사용자가 같이 보지 않겠다고 뺀 것의 번호 */
+  const [seen, look] = useState<ChatSeen | null>(null);
   const [without, setWithout] = useState<string | null>(null);
-  const together = problem !== null && problem.id !== without;
-  const chat = useChat(who, together ? problem : undefined);
+  const together = seen !== null && aboutOf(seen) !== without;
+  const chat = useChat(who, together ? seen : undefined);
   /** 쓰다가 창을 닫아도 남게 여기에 둔다 */
   const [draft, setDraft] = useState("");
   const phone = usePhone();
@@ -83,8 +87,8 @@ export function Chat({ who, beside, children }: { who: Role; beside: boolean; ch
           <X />
         </IconButton>
       </header>
-      <Messages chat={chat} problem={problem} />
-      {problem && <Together problem={problem} on={together} onChange={(on) => setWithout(on ? null : problem.id)} />}
+      <Messages chat={chat} seen={seen} together={together} />
+      {seen && <Together seen={seen} on={together} onChange={(on) => setWithout(on ? null : aboutOf(seen))} />}
       <Composer text={draft} setText={setDraft} answering={chat.answering !== null} phone={phone} onAsk={chat.ask} onStop={chat.stop} />
     </>
   );
@@ -151,9 +155,10 @@ function Used({ tokens }: { tokens: number }) {
   );
 }
 
-/** 지금 보는 문제를 같이 보내는지 */
-function Together({ problem, on, onChange }: { problem: ChatProblem; on: boolean; onChange: (on: boolean) => void }) {
-  const name = `${roundOf(problem.id)} 문제`;
+/** 지금 보는 문제나 노트를 같이 보내는지 */
+function Together({ seen, on, onChange }: { seen: ChatSeen; on: boolean; onChange: (on: boolean) => void }) {
+  const { name } = seen;
+  const line = seen.note?.line && seen.lines.find((l) => l.id === seen.note.line);
   if (!on)
     return (
       <Button size="sm" onClick={() => onChange(true)} className="mt-1 self-start">
@@ -166,17 +171,21 @@ function Together({ problem, on, onChange }: { problem: ChatProblem; on: boolean
       <BookOpen aria-hidden className="size-4 shrink-0 text-accent-ink" strokeWidth={1.6} />
       <p role="status" className="min-w-0 flex-1 py-2 leading-snug">
         {name}를 같이 봐요
-        {problem.picked === null && <span className="block text-[14px] text-muted">정답은 확인한 뒤에 같이 봐요</span>}
+        {!canAdd(seen) && <span className="block text-[14px] text-muted">정답은 확인한 뒤에 같이 봐요</span>}
+        {line && <span className="line-clamp-1 text-[14px] text-muted">누른 줄: {plain(line.text)}</span>}
       </p>
-      <IconButton label={`${name} 빼기`} title="이 문제 빼기" onClick={() => onChange(false)}>
+      <IconButton label={`${name} 빼기`} title={`이 ${seen.note ? "노트" : "문제"} 빼기`} onClick={() => onChange(false)}>
         <X />
       </IconButton>
     </div>
   );
 }
 
-function Messages({ chat, problem }: { chat: ReturnType<typeof useChat>; problem: ChatProblem | null }) {
+function Messages({ chat, seen, together }: { chat: ReturnType<typeof useChat>; seen: ChatSeen | null; together: boolean }) {
   const { messages, answering, looking, retry } = chat;
+  const last = messages.at(-1);
+  /** 지금 보는 것을 놓고 물은 마지막 답은 바로 넣을 수 있다 */
+  const fits = seen && together && canAdd(seen) && answering === null && last?.role === "assistant" && !last.draft && messages.at(-2)?.about === aboutOf(seen);
   const box = useRef<HTMLDivElement>(null);
   /** 맨 아래를 보고 있을 때만 새 글을 따라 내려간다 */
   const following = useRef(true);
@@ -202,27 +211,68 @@ function Messages({ chat, problem }: { chat: ReturnType<typeof useChat>; problem
       }}
       className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-3 -outline-offset-2"
     >
-      {count === 0 && <p className="text-muted">무엇이든 물어보세요. 여기에 적은 글{problem && "과 지금 보는 문제"}만 Claude에게 가고, 대화는 이 기기에만 남아요.</p>}
+      {count === 0 && <p className="text-muted">무엇이든 물어보세요. 여기에 적은 글{seen && `과 지금 보는 ${seen.note ? "노트" : "문제"}`}만 Claude에게 가고, 대화는 이 기기에만 남아요.</p>}
       {messages.map((m, i) => (
-        <MessageView key={i} message={m} onRetry={i === count - 1 && answering === null ? () => retry(problem) : undefined} />
+        <MessageView key={i} message={m} onRetry={i === count - 1 && answering === null ? () => retry(seen) : undefined} onPut={chat.put} />
       ))}
+      {fits && (
+        <Button size="sm" onClick={() => chat.ask(`이 답을 ${seen.note ? "노트" : "해설"}에 넣어 줘`)} className="self-start">
+          <BookPlus aria-hidden />
+          {seen.note ? "노트" : "해설"}에 넣기
+        </Button>
+      )}
       {answering && <Answer text={answering} />}
-      {(looking || answering === "") && <p className="text-muted">{looking ? "책을 찾아보는 중" : "답을 쓰는 중"}</p>}
+      {(looking || answering === "") && <p className="text-muted">{looking === PREVIEW_TOOL ? "넣을 글을 다듬는 중" : looking ? "책을 찾아보는 중" : "답을 쓰는 중"}</p>}
     </div>
   );
 }
 
-function MessageView({ message: { role, text, about, failed, note }, onRetry }: { message: Message; onRetry?: () => void }) {
+/** 노트나 해설에 넣을 글의 미리보기. 눌러야 저장된다 */
+function Preview({ draft, onPut }: { draft: Draft; onPut: (draft: Draft) => Promise<string | null> }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const put = async () => {
+    setSaving(true);
+    setError(await onPut(draft));
+    setSaving(false);
+  };
+  return (
+    <section aria-label="넣을 글 미리보기" className="flex flex-col gap-2.5 rounded-2xl border border-line-strong p-4">
+      <p className="text-[14px] leading-snug text-muted">
+        {draft.name}, {draft.line ? `‘${plain(draft.line.text)}’ 아래` : "맨 끝"}
+      </p>
+      <p className="whitespace-pre-line">{draft.text}</p>
+      {error && (
+        <p role="alert" className="text-[15px] text-danger">
+          {error}
+        </p>
+      )}
+      {draft.saved ? (
+        <p role="status" className="flex items-center gap-1.5 text-[15px] text-ok">
+          <Check aria-hidden className="size-4" strokeWidth={1.8} />
+          넣었어요
+        </p>
+      ) : (
+        <Button variant="primary" disabled={saving} onClick={() => void put()} className="self-start">
+          넣기
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function MessageView({ message: { role, text, about, name, failed, note, draft }, onRetry, onPut }: { message: Message; onRetry?: () => void; onPut: (draft: Draft) => Promise<string | null> }) {
   if (role === "assistant")
     return (
       <div className="flex flex-col gap-2">
-        <Answer text={text} />
+        {text && <Answer text={text} />}
+        {draft && <Preview draft={draft} onPut={onPut} />}
         {note && <p className="text-[14px] text-muted">{note}</p>}
       </div>
     );
   return (
     <div className="flex flex-col items-end gap-2">
-      {about && <p className="-mb-1 text-[14px] text-muted">{roundOf(about)} 문제</p>}
+      {about && <p className="-mb-1 text-[14px] text-muted">{name ?? `${roundOf(about)} 문제`}</p>}
       <p className="max-w-[88%] rounded-2xl bg-sunken px-4 py-2.5 whitespace-pre-wrap">{text}</p>
       {failed && (
         <div role="alert" className="flex flex-col items-end gap-2 text-[15px] text-danger">
