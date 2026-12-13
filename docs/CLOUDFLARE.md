@@ -78,7 +78,7 @@ npm run cf:invite -- --role study   # 공부만. 권한이나 가운데 -- 를 �
 npm run cf:invite -- --role owner   # 주인
 ```
 
-**마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`, `0003_study`, `0004_jobs`, `0005_books`까지 있다. 다음 번호는 `0006`.
+**마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`, `0003_study`, `0004_jobs`, `0005_books`, `0006_study_plan`까지 있다. 다음 번호는 `0007`.
 
 - 손으로 번호를 붙이지 않고 `npm run cf:generate -- --name <이름>`로 만든다 → `npm run cf:migrate`(로컬).
 - 다른 브랜치에서 다른 번호로 이미 만들었다면, 합친 뒤 그 SQL과 `meta/`의 스냅샷을 지우고 `_journal.json`을 이쪽 것으로 되돌린 다음 다시 만든다 (번호만 바꾸면 스냅샷의 앞뒤가 안 맞는다). 이미 실제 D1에 적용한 파일은 고치거나 이름을 바꾸지 않는다.

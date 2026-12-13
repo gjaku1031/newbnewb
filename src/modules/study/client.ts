@@ -16,6 +16,9 @@ export const api = {
   favorite: (questionId: string, on: boolean) => post("study/favorites", { questionId, on }),
   report: (questionId: string, on: boolean) => post("study/reports", { questionId, on }),
   note: (subject: number, chapter: number) => get<NotePage>(`study/notes/${subject}-${chapter}`),
+  startPlan: () => post("study/plan", {}),
+  cancelPlan: () => post("study/plan/cancel", {}),
+  finishStep: (step: { subject: number; chapter: number; kind: "note" | "quiz" }) => post("study/plan/steps", step),
   memo: (memo: { subject: number; chapter: number; line: string; text: string }) => post("study/memos", memo),
 };
 

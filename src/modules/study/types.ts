@@ -24,13 +24,37 @@ export interface Chapter {
   seen: number;
   right: number;
   hasNote: boolean;
+  /** 회독 계획: 이번 회독에서 아직 안 푼 문제 수 (계획이 없으면 0) */
+  left: number;
+  /** 회독 계획에서 노트를 다 읽었는지, OX 퀴즈를 끝까지 했는지 */
+  noteDone: boolean;
+  quizDone: boolean;
 }
+
+export interface Plan {
+  /** 시작한 날 (한국 날짜) */
+  startedOn: string;
+  /** 지금 회독 (1~3) */
+  round: number;
+  /** 오늘 센 문제 수. 회독마다 한 문제를 한 번만 센다 */
+  doneToday: number;
+  /** 오늘 먼저 낼 '다시 볼 문제' 수 */
+  review: number;
+}
+
+/** 계획에서 문제를 푸는 걸음 */
+export type PlanRequest = { kind: "review" } | { kind: "chapter"; subject: number; chapter: number } | { kind: "mix"; round: number; count: number };
+/** 계획에서 다음에 할 것 */
+export type PlanStep = PlanRequest | { kind: "note"; subject: number; chapter: number } | { kind: "quiz"; subject: number; chapter: number };
 
 export interface Overview {
   subjects: Subject[];
   chapters: Chapter[];
   /** 오늘 다시 낼 문제 수 */
   due: number;
+  /** 서버가 본 오늘 (한국 날짜) */
+  today: string;
+  plan: Plan | null;
   /** 이어서 풀 묶음. 하나라도 푼 것만이고, 노트에서 본 한 문제 같은 것은 풀던 묶음을 밀어내지 않는다 */
   current: { id: string; pos: number; size: number } | null;
 }
@@ -99,6 +123,8 @@ export interface Session {
   ids: string[];
   orders: number[][];
   results: SessionResult[];
+  /** 계획에서 연 묶음 */
+  step?: "review" | "chapter" | "mix" | null;
 }
 
 export type Scope = { kind: "all" } | { kind: "subject"; subject: number } | { kind: "chapter"; subject: number; chapter: number };
@@ -109,6 +135,7 @@ export type Freq = 0 | 3 | 4;
 export type StartRequest =
   | { from: "pick"; scope: Scope; freq: Freq; first: First; count: number }
   | { from: "due" }
+  | { from: "plan"; step: PlanRequest }
   | { from: "ids"; ids: string[] };
 
 export interface Answer {

@@ -104,6 +104,8 @@ function move(to: Trail) {
 }
 
 export const go = (hash: string) => trail && move(next(trail, hash));
+/** 어디서든 홈 바로 위에 연다. 계획의 걸음을 잇달아 해도 X와 뒤로는 홈이다 */
+export const jump = (hash: string) => trail && move([HOME, hash]);
 /** 들어온 곳으로 */
 export const leave = () => trail && trail.length > 1 && move(trail.slice(0, -1));
 

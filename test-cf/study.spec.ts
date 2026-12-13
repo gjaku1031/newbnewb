@@ -46,7 +46,7 @@ test.beforeAll(async () => {
   expect(checks.filter((c) => c.ok !== 1)).toEqual([]);
 });
 test.afterAll(() => server?.stop());
-test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos"));
+test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos; delete from study_plans; delete from study_steps"));
 
 async function open(page: Page, errors: string[], role: "study" | "owner" = "study") {
   page.on("pageerror", (e) => errors.push(e.message));
@@ -233,6 +233,77 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
     });
   });
 }
+
+/** 한국 날짜로 오늘에서 days일 뒤 */
+const koreaDay = (days = 0) => new Date(Date.now() + 9 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
+
+test.describe("회독 계획", () => {
+  test.use(phone);
+  // 시작하는 카드는 세 회독이 끝나는 날(1월 9일)까지만 나온다
+  test.skip(koreaDay() > "2027-01-09");
+
+  /** 문제 n개를 모두 맞힌다 */
+  const solveAll = async (page: Page, n: number) => {
+    for (let i = 1; i <= n; i++) {
+      await expect(page.getByText(`${i} / ${n}`)).toBeVisible();
+      await page.getByRole("button", { name: /정답 다/ }).click();
+      await page.getByRole("button", { name: "정답 확인" }).click();
+      await page.getByRole("button", { name: i === n ? "결과 보기" : "다음 문제" }).click();
+    }
+  };
+
+  test("시작하면 버튼 하나로 노트 → OX 퀴즈 → 문제 → 다음 것으로 이어지고, 나가면 늘 홈이다", async ({ page }) => {
+    const errors: string[] = [];
+    await open(page, errors);
+    await page.screenshot({ path: `${SHOTS}/공부-계획-시작.png` });
+    await page.getByRole("button", { name: "오늘부터 시작" }).click();
+    await expect(page.getByRole("heading", { name: "오늘은 5문제예요" })).toBeVisible();
+    await expect(page.getByText("노트 → OX 퀴즈 → 문제 5개")).toBeVisible();
+    await page.getByRole("button", { name: "계획 시작 취소" }).click();
+    await page.getByRole("button", { name: "오늘부터 시작" }).click();
+    await page.getByRole("button", { name: /^시작하기/ }).click();
+
+    await expect(page.getByRole("heading", { level: 1, name: "사과" })).toBeVisible();
+    await page.getByRole("button", { name: "다 읽었어요. OX 퀴즈로" }).click();
+    await expect(page.getByRole("button", { name: "맞다", exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("button", { name: /^시작하기.*OX 퀴즈/ })).toBeVisible();
+    await page.getByRole("button", { name: /^시작하기/ }).click();
+    await page.getByRole("button", { name: "맞다", exact: true }).click();
+    await page.getByRole("button", { name: "문제 5개 풀기", exact: true }).click();
+    await solveAll(page, 5);
+    await expect(page.getByText("오늘 것을 다 했어요.")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-계획-결과.png` });
+    await page.getByRole("button", { name: "조금 더 하기" }).click();
+    await expect(page.getByText("1 / 2")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "오늘 것을 다 했어요" })).toBeVisible();
+    await expect(page.getByText("7문제 중 5")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-계획-다함.png` });
+    expect(await noOverflow(page)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("밀린 것은 그대로 남아 오래된 것부터 하고, 건너뛰고 문제부터 풀 수 있다", async ({ page }) => {
+    const errors: string[] = [];
+    server.sql(`insert into study_plans (who, started_on) values ('study', '${koreaDay(-1)}')`);
+    await open(page, errors);
+    await expect(page.getByRole("heading", { name: "밀린 것까지 7문제예요" })).toBeVisible();
+    await expect(page.getByText(/^.요일 것 5문제가 밀렸어요\. 오래된 것부터 이어서 해요\.$/)).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-계획-밀림.png` });
+    await page.getByRole("button", { name: /^시작하기/ }).click();
+    await page.getByRole("button", { name: "건너뛰고 문제 5개 풀기" }).click();
+    await solveAll(page, 5);
+    await page.getByRole("button", { name: /^다음: .*2장 문제 2개/ }).click();
+    await solveAll(page, 2);
+    await page.getByRole("button", { name: "조금 더 하기" }).click();
+    // 1회독을 다 풀었으니 2회독이 열린다
+    await expect(page.getByText(/^1 \/ \d$/)).toBeVisible();
+    await page.goBack();
+    await expect(page.getByText("오늘 계획, 2회독")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
 
 /**
  * docs/STUDY_PLAN.md '화면 이동'의 표. 나가는 방법 세 가지가 늘 같은 곳으로 간다.

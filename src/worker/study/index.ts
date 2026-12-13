@@ -4,7 +4,7 @@ import { DONT_KNOW } from "@/modules/study/types";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { QuestionId } from "./ids";
-import { favorites, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startSession } from "./service";
+import { cancelPlan, favorites, finishStep, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startPlan, startSession } from "./service";
 
 /**
  * 공부 모듈의 API (/api/study/*).
@@ -22,6 +22,14 @@ const MAX_QUESTIONS = 2000;
 const Start = z.discriminatedUnion("from", [
   z.object({ from: z.literal("pick"), scope: Scope, freq: z.union([z.literal(0), z.literal(3), z.literal(4)]), first: z.enum(["new", "wrong", "mix"]), count: z.number().int().min(1).max(MAX_QUESTIONS) }),
   z.object({ from: z.literal("due") }),
+  z.object({
+    from: z.literal("plan"),
+    step: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("review") }),
+      z.object({ kind: z.literal("chapter"), subject: Subject, chapter: Chapter }),
+      z.object({ kind: z.literal("mix"), round: z.number().int().min(2).max(3), count: z.number().int().min(1).max(50) }),
+    ]),
+  }),
   z.object({ from: z.literal("ids"), ids: z.array(QuestionId).min(1).max(MAX_QUESTIONS) }),
 ]);
 const SaveAnswer = z.object({
@@ -35,6 +43,7 @@ const SaveAnswer = z.object({
   ms: z.number().int().min(0).max(86_400_000),
 });
 const Memo = z.object({ subject: Subject, chapter: Chapter, line: z.string().min(1).max(40), text: z.string().trim().max(2000) });
+const Step = z.object({ subject: Subject, chapter: Chapter, kind: z.enum(["note", "quiz"]) });
 const Toggle = z.object({ questionId: QuestionId, on: z.boolean() });
 /** 한 번에 받는 문제 수. 화면은 푸는 만큼 나눠 받는다 */
 const Batch = z.array(QuestionId).min(1).max(20);
@@ -59,6 +68,12 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
       if (answer.who !== who) throw new HttpError(403, "다른 사람이 푼 답이에요");
       return json(await saveAnswer(db, who, answer));
     }
+    case "POST plan":
+      return json(await startPlan(db, who));
+    case "POST plan/cancel":
+      return json(await cancelPlan(db, who));
+    case "POST plan/steps":
+      return json(await finishStep(db, who, Step.parse(await body())));
     case "POST memos":
       return json(await saveMemo(db, who, Memo.parse(await body())));
     case "POST favorites": {
