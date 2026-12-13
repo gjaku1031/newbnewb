@@ -11,7 +11,9 @@ export const ROUNDS = 3;
 /** 회독마다 쓰는 날의 비율. 12월 16일에 시작하면 그대로 12일, 7일, 6일 */
 const SHARE = [12, 7, 6];
 /** 1회독의 과목 순서 */
-const ORDER = [3, 4, 5, 8, 1, 2, 6, 7];
+const ORDER = [4, 3, 5, 8, 1, 2, 6, 7];
+/** 이날 시작한 계획만 첫날의 몫을 그 과목의 이 단원까지로 정해 둔다. 나머지는 다음 날부터 고르게 나눈다 */
+const FIRST_DAY = { date: "2026-12-13", subject: 4, until: 6 };
 /** 회독마다 한 문제에 걸리는 시간(분)의 어림. 노트 5분, OX 2분, 다시 볼 문제 0.7분 */
 const MINUTES = [1.2, 0.9, 0.75];
 /** 섞어 풀 때 한 묶음 */
@@ -49,11 +51,13 @@ export function schedule(chapters: Chapter[], startedOn: string): PlanDay[] {
 
   // 단원은 끊지 않는다. 남은 문제를 남은 날로 나눈 몫에 가장 가까운 단원까지 담는다
   const queue = chapters.filter((c) => c.total[0]).sort((a, b) => ORDER.indexOf(a.subject) - ORDER.indexOf(b.subject) || a.no - b.no);
+  const fixed = startedOn === FIRST_DAY.date ? queue.filter((c) => c.subject === FIRST_DAY.subject && c.no <= FIRST_DAY.until).length : 0;
   for (let left = all, day = first; day > 0; day--) {
     const share = left / day;
     const mine: Chapter[] = [];
     let n = 0;
-    while (queue.length && (day === 1 || !mine.length || n + queue[0].total[0] / 2 <= share)) {
+    const fits = () => (day === first && fixed ? mine.length < fixed : day === 1 || !mine.length || n + queue[0].total[0] / 2 <= share);
+    while (queue.length && fits()) {
       n += queue[0].total[0];
       mine.push(queue.shift()!);
     }
