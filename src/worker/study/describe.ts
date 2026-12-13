@@ -34,7 +34,7 @@ const unmark = (text: string) => text.replace(/==(.+?)==/g, "$1").replace(/\[\[(
 const citeText = ({ lines = [], head, rows = [] }: Cite) => [...lines, ...[...(head ? [head] : []), ...rows].map((cells) => cells.join(" | "))].join("\n");
 
 /** 지금 보는 정리 노트를 챗봇이 읽을 글로. 줄 앞의 [l5]는 설명을 넣을 자리를 고를 때 쓰는 번호. line: 사용자가 누른 줄 */
-export function describeNote(title: string, { note, adds }: NotePage, line: string | null): string {
+export function describeNote({ title, note, adds }: NotePage, line: string | null): string {
   const { at, rest } = placeAdds(adds, note.lines.filter((l) => l.kind === "text"));
   const mine = (text: string) => `(사용자가 전에 더한 설명) ${text}`;
   const parts = note.lines.flatMap((l) => {

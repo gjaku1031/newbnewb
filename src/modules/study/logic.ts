@@ -87,8 +87,15 @@ export const plain = (text: string) => text.replace(/==(.+?)==/g, "$1").replace(
 export function placeAdds(adds: Addition[], lines: { id: string; text: string }[]) {
   const at: Record<string, Addition[]> = {};
   const rest: Addition[] = [];
+  if (!adds.length) return { at, rest };
+  // 표시를 걷는 일은 줄마다 한 번만: 설명마다 되풀이하면 큰 노트에서 Worker의 CPU 10ms를 넘긴다
+  const byText = new Map<string, typeof lines>();
+  for (const l of lines) {
+    const key = plain(l.text);
+    byText.set(key, [...(byText.get(key) ?? []), l]);
+  }
   for (const add of adds) {
-    const same = add.lineText === null ? [] : lines.filter((l) => plain(l.text) === plain(add.lineText!));
+    const same = (add.lineText !== null && byText.get(plain(add.lineText))) || [];
     const line = same.find((l) => l.id === add.line) ?? (same.length === 1 ? same[0] : undefined);
     if (line) (at[line.id] ??= []).push(add);
     else rest.push(add);

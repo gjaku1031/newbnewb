@@ -190,6 +190,8 @@ export interface Note {
 
 /** 노트와, 줄 id마다 내가 단 주석 */
 export interface NotePage {
+  /** 과목과 단원 (사회복지실천론 6장 …) */
+  title: string;
   note: Note;
   memos: Record<string, string>;
   adds: Addition[];

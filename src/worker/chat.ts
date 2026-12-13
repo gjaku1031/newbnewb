@@ -118,11 +118,7 @@ const wrap = (tag: string, text: string) => `<${tag}>\n${text.replaceAll(tag, ta
 
 /** 지금 보는 노트나 문제를 글로. 볼 수 있는 사람은 공부 API(/api/study/*)와 같다 */
 async function readSeen(c: Ctx, user: SessionUser, { problem, note }: Seen): Promise<string | undefined> {
-  if (note) {
-    const title = c.env.DB.prepare("select s.title || ' ' || c.no || '장 ' || c.title title from study_chapters c join study_subjects s on s.id = c.subject where c.subject = ? and c.no = ?").bind(note.subject, note.chapter);
-    const [page, found] = await Promise.all([loadNote(c.env.DB, user.role, note.subject, note.chapter), title.first<{ title: string }>()]);
-    return wrap("지금_보는_노트", describeNote(found?.title ?? "", page, note.line));
-  }
+  if (note) return wrap("지금_보는_노트", describeNote(await loadNote(c.env.DB, user.role, note.subject, note.chapter), note.line));
   if (!problem) return undefined;
   const { id, order, picked } = problem;
   const [q] = await loadQuestions(c.env.DB, user.role, [id]);
