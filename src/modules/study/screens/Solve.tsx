@@ -277,7 +277,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
           {answer && !wide && explanation}
         </main>
         <div className="foot">
-          <ChatButton placed />
+          <ChatButton placed problem={{ id: q.id, order, picked: answer?.picked ?? null }} />
           {answer ? (
             <>
               <div className="row sp">

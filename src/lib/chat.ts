@@ -3,15 +3,33 @@
 export interface ChatTurn {
   role: "user" | "assistant";
   text: string;
+  /** 질문: 보면서 물은 공부 문제의 번호 */
+  about?: string;
+}
+
+/** 공부 화면에서 지금 보는 문제. 내용은 서버가 찾아 붙인다 */
+export interface ChatProblem {
+  id: string;
+  /** 화면에 놓인 선택지 순서 (원래 번호를 나열) */
+  order: number[];
+  /** 고른 선택지의 원래 번호, 모르겠으면 -1. '정답 확인' 전이면 null이고, 그때는 정답과 해설을 보내지 않는다 */
+  picked: number | null;
 }
 
 export const CHAT_LIMITS = {
   /** 질문 하나의 글자 수 */
   question: 4_000,
-  /** 한 번에 보내는 대화 전체의 글자 수 (지난 질문과 답 포함) */
-  conversation: 20_000,
-  /** 한 번에 보내는 말의 수 */
-  turns: 40,
+  /** 쌓아 두고 함께 보내는 대화의 토큰 수. 넘으면 오래된 것부터 뺀다 */
+  tokens: 100_000,
+  /** 뺄 때는 여기까지 줄인다. 조금씩 빼면 물을 때마다 앞부분이 바뀌어 캐시를 쓰지 못하고 질문 하나에 $0.8쯤 든다 */
+  tokensAfterDrop: 80_000,
+  /** 대화 양 표시가 주황, 빨강이 되는 토큰 수 */
+  orange: 30_000,
+  red: 50_000,
+  /** 서버가 받는 가장 큰 대화의 글자 수와 말의 수, 요청의 크기. 보통은 토큰 한도에 먼저 닿는다 (한국어는 토큰 하나에 1글자쯤, 영어는 3글자쯤) */
+  conversation: 400_000,
+  turns: 1_001,
+  bytes: 1_300_000,
   /** 답 하나의 토큰 수 (Claude가 생각하는 몫 포함) */
   answerTokens: 4_096,
   /** 한 사람이 하루(한국 시간)에 물을 수 있는 횟수 */
@@ -28,21 +46,46 @@ export const isSendable = (turns: readonly ChatTurn[]) =>
   turns.at(-1)!.text.length <= CHAT_LIMITS.question &&
   turns.every((t, i) => t.role === (i % 2 ? "assistant" : "user") && t.text.trim() !== "");
 
+/** 화면이 갖고 있는 말 */
+export interface KeptTurn extends ChatTurn {
+  /** 답: 이 질문과 답이 대화에 더한 토큰 수. API가 알려 준 전체에서 앞의 것을 뺀 값이라, 모두 더하면 늘 API가 알려 준 전체가 된다 */
+  tokens?: number;
+  /** 길어져서 더는 보내지 않는다 */
+  out?: boolean;
+}
+
+const pairsOf = <T extends KeptTurn>(all: readonly T[]) => {
+  const pairs: [T, T][] = [];
+  for (let i = 0; i < all.length - 1; i++) if (!all[i].out && all[i].role === "user" && all[i + 1].role === "assistant") pairs.push([all[i], all[i + 1]]);
+  return pairs;
+};
+/** 토큰 수를 모르면 한국어로 치고 한 글자에 하나로 어림한다 (토큰 수를 적기 전의 대화, 이제 물을 질문) */
+const tokensOf = (pairs: readonly [KeptTurn, KeptTurn][]) => pairs.reduce((sum, pair) => sum + (pair[1].tokens ?? size(pair)), 0);
+
+/** 지금 쌓인 대화의 토큰 수. API가 알려 준 적이 없으면 null */
+export function usedTokens(all: readonly KeptTurn[]): number | null {
+  const pairs = pairsOf(all);
+  return pairs.at(-1)?.[1].tokens === undefined ? null : tokensOf(pairs);
+}
+
 /**
  * 보낼 대화를 고른다. 답을 받지 못한 질문은 빼고, 길면 오래된 것부터 뺀다.
- * dropped: 길어서 빠진 것이 있는지
+ * kept: 새로 빠진 것에 out을 적은 전체, before: 함께 보내는 지난 대화의 토큰 수, dropped: 길어서 빠진 것이 있는지
  */
-export function toSend(all: readonly ChatTurn[]): { turns: ChatTurn[]; dropped: boolean } {
+export function toSend<T extends KeptTurn>(all: readonly T[]): { turns: ChatTurn[]; kept: T[]; before: number; dropped: boolean } {
   const question = all.at(-1)!;
-  const pairs: ChatTurn[][] = [];
-  for (let i = 0; i < all.length - 1; i++) if (all[i].role === "user" && all[i + 1].role === "assistant") pairs.push([all[i], all[i + 1]]);
-  let turns = [question];
-  for (const pair of pairs.reverse()) {
-    const more = [...pair, ...turns];
-    if (more.length > CHAT_LIMITS.turns || size(more) > CHAT_LIMITS.conversation) break;
-    turns = more;
-  }
-  return { turns: turns.map(({ role, text }) => ({ role, text })), dropped: turns.length < pairs.length * 2 + 1 };
+  const pairs = pairsOf(all);
+  const over = (tokens: number) =>
+    tokensOf(pairs) + question.text.length > tokens || size(pairs.flat()) + question.text.length > CHAT_LIMITS.conversation || pairs.length * 2 + 1 > CHAT_LIMITS.turns;
+  const gone = new Set<T>();
+  if (over(CHAT_LIMITS.tokens)) while (pairs.length && over(CHAT_LIMITS.tokensAfterDrop)) pairs.shift()!.forEach((t) => gone.add(t));
+  const kept = gone.size ? all.map((t) => (gone.has(t) ? { ...t, out: true } : t)) : [...all];
+  return {
+    turns: [...pairs.flat(), question].map(({ role, text, about }) => ({ role, text, about })),
+    kept,
+    before: tokensOf(pairs),
+    dropped: kept.some((t) => t.out),
+  };
 }
 
 /** refused: Claude가 답하지 않음, cut: 길이 한도에서 끊김 */
@@ -53,17 +96,31 @@ export class ChatError extends Error {}
 
 const LOST = "답을 받다가 연결이 끊겼어요.";
 
+interface Usage {
+  input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  output_tokens?: number | null;
+  output_tokens_details?: { thinking_tokens?: number } | null;
+}
+/** 대화에 쌓인 토큰 수: 보낸 것과 답. 생각한 몫은 다음에 보내지 않으므로 뺀다 */
+const total = (u: Usage) =>
+  (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0) - (u.output_tokens_details?.thinking_tokens ?? 0);
+
 interface StreamEvent {
   type: string;
+  message?: { usage?: Usage };
+  usage?: Usage;
   delta?: { type?: string; text?: string; stop_reason?: string };
   error?: { type?: string };
 }
 
-/** Claude API가 보내는 이벤트(SSE)를 읽는다. 서버는 CPU를 아끼려고 받은 그대로 넘긴다 */
-export async function readAnswer(body: ReadableStream<Uint8Array>, onText: (text: string) => void): Promise<ChatEnd> {
+/** Claude API가 보내는 이벤트(SSE)를 읽는다. 서버는 CPU를 아끼려고 받은 그대로 넘긴다. onTokens: 이 답까지 쌓인 토큰 수를 알 때마다 */
+export async function readAnswer(body: ReadableStream<Uint8Array>, onText: (text: string) => void, onTokens?: (tokens: number) => void): Promise<ChatEnd> {
   const reader = body.pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>).getReader();
   let rest = "";
   let reason: string | undefined;
+  let usage: Usage = {};
   for (;;) {
     const { done, value } = await reader.read().catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") throw error;
@@ -76,7 +133,12 @@ export async function readAnswer(body: ReadableStream<Uint8Array>, onText: (text
       if (!line.startsWith("data:")) continue;
       const event = JSON.parse(line.slice(5)) as StreamEvent;
       if (event.type === "content_block_delta" && event.delta?.type === "text_delta") onText(event.delta.text ?? "");
-      else if (event.type === "message_delta") reason = event.delta?.stop_reason ?? reason;
+      else if (event.type === "message_start" || event.type === "message_delta") {
+        reason = event.delta?.stop_reason ?? reason;
+        const more = event.usage ?? event.message?.usage;
+        // 뒤에 온 것이 전체 값이다. 비어 있는 항목은 앞의 것을 쓴다
+        if (more) onTokens?.(total((usage = { ...usage, ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== null)) })));
+      }
       else if (event.type === "error") throw new ChatError(event.error?.type === "overloaded_error" ? "지금 Claude가 붐벼서 답이 끊겼어요. 잠시 뒤 다시 물어보세요." : LOST);
       else if (event.type === "message_stop") return reason === "refusal" ? "refused" : reason === "max_tokens" ? "cut" : "done";
     }

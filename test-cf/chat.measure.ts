@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { it } from "vitest";
-import { CHAT_LIMITS } from "@/lib/chat";
 import { softAuthenticator } from "./authenticator";
 import { fakeAnthropic } from "./fake/anthropic";
 import { client, startServer } from "./server";
@@ -37,8 +36,8 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       await fn();
       return (cpuNs(pid) - before) / 1e6;
     };
-    const chat = (messages: object[]) => async () => {
-      const { status } = await c.call("/api/chat", { messages });
+    const chat = (messages: object[], problem?: object) => async () => {
+      const { status } = await c.call("/api/chat", { messages, problem });
       if (status !== 200) throw new Error(`${status}`);
     };
     const short = [{ role: "user", text: "점심 뭐 먹지?" }];
@@ -60,9 +59,17 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       await run("챗봇: 짧은 답 (240자)", chat(short));
       claude.set({ answer: "김치찌개가 무난해요. ".repeat(600) });
       await run("챗봇: 긴 답 (7,200자, 조각 1,800개)", chat(short));
-      const long = [{ role: "user", text: "가".repeat(3_000) }, { role: "assistant", text: "나".repeat(CHAT_LIMITS.conversation - 4_000) }, { role: "user", text: "다".repeat(1_000) }];
       claude.set({ answer: "네." });
-      await run("챗봇: 가장 긴 대화 (2만 자)", chat(long));
+      // 실제 문제는 해설까지 대개 1,700자, 가장 긴 것이 3,300자
+      const detail = { why: ["가나다 ".repeat(150)], choices: Array(5).fill("라마바 ".repeat(40)), tip: "사아자", cites: { c1: { book: "책", page: 1, title: "제목", lines: Array(10).fill("차카타 ".repeat(30)) } } };
+      server.sql(`insert into study_questions (id, subject, chapter, freq, rate, stem, choices, answer, explanation, detail) values ('24-01-01', 1, 1, 3, 50, '문제', '["1","2","3","4","5"]', 2, '풀이', '${JSON.stringify(detail)}')`);
+      const problem = { id: "24-01-01", order: [1, 2, 3, 4, 0], picked: 0 };
+      const talk = (sentence: string, chars: number) => Array.from({ length: 101 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: sentence.repeat(Math.ceil(chars / 101 / sentence.length)) }));
+      const korean = "사회복지사는 개인과 가족, 집단과 지역사회를 돕는다.\n";
+      await run("챗봇: 짧은 질문, 짧은 답", chat(short));
+      await run("챗봇: 짧은 질문 + 문제", chat(short, problem));
+      await run("챗봇: 한국어 11만 자 (10만 토큰쯤) + 문제", chat(talk(korean, 110_000), problem));
+      await run("챗봇: 영어 31만 자 (10만 토큰쯤) + 문제", chat(talk("The quick brown fox jumps over the lazy dog.\n", 310_000), problem));
     }
     server.stop();
   }

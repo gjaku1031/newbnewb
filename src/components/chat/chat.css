@@ -74,6 +74,26 @@
     }
   }
 
+  /* ───────── 쌓인 대화의 양 ───────── */
+  .chat-used {
+    flex: none;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--sunken);
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    &[data-level="orange"] {
+      background: light-dark(#ffe3bd, #523407);
+      color: light-dark(#854000, #ffbe66);
+    }
+    &[data-level="red"] {
+      background: light-dark(#ffd4d0, #5c1f1c);
+      color: light-dark(#a3120f, #ffa8a1);
+    }
+  }
+
   /* ───────── 답 ───────── */
   .chat-answer {
     display: flex;

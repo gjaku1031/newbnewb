@@ -3,14 +3,14 @@ import type { AddressInfo } from "node:net";
 
 /** 가짜 Claude API. 진짜와 같은 이벤트(SSE)를 보낸다 */
 
-type Mode = { answer: string; every?: number; stop?: string } | { status: number; type: string; code?: string } | { breakAfter: string; overloaded?: boolean };
+type Mode = { answer: string; every?: number; stop?: string; /** 보낸 토큰, 답의 토큰, 그중 생각한 몫 */ tokens?: [input: number, output: number, thinking: number] } | { status: number; type: string; code?: string } | { breakAfter: string; overloaded?: boolean };
 
 const event = (res: ServerResponse, data: { type: string; [k: string]: unknown }) => res.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function fakeAnthropic() {
   let mode: Mode = { answer: "안녕하세요." };
-  const calls: { headers: Record<string, unknown>; body: { system: string; messages: { role: string; content: string }[]; [k: string]: unknown }; url: string; closedEarly: boolean }[] = [];
+  const calls: { headers: Record<string, unknown>; body: { system: string; messages: { role: string; content: string | { type: string; text: string; cache_control?: object }[] }[]; [k: string]: unknown }; url: string; closedEarly: boolean }[] = [];
   const server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -23,7 +23,8 @@ export async function fakeAnthropic() {
     }
     res.on("close", () => (call.closedEarly = !res.writableEnded));
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const usage = { input_tokens: 300, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    const [input, output, thinking] = ("tokens" in now && now.tokens) || [300, 200, 0];
+    const usage = { input_tokens: input, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     event(res, { type: "message_start", message: { id: "msg_fake", type: "message", role: "assistant", model: call.body.model, content: [], stop_reason: null, stop_sequence: null, usage } });
     event(res, { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } });
     event(res, { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "c2ln" } });
@@ -41,7 +42,7 @@ export async function fakeAnthropic() {
       return res.destroy();
     }
     event(res, { type: "content_block_stop", index: 1 });
-    event(res, { type: "message_delta", delta: { stop_reason: now.stop ?? "end_turn", stop_sequence: null }, usage: { output_tokens: 200 } });
+    event(res, { type: "message_delta", delta: { stop_reason: now.stop ?? "end_turn", stop_sequence: null }, usage: { input_tokens: null, output_tokens: output, output_tokens_details: { thinking_tokens: thinking } } });
     event(res, { type: "message_stop" });
     res.end();
   });

@@ -1,27 +1,35 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowUp, MessageCircle, RotateCcw, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, BookOpen, MessageCircle, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal, useKeyboardHeight } from "@/components/Sheet";
 import { Button, fieldClass, IconButton } from "@/components/ui";
 import { usePhone } from "@/components/usePhone";
-import { CHAT_LIMITS } from "@/lib/chat";
+import { CHAT_LIMITS, type ChatProblem } from "@/lib/chat";
 import type { Role } from "@/lib/role";
+import { roundOf } from "@/modules/study/logic";
 import { Answer } from "./Answer";
 import { useChat, type Message } from "./useChat";
 import "./chat.css";
 
 /**
  * 말풍선 챗봇: 오른쪽 아래 동그란 버튼과 대화창. 아무 질문이나 받는다 (서버: src/worker/chat.ts).
- * 폰은 아래에서 올라오는 시트, 넓은 화면은 뒤 화면을 계속 보면서 쓰는 작은 창. 창에 적은 글만 보낸다.
+ * 폰은 아래에서 올라오는 시트, 넓은 화면은 뒤 화면을 계속 보면서 쓰는 작은 창. 창에 적은 글과, 공부 화면에서는 지금 보는 문제를 보낸다.
  */
 
-const ToggleContext = createContext<{ open: boolean; toggle: () => void } | null>(null);
+const ToggleContext = createContext<{ open: boolean; toggle: () => void; look: (problem: ChatProblem | null) => void } | null>(null);
 
-/** placed: 화면이 직접 자리를 잡아 줄 때 (문제 풀기). 그동안 오른쪽 아래의 버튼은 숨는다 */
-export function ChatButton({ placed, beside }: { placed?: boolean; beside?: boolean }) {
+/** placed: 화면이 직접 자리를 잡아 줄 때 (문제 풀기). 그동안 오른쪽 아래의 버튼은 숨는다. problem: 그 화면에서 보는 문제 */
+export function ChatButton({ placed, beside, problem }: { placed?: boolean; beside?: boolean; problem?: ChatProblem }) {
   const chat = useContext(ToggleContext);
+  const look = chat?.look;
+  const seen = problem && JSON.stringify(problem);
+  useEffect(() => {
+    if (!look || !seen) return;
+    look(JSON.parse(seen));
+    return () => look(null);
+  }, [look, seen]);
   if (!chat) return null;
   return (
     <button
@@ -41,12 +49,16 @@ export function ChatButton({ placed, beside }: { placed?: boolean; beside?: bool
 /** beside: 빠른 메모 버튼이 있는 화면이라 그 옆에 선다 */
 export function Chat({ who, beside, children }: { who: Role; beside: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const chat = useChat(who);
+  /** 화면에 떠 있는 문제와, 사용자가 같이 보지 않겠다고 뺀 문제의 번호 */
+  const [problem, look] = useState<ChatProblem | null>(null);
+  const [without, setWithout] = useState<string | null>(null);
+  const together = problem !== null && problem.id !== without;
+  const chat = useChat(who, together ? problem : undefined);
   /** 쓰다가 창을 닫아도 남게 여기에 둔다 */
   const [draft, setDraft] = useState("");
   const phone = usePhone();
   const title = useId();
-  const value = useMemo(() => ({ open, toggle: () => setOpen((v) => !v) }), [open]);
+  const value = useMemo(() => ({ open, toggle: () => setOpen((v) => !v), look }), [open]);
   const close = () => {
     setOpen(false);
     // 폰의 시트는 스스로 초점을 돌려준다
@@ -59,16 +71,18 @@ export function Chat({ who, beside, children }: { who: Role; beside: boolean; ch
         <h2 id={title} className="flex-1 font-serif text-[20px] leading-snug font-medium">
           Claude에게 묻기
         </h2>
+        {chat.used !== null && <Used tokens={chat.used} />}
         {chat.messages.length > 0 && (
-          <IconButton label="새 대화" title="새 대화" onClick={chat.clear}>
-            <SquarePen />
+          <IconButton label="대화 지우기" title="대화 지우기" onClick={chat.clear}>
+            <Trash2 />
           </IconButton>
         )}
         <IconButton label="닫기" onClick={close} className="-mr-2">
           <X />
         </IconButton>
       </header>
-      <Messages chat={chat} />
+      <Messages chat={chat} problem={problem} />
+      {problem && <Together problem={problem} on={together} onChange={(on) => setWithout(on ? null : problem.id)} />}
       <Composer text={draft} setText={setDraft} answering={chat.answering !== null} phone={phone} onAsk={chat.ask} onStop={chat.stop} />
     </>
   );
@@ -124,7 +138,42 @@ function Window({ title, onClose, children }: { title: string; onClose: () => vo
   );
 }
 
-function Messages({ chat }: { chat: ReturnType<typeof useChat> }) {
+/** 쌓인 대화의 양. 색이 바뀌면 지울 때가 된 것이다 */
+function Used({ tokens }: { tokens: number }) {
+  const { orange, red, tokens: most } = CHAT_LIMITS;
+  const short = tokens < 10_000 ? tokens.toLocaleString() : `${(tokens / 10_000).toFixed(1).replace(".0", "")}만`;
+  return (
+    <p data-level={tokens > red ? "red" : tokens > orange ? "orange" : undefined} title={`지금까지 쌓인 대화. ${most / 10_000}만 토큰까지 쌓여요`} className="chat-used">
+      {short} 토큰
+    </p>
+  );
+}
+
+/** 지금 보는 문제를 같이 보내는지 */
+function Together({ problem, on, onChange }: { problem: ChatProblem; on: boolean; onChange: (on: boolean) => void }) {
+  const name = `${roundOf(problem.id)} 문제`;
+  if (!on)
+    return (
+      <Button size="sm" onClick={() => onChange(true)} className="mt-1 self-start">
+        <Plus aria-hidden />
+        {name} 같이 보기
+      </Button>
+    );
+  return (
+    <div className="mt-1 flex items-center gap-2 rounded-xl bg-accent-soft pl-3 text-[15px]">
+      <BookOpen aria-hidden className="size-4 shrink-0 text-accent-ink" strokeWidth={1.6} />
+      <p role="status" className="min-w-0 flex-1 py-2 leading-snug">
+        {name}를 같이 봐요
+        {problem.picked === null && <span className="block text-[14px] text-muted">정답은 확인한 뒤에 같이 봐요</span>}
+      </p>
+      <IconButton label={`${name} 빼기`} title="이 문제 빼기" onClick={() => onChange(false)}>
+        <X />
+      </IconButton>
+    </div>
+  );
+}
+
+function Messages({ chat, problem }: { chat: ReturnType<typeof useChat>; problem: ChatProblem | null }) {
   const { messages, answering, retry } = chat;
   const box = useRef<HTMLDivElement>(null);
   /** 맨 아래를 보고 있을 때만 새 글을 따라 내려간다 */
@@ -151,16 +200,16 @@ function Messages({ chat }: { chat: ReturnType<typeof useChat> }) {
       }}
       className="-mx-5 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-3 -outline-offset-2"
     >
-      {count === 0 && <p className="text-muted">무엇이든 물어보세요. 여기에 적은 글만 Claude에게 가고, 대화는 이 기기에만 남아요.</p>}
+      {count === 0 && <p className="text-muted">무엇이든 물어보세요. 여기에 적은 글{problem && "과 지금 보는 문제"}만 Claude에게 가고, 대화는 이 기기에만 남아요.</p>}
       {messages.map((m, i) => (
-        <MessageView key={i} message={m} onRetry={i === count - 1 && answering === null ? retry : undefined} />
+        <MessageView key={i} message={m} onRetry={i === count - 1 && answering === null ? () => retry(problem) : undefined} />
       ))}
       {answering !== null && (answering ? <Answer text={answering} /> : <p className="text-muted">답을 쓰는 중</p>)}
     </div>
   );
 }
 
-function MessageView({ message: { role, text, failed, note }, onRetry }: { message: Message; onRetry?: () => void }) {
+function MessageView({ message: { role, text, about, failed, note }, onRetry }: { message: Message; onRetry?: () => void }) {
   if (role === "assistant")
     return (
       <div className="flex flex-col gap-2">
@@ -170,6 +219,7 @@ function MessageView({ message: { role, text, failed, note }, onRetry }: { messa
     );
   return (
     <div className="flex flex-col items-end gap-2">
+      {about && <p className="-mb-1 text-[14px] text-muted">{roundOf(about)} 문제</p>}
       <p className="max-w-[88%] rounded-2xl bg-sunken px-4 py-2.5 whitespace-pre-wrap">{text}</p>
       {failed && (
         <div role="alert" className="flex flex-col items-end gap-2 text-[15px] text-danger">

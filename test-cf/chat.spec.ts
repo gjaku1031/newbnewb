@@ -62,7 +62,7 @@ async function apart(page: Page, a: Locator, b: Locator) {
   expect(x.x >= 0 && x.y >= 0 && x.x + x.width <= view.width && x.y + x.height <= view.height, JSON.stringify(x)).toBe(true);
 }
 
-test("PC: 묻고 답을 받고, HTML은 실행되지 않고, 닫았다 열거나 새로 고쳐도 남고, 새 대화로 비운다", async ({ page }) => {
+test("PC: 묻고 답을 받고, HTML은 실행되지 않고, 닫았다 열거나 새로 고쳐도 남고, 휴지통으로 지운다", async ({ page }) => {
   await signIn(page, "owner");
   await apart(page, button(page), page.getByRole("button", { name: "빠른 메모" }));
   await button(page).click();
@@ -89,11 +89,40 @@ test("PC: 묻고 답을 받고, HTML은 실행되지 않고, 닫았다 열거나
   await page.reload();
   await button(page).click();
   await expect(panel(page).getByText("점심 뭐 먹지?")).toBeVisible();
-  await panel(page).getByRole("button", { name: "새 대화" }).click();
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("newb.chat")));
+  expect(await kept()).toEqual(["newb.chat.owner"]);
+  await panel(page).getByRole("button", { name: "대화 지우기" }).click();
   await expect(panel(page).getByText("점심 뭐 먹지?")).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "대화 지우기" })).toHaveCount(0);
+  expect(await kept()).toEqual([]);
   await page.reload();
   await button(page).click();
   await expect(panel(page).getByText("무엇이든 물어보세요")).toBeVisible();
+});
+
+test("받는 중에 지우거나 다른 탭에서 지워도 대화가 되살아나지 않는다", async ({ page, context }) => {
+  await signIn(page, "owner");
+  await button(page).click();
+  claude.set({ answer: "가나다라".repeat(300), every: 20 });
+  await ask(page, "지울 질문");
+  await expect(panel(page).getByText(/가나다라/)).toBeVisible();
+  await panel(page).getByRole("button", { name: "대화 지우기" }).click();
+  await expect.poll(() => claude.calls[0].closedEarly).toBe(true);
+  await expect(panel(page).getByText("무엇이든 물어보세요")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("newb.chat.owner"))).toBeNull();
+
+  claude.set({ answer: "짧은 답" });
+  await ask(page, "둘째 질문");
+  await expect(panel(page).getByText("짧은 답")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(server.origin);
+  await button(other).click();
+  await panel(other).getByRole("button", { name: "대화 지우기" }).click();
+  await expect(panel(page).getByText("짧은 답")).toHaveCount(0);
+  await ask(page, "셋째 질문");
+  await expect(panel(page).getByText("짧은 답")).toBeVisible();
+  expect(claude.calls.at(-1)!.body.messages).toHaveLength(1);
+  expect(await page.evaluate(() => localStorage.getItem("newb.chat.owner"))).not.toContain("둘째 질문");
 });
 
 test("PC: 쓰던 빠른 메모를 가리거나 닫지 않는다", async ({ page }) => {
@@ -178,6 +207,49 @@ test.describe("폰", () => {
   });
 });
 
+test.describe("폰: 쌓인 대화의 양", () => {
+  test.use(phone);
+  test("3만을 넘으면 주황, 5만을 넘으면 빨강, 10만을 넘으면 오래된 것을 빼고 알린다", async ({ page }) => {
+    await signIn(page, "study", "/study");
+    await button(page).click();
+    const used = panel(page).locator(".chat-used");
+    await expect(used).toHaveCount(0);
+    const turn = async (text: string, input: number) => {
+      claude.set({ answer: `${text}의 답`, tokens: [input, 300, 100] });
+      await ask(page, text);
+      await expect(panel(page).getByText(`${text}의 답`)).toBeVisible();
+    };
+    for (const [text, input, shown, level, name] of [
+      ["하나", 1_034, "1,234 토큰", null, "보통"],
+      ["둘", 29_800, "3만 토큰", null, null],
+      ["셋", 32_000, "3.2만 토큰", "orange", "주황"],
+      ["넷", 49_800, "5만 토큰", "orange", null],
+      ["다섯", 61_000, "6.1만 토큰", "red", "빨강"],
+    ] as const) {
+      await turn(text, input);
+      await expect(used).toHaveText(shown);
+      if (level) await expect(used).toHaveAttribute("data-level", level);
+      else await expect(used).not.toHaveAttribute("data-level");
+      if (name) await shot(page, `폰-양-${name}`);
+    }
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot(page, "폰-양-빨강-어두운");
+    await page.emulateMedia({ colorScheme: "light" });
+    await turn("여섯", 99_850);
+    await expect(used).toHaveText("10만 토큰");
+    await expect(panel(page).getByText("앞부분은 빼고")).toHaveCount(0);
+    await turn("일곱", 70_000);
+    await expect(panel(page).getByText("대화가 길어 앞부분은 빼고 물었어요.")).toBeVisible();
+    expect(claude.calls.at(-1)!.body.messages[0].content).not.toBe("하나");
+    await expect(used).toHaveText("7만 토큰");
+    await shot(page, "폰-양-넘침");
+    // 새로 고쳐도 양과 색이 그대로다
+    await page.reload();
+    await button(page).click();
+    await expect(used).toHaveText("7만 토큰");
+  });
+});
+
 for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
   test.describe(`공부 ${name}`, () => {
     test.use(device);
@@ -193,6 +265,29 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await apart(page, button(page), check);
       for (const choice of await page.locator("ol.opts > li").all()) await apart(page, button(page), choice);
       await shot(page, `공부-${name}-풀기`);
+      // 정답 확인 전: 정답 없이 문제만 같이 간다
+      const no = (await page.getByRole("heading", { level: 1 }).textContent())![0];
+      const sent = () => JSON.stringify(claude.calls.at(-1)!.body.messages.at(-1)!.content);
+      await button(page).click();
+      const together = panel(page).getByRole("status").filter({ hasText: "같이 봐요" });
+      await expect(together).toContainText(`24회 ${no}번 문제를 같이 봐요`);
+      await expect(together).toContainText("정답은 확인한 뒤에");
+      claude.set({ answer: "과일의 색을 떠올려 보세요." });
+      await ask(page, "힌트 좀 줘");
+      await expect(panel(page).getByText("과일의 색을 떠올려")).toBeVisible();
+      await shot(page, `공부-${name}-같이-보기-확인-전`);
+      expect(sent()).toContain(`${no}번 과일 문제로 옳은 것은?`);
+      expect(sent()).not.toContain("# 정답");
+      // 빼면 문제가 가지 않고, 다시 넣을 수 있다
+      await panel(page).getByRole("button", { name: `24회 ${no}번 문제 빼기` }).click();
+      await ask(page, "점심 뭐 먹지?");
+      await expect(panel(page).getByText("과일의 색을 떠올려")).toHaveCount(2);
+      expect(sent()).not.toContain("과일 문제");
+      await shot(page, `공부-${name}-문제-뺌`);
+      await panel(page).getByRole("button", { name: `24회 ${no}번 문제 같이 보기` }).click();
+      await expect(together).toBeVisible();
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+      claude.set({ answer: ANSWER });
       await page.getByRole("button", { name: /정답 다/ }).click();
       await check.click();
       const next = page.getByRole("button", { name: /다음 문제|결과 보기/ });
@@ -201,10 +296,28 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await button(page).click();
       await ask(page, "사과는 왜 빨개?");
       await expect(panel(page).getByText("김치찌개")).toBeVisible();
+      await expect(together).not.toContainText("정답은 확인한 뒤에");
+      const at = (await page.locator("ol.opts > li").allTextContents()).findIndex((t) => t.includes("정답 다")) + 1;
+      expect(sent()).toContain(`# 정답\\n${at}번`);
+      expect(sent()).toContain(`# 사용자의 답\\n${at}번`);
       await shot(page, `공부-${name}-대화`);
       await panel(page).getByRole("button", { name: "닫기" }).click();
       await next.click();
       await expect(check).toBeVisible();
+      // 문제를 넘기면 다음 질문부터 새 문제를 본다
+      const now = (await page.getByRole("heading", { level: 1 }).textContent())![0];
+      expect(now).not.toBe(no);
+      await button(page).click();
+      await expect(together).toContainText(`24회 ${now}번 문제를 같이 봐요`);
+      await ask(page, "이건?");
+      await expect.poll(sent).toContain(`${now}번 과일 문제로 옳은 것은?`);
+      expect(sent()).not.toContain("# 정답");
+      await panel(page).getByRole("button", { name: "닫기" }).click();
+      // 문제 화면을 나가면 같이 보는 문제가 없다
+      await page.getByRole("button", { name: "그만 풀기" }).click();
+      await button(page).click();
+      await expect(panel(page)).toBeVisible();
+      await expect(together).toHaveCount(0);
     });
   });
 }

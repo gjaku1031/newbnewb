@@ -3,6 +3,7 @@ import { ROLES } from "@/lib/role";
 import { DONT_KNOW } from "@/modules/study/types";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
+import { QuestionId } from "./ids";
 import { favorites, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startSession } from "./service";
 
 /**
@@ -10,7 +11,6 @@ import { favorites, loadNote, loadQuestions, loadSession, overview, saveAnswer, 
  * 부르기 전에 로그인, 권한(owner 또는 study), 바꾸는 요청의 출처 확인이 끝나 있다. path는 "study/" 뒤의 글자.
  */
 
-const QuestionId = z.string().regex(/^\d{2}-\d{2}-\d{2}$/);
 const Subject = z.number().int().min(1).max(8);
 const Chapter = z.number().int().min(1).max(30);
 const Scope = z.discriminatedUnion("kind", [
