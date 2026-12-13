@@ -1,4 +1,4 @@
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { matchQuery } from "./words";
 
 /**
@@ -25,29 +25,32 @@ const PAGE = "p.id, b.title as book, p.printed as page, p.place, p.text from";
 const within = (n: number, least: number, most: number) => Math.min(Math.max(Math.trunc(n) || 0, least), most);
 
 /** 물은 말이나 낱말에 맞는 쪽을 잘 맞는 것부터. 맞는 쪽이 없으면 빈 목록 */
-export async function searchBooks(d1: D1Database, question: string, count = 5): Promise<BookPage[]> {
+export const searchBooks = async (d1: D1Database, question: string, count?: number) => rows(findPages(d1, question, count));
+/** 그 쪽과 앞뒤 쪽을 책 순서대로. 없는 번호면 빈 목록 */
+export const readBookPages = async (d1: D1Database, id: number, around?: number) => rows(pagesAround(d1, id, around));
+
+const rows = async (statement: D1PreparedStatement | null) => (statement ? (await statement.all<BookPage>()).results : []);
+
+/* 여러 번 찾을 때 d1.batch로 한 번에 부르게 문장만 만든다. 찾을 것이 없으면 null */
+
+export function findPages(d1: D1Database, question: string, count = 5): D1PreparedStatement | null {
   const query = matchQuery(question.slice(0, BOOK_LIMITS.question));
-  if (!query) return [];
+  if (!query) return null;
   // 몇 쪽인지 먼저 고르고 글은 그 쪽만 읽는다. bm25의 숫자는 칸(title, body, joined, place)마다의 무게
-  const { results } = await d1
+  return d1
     .prepare(
       `with found as materialized (select rowid id, bm25(book_search, 8, 1, 1, 2) score from book_search where book_search match ?1 order by score limit ?2)
        select ${PAGE} found f join book_pages p on p.id = f.id join books b on b.id = p.id / 1000 order by f.score, p.id`,
     )
-    .bind(query, within(count, 1, BOOK_LIMITS.found))
-    .all<BookPage>();
-  return results;
+    .bind(query, within(count, 1, BOOK_LIMITS.found));
 }
 
-/** 그 쪽과 앞뒤 쪽을 책 순서대로. 없는 번호면 빈 목록 */
-export async function readBookPages(d1: D1Database, id: number, around = 1): Promise<BookPage[]> {
-  if (!Number.isSafeInteger(id)) return [];
+export function pagesAround(d1: D1Database, id: number, around = 1): D1PreparedStatement | null {
+  if (!Number.isSafeInteger(id)) return null;
   const book = Math.trunc(id / 1000);
   const n = within(around, 0, BOOK_LIMITS.around);
-  const { results } = await d1
+  return d1
     .prepare(`select ${PAGE} book_pages p join books b on b.id = ?2 where p.id between ?3 and ?4 and exists (select 1 from book_pages where id = ?1) order by p.id`)
     // 책의 첫 쪽에서 앞 책의 마지막 쪽으로 넘어가지 않게. 나누기는 여기서 한다: D1은 숫자를 소수로 넘겨 SQL에서 나누면 소수가 된다
-    .bind(id, book, Math.max(id - n, book * 1000), Math.min(id + n, book * 1000 + 999))
-    .all<BookPage>();
-  return results;
+    .bind(id, book, Math.max(id - n, book * 1000), Math.min(id + n, book * 1000 + 999));
 }

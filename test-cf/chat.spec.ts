@@ -5,6 +5,7 @@ import { devices, expect, test, type Locator, type Page } from "@playwright/test
 import type { Role } from "@/lib/role";
 import { addVirtualAuthenticator } from "../e2e/passkey";
 import { fakeAnthropic } from "./fake/anthropic";
+import { seedBooks } from "./fake/books";
 import { startServer, type Server } from "./server";
 
 /** 말풍선 챗봇 화면 — 가짜 Claude 서버로 */
@@ -20,6 +21,7 @@ let claude: Awaited<ReturnType<typeof fakeAnthropic>>;
 test.beforeAll(async () => {
   claude = await fakeAnthropic();
   server = await startServer(8871, { seed: 1, args: claude.vars() });
+  seedBooks(server);
   const questions = [1, 2, 3].map((no) => ({
     id: `24-01-0${no}`, subject: 1, chapter: 1, freq: 4, rate: 70, stem: `${no}번 과일 문제로 옳은 것은?`, box: null, choices: [`오답 가${no}`, `오답 나${no}`, `정답 다${no}`, `오답 라${no}`, `오답 마${no}`], answer: 2,
     explanation: "풀이의 첫 줄\n① 첫째\n② 둘째\n④ 넷째\n⑤ 다섯째", detail: null, notices: [],
@@ -125,6 +127,50 @@ test("받는 중에 지우거나 다른 탭에서 지워도 대화가 되살아�
   expect(await page.evaluate(() => localStorage.getItem("newb.chat.owner"))).not.toContain("둘째 질문");
 });
 
+test("책을 찾는 동안 그렇다고 보이고, 멈출 수 있고, 책 글은 기기에 남지 않는다", async ({ page }) => {
+  await signIn(page, "study", "/study");
+  await button(page).click();
+  const looks = [[{ name: "find_in_books", input: { words: "발효" } }], [{ name: "read_book_pages", input: { id: 1008 } }]];
+  claude.set({ answer: "반죽을 부풀리는 일이에요. (지어낸 빵 책 10쪽)", looks, every: 60, tokens: [2_000, 200, 0] });
+  const bodies: string[] = [];
+  page.on("response", async (r) => void (r.url().endsWith("/api/chat") && bodies.push(await r.text().catch(() => ""))));
+  await ask(page, "발효가 뭐야?");
+  await expect(panel(page).getByText("책을 찾아보는 중")).toBeVisible();
+  await shot(page, "PC-책-찾는-중");
+  await expect(panel(page).getByText("지어낸 빵 책 10쪽")).toBeVisible();
+  await expect(panel(page).getByText("책을 찾아보는 중")).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "보내기" })).toBeVisible();
+  await shot(page, "PC-책-답");
+  expect(claude.calls).toHaveLength(3);
+  expect(JSON.stringify(claude.calls[2].body.messages)).toContain("따뜻한 곳");
+  // 처음 보낸 2,000에 세 번 쓴 것만 더한다. 이어 묻느라 다시 보낸 것은 세지 않는다
+  await expect(panel(page).locator(".chat-used")).toHaveText("2,600 토큰");
+  for (const text of [...bodies, (await page.evaluate(() => JSON.stringify(localStorage)))!]) expect(text).not.toMatch(/따뜻한 곳|find_in_books.*가스/);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("find_in_books");
+
+  // 다음 질문에는 묻고 답한 글만 간다
+  claude.set({ answer: "네." });
+  await ask(page, "고마워");
+  await expect(panel(page).getByText("네.", { exact: true })).toBeVisible();
+  expect(claude.calls.at(-1)!.body.messages).toHaveLength(3);
+  expect(JSON.stringify(claude.calls.at(-1)!.body.messages)).not.toContain("tool_");
+
+  claude.set({ answer: "안 올 답", say: "먼저 찾아볼게요.", looks: [looks[0], looks[0], looks[0]], every: 150 });
+  await ask(page, "하나 더");
+  await expect(panel(page).getByText("책을 찾아보는 중")).toBeVisible();
+  const before = claude.calls.length;
+  await panel(page).getByRole("button", { name: "멈추기" }).click();
+  await expect(panel(page).getByText("여기서 멈췄어요.")).toBeVisible();
+  await expect(panel(page).getByText("책을 찾아보는 중")).toHaveCount(0);
+  await page.waitForTimeout(1_000);
+  expect(claude.calls.length).toBe(before);
+
+  // 끝없이 찾으려 하면 그만둔다
+  claude.set({ answer: "안 올 답", looks: Array(9).fill(looks[0]) });
+  await ask(page, "끝없이");
+  await expect(panel(page).getByRole("alert")).toContainText("책을 찾다가 답을 마치지 못했어요");
+});
+
 test("PC: 쓰던 빠른 메모를 가리거나 닫지 않는다", async ({ page }) => {
   await signIn(page, "owner");
   await page.getByRole("button", { name: "빠른 메모" }).click();
@@ -193,6 +239,10 @@ test.describe("폰", () => {
     await ask(page, "점심 뭐 먹지?");
     await expect(panel(page).getByText("김치찌개")).toBeVisible();
     await shot(page, "폰-밝은");
+    // 바로 지우는 휴지통은 닫기와 떨어져 있다
+    const trash = (await panel(page).getByRole("button", { name: "대화 지우기" }).boundingBox())!;
+    const close = (await panel(page).getByRole("button", { name: "닫기" }).boundingBox())!;
+    expect(close.x - trash.x - trash.width).toBeGreaterThan(80);
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(page, "폰-어두운");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

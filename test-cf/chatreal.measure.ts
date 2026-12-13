@@ -45,7 +45,7 @@ it("진짜 Claude", { timeout: 500_000 }, async () => {
     if (status !== 200) throw new Error(`${status} ${JSON.stringify(data)}`);
     let text = "";
     let tokens = 0;
-    const end = await readAnswer(new Response(data).body!, (more) => (text += more), (n) => (tokens = n));
+    const { end } = await readAnswer(new Response(data).body!, { text: (more) => (text += more), tokens: (n) => (tokens = n.sent + n.written) });
     const events = [...(data as string).matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1]));
     const { model, usage } = events.find((e) => e.type === "message_start").message;
     const u = { ...usage, ...events.findLast((e) => e.type === "message_delta").usage };

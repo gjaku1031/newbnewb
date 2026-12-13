@@ -68,15 +68,17 @@ export function Chat({ who, beside, children }: { who: Role; beside: boolean; ch
   const inside = (
     <>
       <header className="flex items-center gap-1 pb-2">
-        <h2 id={title} className="flex-1 font-serif text-[20px] leading-snug font-medium">
+        <h2 id={title} className="font-serif text-[20px] leading-snug font-medium">
           Claude에게 묻기
         </h2>
-        {chat.used !== null && <Used tokens={chat.used} />}
+        {/* 바로 지우므로 닫기와 떨어뜨려 제목 옆에 둔다 */}
         {chat.messages.length > 0 && (
           <IconButton label="대화 지우기" title="대화 지우기" onClick={chat.clear}>
             <Trash2 />
           </IconButton>
         )}
+        <span className="flex-1" />
+        {chat.used !== null && <Used tokens={chat.used} />}
         <IconButton label="닫기" onClick={close} className="-mr-2">
           <X />
         </IconButton>
@@ -174,7 +176,7 @@ function Together({ problem, on, onChange }: { problem: ChatProblem; on: boolean
 }
 
 function Messages({ chat, problem }: { chat: ReturnType<typeof useChat>; problem: ChatProblem | null }) {
-  const { messages, answering, retry } = chat;
+  const { messages, answering, looking, retry } = chat;
   const box = useRef<HTMLDivElement>(null);
   /** 맨 아래를 보고 있을 때만 새 글을 따라 내려간다 */
   const following = useRef(true);
@@ -185,7 +187,7 @@ function Messages({ chat, problem }: { chat: ReturnType<typeof useChat>; problem
   }, [count]);
   useLayoutEffect(() => {
     if (following.current) box.current!.scrollTop = box.current!.scrollHeight;
-  }, [count, answering]);
+  }, [count, answering, looking]);
 
   return (
     <div
@@ -204,7 +206,8 @@ function Messages({ chat, problem }: { chat: ReturnType<typeof useChat>; problem
       {messages.map((m, i) => (
         <MessageView key={i} message={m} onRetry={i === count - 1 && answering === null ? () => retry(problem) : undefined} />
       ))}
-      {answering !== null && (answering ? <Answer text={answering} /> : <p className="text-muted">답을 쓰는 중</p>)}
+      {answering && <Answer text={answering} />}
+      {(looking || answering === "") && <p className="text-muted">{looking ? "책을 찾아보는 중" : "답을 쓰는 중"}</p>}
     </div>
   );
 }

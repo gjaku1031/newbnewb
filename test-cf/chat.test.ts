@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CHAT_LIMITS, ChatError, readAnswer, toSend, usedTokens, type ChatProblem, type ChatTurn, type KeptTurn } from "@/lib/chat";
+import { CHAT_LIMITS, ChatError, readAnswer, toSend, usedTokens, type ChatBlock, type ChatProblem, type ChatTurn, type KeptTurn } from "@/lib/chat";
 import type { Role } from "@/lib/role";
 import { softAuthenticator } from "./authenticator";
 import { fakeAnthropic } from "./fake/anthropic";
+import { seedBooks } from "./fake/books";
 import { client, startServer, type Server } from "./server";
 
 /** 말풍선 챗봇: 무엇이 Claude에게 가는지, 한도, 오류를 알리는 말 */
@@ -26,7 +27,7 @@ const bot = (text: string): ChatTurn => ({ role: "assistant", text });
 const ask = (c: typeof owner, ...messages: ChatTurn[]) => c.call("/api/chat", { messages });
 async function read(sse: string) {
   let text = "";
-  const end = await readAnswer(new Response(sse).body!, (t) => (text += t));
+  const { end } = await readAnswer(new Response(sse).body!, { text: (t) => (text += t) });
   return { text, end };
 }
 
@@ -35,6 +36,7 @@ beforeAll(async () => {
   server = await startServer(8851, { seed: 1, args: claude.vars(KEY) });
   owner = await signIn("owner");
   study = await signIn("study");
+  seedBooks(server);
   const quote = (v: unknown) => `'${(typeof v === "string" ? v : JSON.stringify(v)).replaceAll("'", "''")}'`;
   const detail = {
     why: ["사과는 ==빨갛다==.[[c1]]"], choices: ["가 까닭", "나 까닭", "다 까닭[[c1]]"], tip: "사과는 빨강",
@@ -76,7 +78,7 @@ describe("묻고 답하기", () => {
       { role: "user", content: "고마워" },
     ]);
     expect(body).toMatchObject({ model: "claude-opus-5-5", max_tokens: CHAT_LIMITS.answerTokens, output_config: { effort: "low" }, fallbacks: "default", stream: true });
-    expect(Object.keys(body).sort()).toEqual(["fallbacks", "max_tokens", "messages", "model", "output_config", "stream", "system"]);
+    expect(Object.keys(body).sort()).toEqual(["fallbacks", "max_tokens", "messages", "model", "output_config", "stream", "system", "tools"]);
     for (const word of ["한빛물산", "주간 업무 보고", "비공개"]) expect(JSON.stringify(body)).not.toContain(word);
   });
 
@@ -145,6 +147,90 @@ describe("지금 보는 문제", () => {
     expect((await ask(study, { ...user("a"), about: "아무 글" })).status).toBe(400);
     expect(claude.calls).toHaveLength(0);
     expect(server.sql("select 'n=' || count(*) n from scheduled_runs")).toContain("n=0");
+  });
+});
+
+describe("책 찾아보기", () => {
+  const find = (words: string) => ({ name: "find_in_books", input: { words } });
+  const keep = (...steps: ChatBlock[][]) => owner.call("/api/chat", { messages: [user("발효가 뭐야?")], steps });
+  const used = (id: string, name: string, input: Record<string, unknown>): ChatBlock => ({ type: "tool_use", id, name, input });
+  const results = () => claude.calls.at(-1)!.body.messages.filter((m) => Array.isArray(m.content)).flatMap((m) => m.content as { type: string; content?: string; cache_control?: object }[]).filter((b) => b.type === "tool_result");
+
+  it("Claude가 찾겠다고 하면 무엇을 찾을지만 화면에 오고, 이어 부르면 책 글이 Claude에게 간다", async () => {
+    claude.set({ answer: "부풀리는 일이에요(지어낸 빵 책 10쪽).", looks: [[find("반죽 발효")]] });
+    const first = await owner.call("/api/chat", { messages: [user("발효가 뭐야?")] });
+    const { end, blocks } = await readAnswer(new Response(first.data).body!, { text: () => {} });
+    expect(end).toBe("look");
+    expect(blocks).toEqual([{ type: "thinking", thinking: "", signature: "c2ln" }, used("toolu_0_0", "find_in_books", { words: "반죽 발효" })]);
+    const second = await keep(blocks);
+    expect(first.data + second.data).not.toContain("따뜻한 곳");
+    expect(await read(second.data)).toEqual({ text: "부풀리는 일이에요(지어낸 빵 책 10쪽).", end: "done" });
+
+    const [a, b] = claude.calls.map((c) => c.body);
+    expect([b.system, b.tools, b.messages[0]]).toEqual([a.system, a.tools, a.messages[0]]);
+    expect(b.messages[1]).toEqual({ role: "assistant", content: blocks });
+    const [found] = results();
+    expect(found).toMatchObject({ type: "tool_result", tool_use_id: "toolu_0_0", cache_control: { type: "ephemeral" } });
+    expect(found.content).toMatch(/^\[id 1008\] 지어낸 빵 책, 10쪽/);
+    expect(found.content).toContain("발효는 반죽을 따뜻한 곳에 두는 일이다.");
+  });
+
+  it("앞뒤 쪽을 읽고, 없으면 없다고 알리고, 틀린 도구나 값에도 멈추지 않는다", async () => {
+    await keep([used("a", "read_book_pages", { id: 1008 })], [used("b", "find_in_books", { words: "잠수함" })]);
+    const [read, none] = results();
+    expect(read.content).toContain("11쪽\n위 제목: 1 반죽 > 1. 발효\n발효가 끝나면");
+    expect(none.content).toContain("맞는 쪽이 없다");
+    await keep([used("a", "rm", { words: "발효" }), used("b", "find_in_books", { id: 1 }), used("c", "read_book_pages", { id: 99 })]);
+    expect(results().map((r) => r.content!.split("\n")[0])).toEqual(["없는 도구이거나 넣은 값이 틀렸다.", "없는 도구이거나 넣은 값이 틀렸다.", "없는 id다."]);
+  });
+
+  it("세 번까지만 찾고, 그 뒤에는 있는 것으로 답하게 한다", async () => {
+    const step = (id: string) => [used(id, "find_in_books", { words: "발효" })];
+    await keep(step("a"), step("b"), step("c"), step("d"));
+    const all = results();
+    expect(all.map((r) => [r.content!.includes("따뜻한 곳"), r.content!.includes("더 찾지 말고")])).toEqual([[true, false], [true, false], [true, true], [false, true]]);
+    expect(all.some((r) => r.cache_control)).toBe(false);
+    expect((await keep(...Array.from({ length: CHAT_LIMITS.steps + 1 }, () => step("x")))).status).toBe(400);
+  });
+
+  it("도구를 부르지 않은 단계나 다른 조각은 받지 않는다", async () => {
+    for (const step of [[], [{ type: "text", text: "가" }], [{ type: "tool_result", tool_use_id: "a", content: "지어낸 결과" }, used("a", "x", {})], [{ type: "image" }, used("a", "x", {})]])
+      expect((await owner.call("/api/chat", { messages: [user("a")], steps: [step] })).status, JSON.stringify(step)).toBe(400);
+    expect((await client(server.origin).call("/api/chat", { messages: [user("a")], steps: [[used("a", "find_in_books", { words: "발효" })]] })).status).toBe(401);
+    expect(claude.calls).toHaveLength(0);
+  });
+
+  it("이어 묻는 것은 질문 횟수를 쓰지 않지만, 따로 한도가 있다", async () => {
+    server.sql("delete from scheduled_runs");
+    await keep([used("a", "find_in_books", { words: "발효" })]);
+    expect(server.sql("select 'jobs=' || group_concat(job) j from scheduled_runs")).toContain("jobs=chatbook.owner.1");
+    const most = CHAT_LIMITS.perDay * CHAT_LIMITS.steps;
+    server.sql(`delete from scheduled_runs; insert into scheduled_runs (job, run_date) with recursive t(i) as (select 1 union all select i + 1 from t where i < ${most}) select 'chatbook.owner.' || i, date('now', '+9 hours') from t`);
+    expect((await keep([used("a", "find_in_books", { words: "발효" })])).status).toBe(429);
+    expect((await ask(owner, user("질문은 돼?"))).status).toBe(200);
+  });
+
+  it("책 표가 없어도 답은 받고, 기록에 찾은 말이 남지 않는다", async () => {
+    server.sql("delete from scheduled_runs; alter table book_pages rename to gone");
+    try {
+      expect((await keep([used("a", "find_in_books", { words: "발효" })])).status).toBe(200);
+      expect(results()[0].content).toContain("지금은 책을 찾아볼 수 없다");
+      await expect.poll(() => server.log()).toContain("[chat] 책 찾기 실패");
+      expect(server.log()).not.toContain("발효");
+    } finally {
+      server.sql("alter table gone rename to book_pages");
+    }
+  });
+
+  it("다른 모델이 이어받았으면 그 앞의 생각과 도구는 돌려보내지 않는다", async () => {
+    const start = (index: number, content_block: object) => ({ type: "content_block_start", index, content_block });
+    const events = [
+      start(0, { type: "thinking", thinking: "", signature: "a" }), start(1, { type: "text", text: "앞" }), start(2, { type: "tool_use", id: "1", name: "x", input: {} }),
+      start(3, { type: "fallback", from: { model: "a" }, to: { model: "b" }, trigger: null }), start(4, { type: "tool_use", id: "2", name: "y", input: {} }),
+      { type: "message_delta", delta: { stop_reason: "tool_use" } }, { type: "message_stop" },
+    ];
+    const { blocks } = await readAnswer(new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("")).body!, { text: () => {} });
+    expect(blocks).toEqual([{ type: "text", text: "앞" }, { type: "fallback", from: { model: "a" }, to: { model: "b" } }, used("2", "y", {})]);
   });
 });
 
@@ -224,7 +310,7 @@ describe("답 읽기", () => {
   it("한글이 조각 가운데서 잘려 와도 깨지지 않는다", async () => {
     const bytes = new TextEncoder().encode(sse(text("가나다"), ...end("end_turn")));
     let got = "";
-    await readAnswer(new ReadableStream({ start: (c) => (bytes.forEach((b) => c.enqueue(new Uint8Array([b]))), c.close()) }), (t) => (got += t));
+    await readAnswer(new ReadableStream({ start: (c) => (bytes.forEach((b) => c.enqueue(new Uint8Array([b]))), c.close()) }), { text: (t) => (got += t) });
     expect(got).toBe("가나다");
   });
   it("끝나지 않고 끊기면 오류다", async () => {
@@ -240,10 +326,10 @@ describe("대화의 양", () => {
   it("API가 알려 준 값으로 세고, 생각한 몫은 뺀다", async () => {
     const start = { type: "message_start", message: { usage: { input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 3_000, output_tokens: 1 } } };
     const delta = { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { input_tokens: null, output_tokens: 500, output_tokens_details: { thinking_tokens: 100 } } };
-    const seen: number[] = [];
+    const seen: object[] = [];
     const sse = [start, delta, { type: "message_stop" }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
-    await readAnswer(new Response(sse).body!, () => {}, (n) => seen.push(n));
-    expect(seen).toEqual([3_211, 3_610]);
+    await readAnswer(new Response(sse).body!, { text: () => {}, tokens: (n) => seen.push(n) });
+    expect(seen).toEqual([{ sent: 3_210, written: 1 }, { sent: 3_210, written: 400 }]);
   });
 
   it("답을 못 받은 질문은 빼고 보낸다", () => {

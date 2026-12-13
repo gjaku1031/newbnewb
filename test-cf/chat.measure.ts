@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { it } from "vitest";
 import { softAuthenticator } from "./authenticator";
 import { fakeAnthropic } from "./fake/anthropic";
+import { seedBooks } from "./fake/books";
 import { client, startServer } from "./server";
 
 /** 말풍선 챗봇의 CPU (측정 방법과 한계는 cpu.measure.ts와 같다): npm run cf:build && MEASURE=chat npx vitest run --config vitest.cf.config.mts --silent=false */
@@ -36,8 +37,8 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       await fn();
       return (cpuNs(pid) - before) / 1e6;
     };
-    const chat = (messages: object[], problem?: object) => async () => {
-      const { status } = await c.call("/api/chat", { messages, problem });
+    const chat = (messages: object[], problem?: object, steps?: object[]) => async () => {
+      const { status } = await c.call("/api/chat", { messages, problem, steps });
       if (status !== 200) throw new Error(`${status}`);
     };
     const short = [{ role: "user", text: "점심 뭐 먹지?" }];
@@ -69,6 +70,13 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       await run("챗봇: 짧은 질문, 짧은 답", chat(short));
       await run("챗봇: 짧은 질문 + 문제", chat(short, problem));
       await run("챗봇: 한국어 11만 자 (10만 토큰쯤) + 문제", chat(talk(korean, 110_000), problem));
+      // 책 글은 실제와 비슷한 크기로(세 쪽에 5천 자쯤). D1이 실제 책에서 점수를 매기는 시간은 여기에 없다 — DB를 기다리는 시간이라 Worker CPU로 치지 않는다
+      seedBooks(server);
+      server.sql(`update book_pages set text = '${"사회복지 실천의 과정과 방법을 적은 글. ".repeat(75)}'`);
+      const look = (id: string) => [{ type: "thinking", thinking: "", signature: "A".repeat(600) }, { type: "tool_use", id, name: "read_book_pages", input: { id: 1009 } }];
+      await run("챗봇: 짧은 질문 + 책 한 번", chat(short, undefined, [look("a")]));
+      await run("챗봇: 짧은 질문 + 책 세 번", chat(short, undefined, [look("a"), look("b"), look("c")]));
+      await run("챗봇: 한국어 11만 자 + 문제 + 책 세 번 (가장 큰 경우)", chat(talk(korean, 110_000), problem, [look("a"), look("b"), look("c")]));
       await run("챗봇: 영어 31만 자 (10만 토큰쯤) + 문제", chat(talk("The quick brown fox jumps over the lazy dog.\n", 310_000), problem));
     }
     server.stop();

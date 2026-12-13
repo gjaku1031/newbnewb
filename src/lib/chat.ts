@@ -32,6 +32,10 @@ export const CHAT_LIMITS = {
   bytes: 1_300_000,
   /** 답 하나의 토큰 수 (Claude가 생각하는 몫 포함) */
   answerTokens: 4_096,
+  /** 질문 하나에 책을 찾고 읽는 횟수 */
+  looks: 3,
+  /** 질문 하나에 책을 찾느라 이어 묻는 횟수. 보통 looks에 먼저 닿는다 */
+  steps: 5,
   /** 한 사람이 하루(한국 시간)에 물을 수 있는 횟수 */
   perDay: 50,
 } as const;
@@ -88,8 +92,16 @@ export function toSend<T extends KeptTurn>(all: readonly T[]): { turns: ChatTurn
   };
 }
 
-/** refused: Claude가 답하지 않음, cut: 길이 한도에서 끊김 */
-export type ChatEnd = "done" | "cut" | "refused";
+/** refused: Claude가 답하지 않음, cut: 길이 한도에서 끊김, look: 책을 찾겠다고 함 (blocks를 붙여 다시 부른다) */
+export type ChatEnd = "done" | "cut" | "refused" | "look";
+
+/** Claude가 한 말의 조각. 책을 찾겠다고 하면 받은 그대로 돌려보낸다 */
+export type ChatBlock =
+  | { type: "text"; text: string }
+  | { type: "thinking"; thinking: string; signature: string }
+  | { type: "redacted_thinking"; data: string }
+  | { type: "fallback"; from: { model: string }; to: { model: string } }
+  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> };
 
 /** 답을 받다가 생긴 오류. 글은 그대로 화면에 보인다 */
 export class ChatError extends Error {}
@@ -103,24 +115,47 @@ interface Usage {
   output_tokens?: number | null;
   output_tokens_details?: { thinking_tokens?: number } | null;
 }
-/** 대화에 쌓인 토큰 수: 보낸 것과 답. 생각한 몫은 다음에 보내지 않으므로 뺀다 */
-const total = (u: Usage) =>
-  (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0) - (u.output_tokens_details?.thinking_tokens ?? 0);
+/** 보낸 것과 답의 토큰 수. 생각한 몫은 다음에 보내지 않으므로 뺀다 */
+const count = (u: Usage) => ({
+  sent: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+  written: (u.output_tokens ?? 0) - (u.output_tokens_details?.thinking_tokens ?? 0),
+});
 
 interface StreamEvent {
   type: string;
   message?: { usage?: Usage };
   usage?: Usage;
-  delta?: { type?: string; text?: string; stop_reason?: string };
+  index?: number;
+  content_block?: { type: string; [k: string]: unknown };
+  delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string };
   error?: { type?: string };
 }
 
-/** Claude API가 보내는 이벤트(SSE)를 읽는다. 서버는 CPU를 아끼려고 받은 그대로 넘긴다. onTokens: 이 답까지 쌓인 토큰 수를 알 때마다 */
-export async function readAnswer(body: ReadableStream<Uint8Array>, onText: (text: string) => void, onTokens?: (tokens: number) => void): Promise<ChatEnd> {
+interface Part {
+  block: { type: string; [k: string]: unknown };
+  json: string;
+}
+/** 돌려보낼 조각만, API가 받는 모양으로. 다른 모델이 이어받았으면(fallback) 그 앞에서는 글만 남긴다 (문서의 규칙) */
+function toBlocks(parts: Part[]): ChatBlock[] {
+  const handed = parts.findLastIndex((p) => p.block.type === "fallback");
+  return parts.flatMap(({ block: b, json }, i): ChatBlock[] => {
+    if (b.type === "text") return b.text ? [{ type: "text", text: b.text as string }] : [];
+    if (b.type === "fallback") return [{ type: "fallback", from: { model: (b.from as { model: string }).model }, to: { model: (b.to as { model: string }).model } }];
+    if (i < handed) return [];
+    if (b.type === "thinking") return [{ type: "thinking", thinking: (b.thinking as string) ?? "", signature: (b.signature as string) ?? "" }];
+    if (b.type === "redacted_thinking") return [{ type: "redacted_thinking", data: b.data as string }];
+    if (b.type === "tool_use") return [{ type: "tool_use", id: b.id as string, name: b.name as string, input: JSON.parse(json || "{}") }];
+    return [];
+  });
+}
+
+/** Claude API가 보내는 이벤트(SSE)를 읽는다. 서버는 CPU를 아끼려고 받은 그대로 넘긴다. */
+export async function readAnswer(body: ReadableStream<Uint8Array>, on: { text: (more: string) => void; /** 책을 찾겠다는 말이 나오기 시작할 때 */ look?: () => void; tokens?: (count: { sent: number; written: number }) => void }): Promise<{ end: ChatEnd; blocks: ChatBlock[] }> {
   const reader = body.pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>).getReader();
   let rest = "";
   let reason: string | undefined;
   let usage: Usage = {};
+  const parts = new Map<number, Part>();
   for (;;) {
     const { done, value } = await reader.read().catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") throw error;
@@ -132,15 +167,30 @@ export async function readAnswer(body: ReadableStream<Uint8Array>, onText: (text
     for (const line of lines) {
       if (!line.startsWith("data:")) continue;
       const event = JSON.parse(line.slice(5)) as StreamEvent;
-      if (event.type === "content_block_delta" && event.delta?.type === "text_delta") onText(event.delta.text ?? "");
+      if (event.type === "content_block_start") {
+        parts.set(event.index!, { block: event.content_block!, json: "" });
+        if (event.content_block!.type === "tool_use") on.look?.();
+      } else if (event.type === "content_block_delta") {
+        const part = parts.get(event.index!);
+        const { type, text = "", thinking = "", signature = "", partial_json = "" } = event.delta!;
+        if (type === "text_delta") on.text(text);
+        if (!part) continue;
+        if (type === "text_delta") part.block.text = `${part.block.text ?? ""}${text}`;
+        else if (type === "thinking_delta") part.block.thinking = `${part.block.thinking ?? ""}${thinking}`;
+        else if (type === "signature_delta") part.block.signature = `${part.block.signature ?? ""}${signature}`;
+        else if (type === "input_json_delta") part.json += partial_json;
+      }
       else if (event.type === "message_start" || event.type === "message_delta") {
         reason = event.delta?.stop_reason ?? reason;
         const more = event.usage ?? event.message?.usage;
         // 뒤에 온 것이 전체 값이다. 비어 있는 항목은 앞의 것을 쓴다
-        if (more) onTokens?.(total((usage = { ...usage, ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== null)) })));
+        if (more) on.tokens?.(count((usage = { ...usage, ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== null)) })));
       }
       else if (event.type === "error") throw new ChatError(event.error?.type === "overloaded_error" ? "지금 Claude가 붐벼서 답이 끊겼어요. 잠시 뒤 다시 물어보세요." : LOST);
-      else if (event.type === "message_stop") return reason === "refusal" ? "refused" : reason === "max_tokens" ? "cut" : "done";
+      else if (event.type === "message_stop") {
+        const end = reason === "refusal" ? "refused" : reason === "max_tokens" ? "cut" : reason === "tool_use" ? "look" : "done";
+        return { end, blocks: end === "look" ? toBlocks([...parts.values()]) : [] };
+      }
     }
   }
 }

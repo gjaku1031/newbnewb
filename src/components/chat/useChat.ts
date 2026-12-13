@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChatError, readAnswer, toSend, usedTokens, type ChatProblem, type ChatTurn, type KeptTurn } from "@/lib/chat";
+import { CHAT_LIMITS, ChatError, readAnswer, toSend, usedTokens, type ChatBlock, type ChatProblem, type ChatEnd, type ChatTurn, type KeptTurn } from "@/lib/chat";
 import type { Role } from "@/lib/role";
 
 /** 화면에 보이는 말 하나 */
@@ -42,8 +42,8 @@ function save(who: Role, messages: Message[]): boolean {
   }
 }
 
-async function send(messages: ChatTurn[], problem: ChatProblem | undefined, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-  const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, problem }), signal }).catch((error: unknown) => {
+async function send(messages: ChatTurn[], problem: ChatProblem | undefined, steps: ChatBlock[][], signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, problem, steps }), signal }).catch((error: unknown) => {
     if (signal.aborted) throw error;
     throw new ChatError("인터넷에 연결되지 않았어요. 연결을 확인하고 다시 물어보세요.");
   });
@@ -58,8 +58,9 @@ export function useChat(who: Role, problem: ChatProblem | undefined) {
   const [messages, setMessages] = useState(() => load(who));
   /** 받고 있는 답의 글. 받는 중이 아니면 null */
   const [answering, setAnswering] = useState<string | null>(null);
+  /** 책을 찾아보는 중 */
+  const [looking, setLooking] = useState(false);
   const call = useRef<AbortController | null>(null);
-
   const saved = useRef(false);
 
   const clear = () => {
@@ -91,25 +92,54 @@ export function useChat(who: Role, problem: ChatProblem | undefined) {
     call.current = control;
     setMessages(kept);
     setAnswering("");
+    setLooking(false);
     let text = "";
     let tokens: number | undefined;
+    /** 책을 찾은 단계. 이 질문에 답하는 동안만 갖고 있고 기기에 적지 않는다 */
+    const steps: ChatBlock[][] = [];
     let frame = 0;
     const fail = (failed: string): Message[] => [...all, { ...question, failed }];
     const answer = (note?: string): Message[] => [...kept, { role: "assistant", text, note, tokens }];
     let next: Message[];
     try {
-      const end = await readAnswer(
-        await send(turns, question.problem, control.signal),
-        (more) => {
-          text += more;
-          // 조각이 잦아도 화면은 한 번 그릴 때 한 번만 바꾼다
-          frame ||= requestAnimationFrame(() => {
+      // 다음 질문에 다시 보내는 것은 처음에 보낸 것과 답뿐이다. 이어 묻느라 보낸 책 글은 세지 않는다
+      let sent: number | undefined;
+      let written = 0;
+      let end: ChatEnd;
+      for (;;) {
+        const before = written;
+        let fresh = true;
+        const step = await readAnswer(await send(turns, question.problem, steps, control.signal), {
+          text: (more) => {
+            if (fresh && text) text += "\n\n";
+            fresh = false;
+            text += more;
+            // 조각이 잦아도 화면은 한 번 그릴 때 한 번만 바꾼다
+            frame ||= requestAnimationFrame(() => {
+              frame = 0;
+              if (call.current !== control) return;
+              setAnswering(text);
+              setLooking(false);
+            });
+          },
+          look: () => {
+            cancelAnimationFrame(frame);
             frame = 0;
-            if (call.current === control) setAnswering(text);
-          });
-        },
-        (all) => (tokens = all - already),
-      );
+            if (call.current !== control) return;
+            setAnswering(text);
+            setLooking(true);
+          },
+          tokens: (count) => {
+            sent ??= count.sent;
+            written = before + count.written;
+            tokens = sent + written - already;
+          },
+        });
+        end = step.end;
+        if (end !== "look") break;
+        if (steps.length === CHAT_LIMITS.steps) throw new ChatError("책을 찾다가 답을 마치지 못했어요. 다시 물어보세요.");
+        steps.push(step.blocks);
+      }
       if (end === "refused" || !text.trim()) next = fail("이 질문에는 Claude가 답하지 않았어요. 다르게 물어보세요.");
       else next = answer(end === "cut" ? "답이 길어 여기서 끊겼어요. '이어서'라고 적으면 이어 써요." : dropped ? "대화가 길어 앞부분은 빼고 물었어요." : undefined);
     } catch (error) {
@@ -130,6 +160,7 @@ export function useChat(who: Role, problem: ChatProblem | undefined) {
   return {
     messages,
     answering,
+    looking: looking && answering !== null,
     /** 쌓인 대화의 토큰 수. 아직 모르면 null */
     used: usedTokens(messages),
     ask: (text: string) => void ask(messages, { role: "user", text, about: problem?.id, problem }),
