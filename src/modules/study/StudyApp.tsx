@@ -9,7 +9,7 @@ import { Home } from "./screens/Home";
 import { NoteList, NoteView } from "./screens/Notes";
 import { Pick } from "./screens/Pick";
 import { Logout } from "./Logout";
-import { go, kindOf, restoreScroll, useTrail, watch } from "./nav";
+import { go, jump, kindOf, restoreScroll, useTrail, watch } from "./nav";
 import { ChapterView, Progress } from "./screens/Progress";
 import { Result } from "./screens/Result";
 import { Saved } from "./screens/Saved";
@@ -92,6 +92,8 @@ function Screens({ who }: { who: Role }) {
   // 못 보낸 답은 인터넷이 돌아오거나 화면을 다시 열 때 보낸다
   useEffect(() => {
     const send = () => void sendAnswers(who);
+    // 켜 둔 채 날이 바뀌거나 다른 기기에서 푼 것을 따라잡는다
+    const shown = () => void (document.visibilityState === "visible" && kindOf(window.location.hash.slice(1)) !== "solve" ? refresh() : sendAnswers(who));
     onConflict(() => {
       setSession(null);
       setNotice("다른 기기에서 이어서 푼 문제예요. 거기까지 푼 것으로 이어 가요.");
@@ -99,13 +101,13 @@ function Screens({ who }: { who: Role }) {
     });
     const timer = setInterval(send, 20_000);
     window.addEventListener("online", send);
-    document.addEventListener("visibilitychange", send);
+    document.addEventListener("visibilitychange", shown);
     return () => {
       clearInterval(timer);
       window.removeEventListener("online", send);
-      document.removeEventListener("visibilitychange", send);
+      document.removeEventListener("visibilitychange", shown);
     };
-  }, [who]);
+  }, [who, refresh]);
 
   useLayoutEffect(() => (ready && screen.current ? restoreScroll(screen.current) : undefined), [hash, ready]);
 
@@ -122,7 +124,7 @@ function Screens({ who }: { who: Role }) {
       await sendAnswers(who);
       const made = await api.start(request);
       setSession(made);
-      go(`solve-${made.id}`);
+      (request.from === "plan" ? jump : go)(`solve-${made.id}`);
     } catch (e) {
       setError(reason(e));
     } finally {

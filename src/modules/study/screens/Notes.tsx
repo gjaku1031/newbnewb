@@ -6,6 +6,7 @@ import { api, reason } from "../client";
 import { roundOf } from "../logic";
 import { leave, useKept } from "../nav";
 import { useStudy } from "../StudyApp";
+import { usePlan } from "./Plan";
 import type { Chapter, NotePage, NoteQuiz } from "../types";
 import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
 
@@ -59,7 +60,8 @@ export function NoteList() {
 }
 
 export function NoteView({ chapter }: { chapter: Chapter }) {
-  const { who, start, starting, trail } = useStudy();
+  const { who, start, starting, trail, overview, refresh } = useStudy();
+  const { run } = usePlan();
   const { subject, no } = chapter;
   const name = `${who}-${subject}-${no}`;
   const [page, show] = useState<NotePage | null>(pages.get(name) ?? null);
@@ -72,7 +74,15 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
   );
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [tab, setTab] = useKept<"note" | "summary" | "quiz">("tab", "note");
+  /** 회독 계획의 1회독에서 아직 문제가 남은 단원. 노트 → OX 퀴즈 → 문제로 이어 준다 */
+  const inPlan = overview.plan?.round === 1 && chapter.left > 0;
+  const [tab, setTab] = useKept<"note" | "summary" | "quiz">("tab", inPlan && chapter.noteDone && !chapter.quizDone ? "quiz" : "note");
+  const finish = (kind: "note" | "quiz") =>
+    api.finishStep({ subject, chapter: no, kind }).then(
+      () => (setError(null), void refresh()),
+      (e: unknown) => setError(reason(e)),
+    );
+  const solvePlan = () => run({ kind: "chapter", subject, chapter: no });
   /** 주석을 달고 있는 줄 */
   const [line, setLine] = useState<string | null>(null);
   useEffect(() => {
@@ -178,8 +188,29 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
                   ))}
                 </ul>
               )}
-              {tab === "quiz" && <Quiz quiz={note.quiz} onSolve={solveOne} />}
-              {!line && (
+              {tab === "quiz" && <Quiz quiz={note.quiz} onSolve={solveOne} onEnd={inPlan ? () => void finish("quiz").then(solvePlan) : undefined} endText={`문제 ${chapter.left}개 풀기`} />}
+              {error && <p role="alert">{error}</p>}
+              {!line && inPlan && (
+                <div className="grp">
+                  {tab !== "quiz" && note.quiz.length > 0 && (
+                    <button
+                      type="button"
+                      className={primary}
+                      onClick={(e) => {
+                        void finish("note");
+                        setTab("quiz");
+                        e.currentTarget.closest("main")?.scrollTo(0, 0);
+                      }}
+                    >
+                      다 읽었어요. OX 퀴즈로
+                    </button>
+                  )}
+                  <button type="button" className={secondary} disabled={starting} onClick={solvePlan}>
+                    건너뛰고 문제 {chapter.left}개 풀기
+                  </button>
+                </div>
+              )}
+              {!line && !inPlan && (
                 <button type="button" className={secondary} disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject, chapter: no }, freq: 0, first: "new", count: 10 })}>
                   이 단원 문제 풀기
                 </button>
@@ -253,7 +284,8 @@ function MemoForm({ before, onSave, onClose }: { before: string; onSave: (text: 
 
 const ox = clsx(buttonClass(), "min-h-30! flex-1 text-[44px]");
 
-function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => void }) {
+/** onEnd: 마지막 문제 뒤에 처음으로 돌아가지 않고 할 것 */
+function Quiz({ quiz, onSolve, onEnd, endText }: { quiz: NoteQuiz[]; onSolve: (id: string) => void; onEnd?: () => void; endText: string }) {
   const [at, setAt] = useKept("quiz", 0);
   const [said, setSaid] = useKept<boolean | null>("said", null);
   const q = quiz[at];
@@ -290,11 +322,12 @@ function Quiz({ quiz, onSolve }: { quiz: NoteQuiz[]; onSolve: (id: string) => vo
               type="button"
               className={primary}
               onClick={() => {
+                if (at + 1 === quiz.length && onEnd) return onEnd();
                 setAt((at + 1) % quiz.length);
                 setSaid(null);
               }}
             >
-              {at + 1 < quiz.length ? "다음" : "처음부터"}
+              {at + 1 < quiz.length ? "다음" : onEnd ? endText : "처음부터"}
             </button>
           </div>
         </div>

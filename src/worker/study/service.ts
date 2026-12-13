@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { DONT_KNOW, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
+import { DONT_KNOW, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type PlanRequest, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
 import { HttpError } from "../http";
 import { koreaDate, nextReview, shuffle } from "./review";
 
@@ -12,13 +12,28 @@ const NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
 /* ───────── 한눈에 보기 ───────── */
 
+/** 회독 계획이 도는 동안 하루에 내는 '다시 볼 문제'. 나머지는 다음 회독이 다시 보여 준다 */
+const REVIEWS_A_DAY = 20;
+
+/** 한국 날짜의 0시를 DB의 시각(UTC)으로 */
+const startOfDay = (date: string) => new Date(Date.parse(date) - 9 * 3_600_000).toISOString().slice(0, 19).replace("T", " ");
+
+/**
+ * 오늘 더 낼 '다시 볼 문제' 수 (?1 사람, ?2 오늘, ?3 오늘 0시. study_plans를 p로 읽는 조회 안에서).
+ * 이번 회독에서 아직 안 푼 문제는 오늘 몫의 맨 앞에 나오므로 여기서는 뺀다 — 하루에 두 번 나오지 않게.
+ */
+const REVIEW_DUE = "s.who = ?1 and s.due <= ?2 and s.round >= p.round";
+const REVIEWS = `max(0, min(${REVIEWS_A_DAY} - (select coalesce(sum(json_array_length(results)), 0) from study_sessions where who = ?1 and created_at >= ?3 and step = 'review'),
+  (select count(*) from study_states s where ${REVIEW_DUE})))`;
+
 /** 풀다 만 묶음을 '이어서 풀기'로 보여 주는 기간 */
 const RESUME_DAYS = 7;
 
-type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote"> & { t0: number; t3: number; t4: number; w0: number; w3: number; w4: number; note: number };
+type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote" | "noteDone" | "quizDone"> & { noteOn: string | null; quizOn: string | null; t0: number; t3: number; t4: number; w0: number; w3: number; w4: number; note: number };
 
 export async function overview(db: D1Database, who: string, now = new Date()): Promise<Overview> {
-  const [subjects, chapters, mine, current] = await db.batch([
+  const today = koreaDate(now);
+  const [subjects, chapters, mine, current, plans] = await db.batch([
     db.prepare("select id, period, title from study_subjects order by id"),
     db
       .prepare(
@@ -26,24 +41,32 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
            count(q.id) t0, coalesce(sum(q.freq >= 3), 0) t3, coalesce(sum(q.freq >= 4), 0) t4,
            coalesce(sum(s.last_ok = 0), 0) w0, coalesce(sum(s.last_ok = 0 and q.freq >= 3), 0) w3, coalesce(sum(s.last_ok = 0 and q.freq >= 4), 0) w4,
            coalesce(sum(s.tries > 0), 0) seen, coalesce(sum(s.last_ok = 1), 0) "right",
+           coalesce(sum(q.id is not null and coalesce(s.round, 0) < p.round), 0) "left", t.note_on noteOn, t.quiz_on quizOn,
            exists (select 1 from study_notes n where n.subject = c.subject and n.chapter = c.no) note
          from study_chapters c
          left join study_questions q on q.subject = c.subject and q.chapter = c.no
-         left join study_states s on s.who = ? and s.question_id = q.id
+         left join study_states s on s.who = ?1 and s.question_id = q.id
+         left join study_plans p on p.who = ?1
+         left join study_steps t on t.who = ?1 and t.subject = c.subject and t.chapter = c.no
          group by c.subject, c.no order by c.subject, c.no`,
       )
       .bind(who),
-    db.prepare("select count(*) due from study_states where who = ? and due <= ?").bind(who, koreaDate(now)),
+    db.prepare("select count(*) due from study_states where who = ? and due <= ?").bind(who, today),
     db
       .prepare(
         `select id, json_array_length(results) pos, json_array_length(ids) size from study_sessions
-         where who = ? and created_at >= ? and pos > 0 and pos < size order by created_at desc limit 1`,
+         where who = ? and step is null and created_at >= ? and pos > 0 and pos < size order by created_at desc limit 1`,
       )
       .bind(who, new Date(now.getTime() - RESUME_DAYS * 86_400_000).toISOString().slice(0, 10)),
+    db
+      .prepare(`select started_on startedOn, round, (select count(*) from study_states where who = ?1 and round_on = ?2) doneToday, ${REVIEWS} review from study_plans p where who = ?1`)
+      .bind(who, today, startOfDay(today)),
   ]);
   return {
+    today,
+    plan: (plans.results as unknown as Overview["plan"][])[0] ?? null,
     subjects: subjects.results as unknown as Subject[],
-    chapters: (chapters.results as unknown as ChapterRow[]).map(({ t0, t3, t4, w0, w3, w4, note, ...c }) => ({ ...c, total: [t0, t3, t4], wrong: [w0, w3, w4], hasNote: !!note })),
+    chapters: (chapters.results as unknown as ChapterRow[]).map(({ t0, t3, t4, w0, w3, w4, note, noteOn, quizOn, ...c }) => ({ ...c, total: [t0, t3, t4], wrong: [w0, w3, w4], hasNote: !!note, noteDone: !!noteOn, quizDone: !!quizOn })),
     due: (mine.results as { due: number }[])[0].due,
     current: (current.results as unknown as Overview["current"][])[0] ?? null,
   };
@@ -61,7 +84,31 @@ interface Picked {
 const PICK = `select q.id, json_array_length(q.choices) size, q.answer, s.answer_at last
   from study_questions q left join study_states s on s.who = ? and s.question_id = q.id`;
 
+/** 계획의 걸음마다 낼 문제. 늘 지금 남은 것에서 고르므로 풀다 만 묶음이나 다른 기기에서 푼 것을 다시 내지 않는다 */
+function planQuery(db: D1Database, who: string, step: PlanRequest, now: Date) {
+  const today = koreaDate(now);
+  const from = `${PICK.replace("s.who = ?", "s.who = ?1")} join study_plans p on p.who = ?1`;
+  if (step.kind === "review") return db.prepare(`${from} where ${REVIEW_DUE} order by s.due, random() limit (select ${REVIEWS} from study_plans p where who = ?1)`).bind(who, today, startOfDay(today));
+  const left = "coalesce(s.round, 0) < p.round";
+  const due = "coalesce(s.due <= ?2, 0) desc";
+  if (step.kind === "chapter") return db.prepare(`${from} where ${left} and q.subject = ?3 and q.chapter = ?4 order by ${due}, q.freq desc, random()`).bind(who, today, step.subject, step.chapter);
+  // 오늘 푼 것은 맨 뒤로. 2회독은 앞 사흘 안에 푼 것도 뒤로, 3회독은 못 맞힌 문제와 자주 나온 유형을 앞으로
+  const order = step.round === 2 ? `coalesce(s.round_on >= ?4, 0), ${due}` : `${due}, coalesce(s.last_ok, 0), q.freq >= 3 desc, ?4`;
+  return db.prepare(`${from} where ${left} and p.round = ?3 order by coalesce(s.round_on = ?2, 0), ${order}, random() limit ?5`).bind(who, today, step.round, koreaDate(now, -2), step.count);
+}
+
+/** 앞 회독을 다 풀었으면 다음 회독으로. 두 기기에서 함께 눌러도 한 번만 오른다 */
+const nextRound = (db: D1Database, who: string, round: number) =>
+  db
+    .prepare(
+      `update study_plans set round = ?2 where who = ?1 and round = ?2 - 1
+       and not exists (select 1 from study_questions q left join study_states s on s.who = ?1 and s.question_id = q.id where coalesce(s.round, 0) < ?2 - 1)`,
+    )
+    .bind(who, round)
+    .run();
+
 function pickQuery(db: D1Database, who: string, req: StartRequest, now: Date) {
+  if (req.from === "plan") return planQuery(db, who, req.step, now);
   if (req.from === "due") return db.prepare(`${PICK} where s.due <= ? order by s.due, random()`).bind(who, koreaDate(now));
   if (req.from === "ids") return db.prepare(`${PICK} join json_each(?) j on j.value = q.id order by j.key`).bind(who, JSON.stringify(req.ids));
   const { scope, freq, first, count } = req;
@@ -86,30 +133,59 @@ function inScope(scope: Scope, freq: Freq): [string[], number[]] {
 }
 
 export async function startSession(db: D1Database, who: string, req: StartRequest, now = new Date()): Promise<Session> {
+  const step = req.from === "plan" ? req.step : null;
+  if (step?.kind === "mix" && step.round > 1) await nextRound(db, who, step.round);
   const { results } = await pickQuery(db, who, req, now).all<Picked>();
   if (results.length === 0) throw new HttpError(404, "조건에 맞는 문제가 없어요");
   const orders = results.map((q) => shuffle(q.size, q.answer, q.last ?? q.answer));
-  const session: Session = { id: crypto.randomUUID(), ids: results.map((q) => q.id), orders, results: [] };
+  const session: Session = { id: crypto.randomUUID(), ids: results.map((q) => q.id), orders, results: [], step: step?.kind ?? null };
   await db
-    .prepare("insert into study_sessions (id, who, ids, orders, results) values (?, ?, ?, ?, '[]')")
-    .bind(session.id, who, JSON.stringify(session.ids), JSON.stringify(orders.map((o) => o.join(""))))
+    .prepare("insert into study_sessions (id, who, ids, orders, results, step) values (?, ?, ?, ?, '[]', ?)")
+    .bind(session.id, who, JSON.stringify(session.ids), JSON.stringify(orders.map((o) => o.join(""))), session.step)
     .run();
   return session;
 }
 
 export async function loadSession(db: D1Database, who: string, id: string): Promise<Session> {
   const row = await db
-    .prepare("select ids, orders, results from study_sessions where id = ? and who = ?")
+    .prepare("select ids, orders, results, step from study_sessions where id = ? and who = ?")
     .bind(id, who)
-    .first<{ ids: string; orders: string; results: string }>();
+    .first<{ ids: string; orders: string; results: string; step: Session["step"] }>();
   if (!row) throw new HttpError(404, "풀던 묶음이 없어요");
   return {
     id,
     ids: JSON.parse(row.ids),
     orders: (JSON.parse(row.orders) as string[]).map((o) => [...o].map(Number)),
     results: JSON.parse(row.results),
+    step: row.step,
   };
 }
+
+/* ───────── 회독 계획 ───────── */
+
+/** 누른 날이 시작일이다. 이미 있으면 그대로 둔다 */
+export const startPlan = (db: D1Database, who: string, now = new Date()) =>
+  db.prepare("insert or ignore into study_plans (who, started_on) values (?, ?)").bind(who, koreaDate(now)).run().then(() => {});
+
+/** 잘못 누른 시작을 되돌린다. 한 문제라도 셌으면 되돌리지 않는다 */
+export async function cancelPlan(db: D1Database, who: string) {
+  const unused = "not exists (select 1 from study_states where who = ?1 and round is not null)";
+  const [, { meta }] = await db.batch([
+    db.prepare(`delete from study_steps where who = ?1 and ${unused}`).bind(who),
+    db.prepare(`delete from study_plans where who = ?1 and ${unused}`).bind(who),
+  ]);
+  if (!meta.changes) throw new HttpError(409, "이미 시작한 계획이에요");
+}
+
+/** 1회독에서 노트를 다 읽었거나 OX 퀴즈를 끝냄 */
+export const finishStep = (db: D1Database, who: string, s: { subject: number; chapter: number; kind: "note" | "quiz" }, now = new Date()) => {
+  const column = s.kind === "note" ? "note_on" : "quiz_on";
+  return db
+    .prepare(`insert into study_steps (who, subject, chapter, ${column}) values (?, ?, ?, ?) on conflict (who, subject, chapter) do update set ${column} = coalesce(${column}, excluded.${column})`)
+    .bind(who, s.subject, s.chapter, koreaDate(now))
+    .run()
+    .then(() => {});
+};
 
 /* ───────── 문제 ───────── */
 
@@ -148,6 +224,24 @@ interface AnswerRow {
   unsure: number | null;
   stageBefore: number | null;
   dueBefore: string | null;
+  /** 헷갈리지 않았을 때의 streak (이미 받은 답이면 그때 것) */
+  streakIfSure: number | null;
+  streak: number | null;
+  answeredAt: string | null;
+  round: number | null;
+  roundOn: string | null;
+  /** 계획의 지금 회독. 계획이 없으면 비어 있다 */
+  planRound: number | null;
+}
+
+/** 이 안에 다시 맞힌 것은 사이를 두고 맞힌 것으로 치지 않는다 */
+const APART_MS = 3 * 60_000;
+
+/** 못 맞힌 뒤로 사이를 두고 맞힌 횟수. 못 맞힌 적이 없으면 null */
+function nextStreak(before: { streak: number | null; answeredAt: string | null }, ok: boolean, now: Date) {
+  if (!ok) return 0;
+  if (before.streak === null || now.getTime() - Date.parse(before.answeredAt ?? "") < APART_MS) return before.streak;
+  return Math.min(2, before.streak + 1);
 }
 
 /**
@@ -160,10 +254,12 @@ export async function saveAnswer(db: D1Database, who: string, a: Answer, now = n
   const row = await db
     .prepare(
       `select q.answer, ss.ids ->> ?3 asked, ss.orders ->> ?3 "order", json_array_length(ss.results) done,
-         st.stage, st.due, t.unsure, t.stage_before stageBefore, t.due_before dueBefore
+         st.stage, st.due, t.unsure, t.stage_before stageBefore, t.due_before dueBefore, t.streak streakIfSure,
+         st.streak, st.answered_at answeredAt, st.round, st.round_on roundOn, p.round planRound
        from study_questions q join study_sessions ss on ss.id = ?2 and ss.who = ?1
        left join study_states st on st.who = ?1 and st.question_id = q.id
        left join study_attempts t on t.id = ?5 and t.who = ?1
+       left join study_plans p on p.who = ?1
        where q.id = ?4`,
     )
     .bind(who, a.sessionId, at, a.questionId, a.id)
@@ -177,7 +273,7 @@ export async function saveAnswer(db: D1Database, who: string, a: Answer, now = n
     const review = nextReview({ stage: row.stageBefore, due: row.dueBefore }, ok, a.unsure, now);
     await db.batch([
       db.prepare("update study_attempts set unsure = ? where id = ?").bind(unsure, a.id),
-      db.prepare("update study_states set stage = ?, due = ? where who = ? and question_id = ?").bind(review.stage, review.due, who, a.questionId),
+      db.prepare("update study_states set stage = ?, due = ?, streak = ? where who = ? and question_id = ?").bind(review.stage, review.due, a.unsure ? 0 : row.streakIfSure, who, a.questionId),
       db.prepare("update study_sessions set results = json_set(results, ?, json(?)) where id = ?").bind(`${at}.unsure`, String(a.unsure), a.sessionId),
     ]);
     return { ok };
@@ -188,20 +284,25 @@ export async function saveAnswer(db: D1Database, who: string, a: Answer, now = n
   const review = nextReview(row, ok, a.unsure, now);
   const result: SessionResult = { id: a.questionId, ok, unsure: a.unsure, ...(a.picked === DONT_KNOW && { unknown: true }) };
   // 푼 기록이 들어갔을 때만 나머지를 고친다 (같은 답이 동시에 와도 한 번)
+  const streak = nextStreak(row, ok, now);
+  // 회독마다 한 번만 센다. 어디서 풀었든, 모르겠다고 했든 같다
+  const counts = row.planRound !== null && (row.round ?? 0) < row.planRound;
+  const [round, roundOn] = counts ? [row.planRound, koreaDate(now)] : [row.round, row.roundOn];
   const fresh = "(select json_array_length(results) from study_sessions where id = ?1) = ?2";
   await db.batch([
     db
       .prepare(
-        `insert or ignore into study_attempts (id, who, question_id, picked, ok, unsure, ms, stage_before, due_before)
-         select ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 where ${fresh}`,
+        `insert or ignore into study_attempts (id, who, question_id, picked, ok, unsure, ms, stage_before, due_before, streak)
+         select ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 where ${fresh}`,
       )
-      .bind(a.sessionId, a.pos, a.id, who, a.questionId, a.picked, ok ? 1 : 0, unsure, a.ms, row.stage, row.due),
+      .bind(a.sessionId, a.pos, a.id, who, a.questionId, a.picked, ok ? 1 : 0, unsure, a.ms, row.stage, row.due, streak),
     db
       .prepare(
-        `insert into study_states (who, question_id, tries, last_ok, stage, due, answer_at) select ?3, ?4, 1, ?5, ?6, ?7, ?8 where ${fresh}
-         on conflict (who, question_id) do update set tries = tries + 1, last_ok = excluded.last_ok, stage = excluded.stage, due = excluded.due, answer_at = excluded.answer_at`,
+        `insert into study_states (who, question_id, tries, last_ok, stage, due, answer_at, round, round_on, streak, answered_at) select ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 where ${fresh}
+         on conflict (who, question_id) do update set tries = tries + 1, last_ok = excluded.last_ok, stage = excluded.stage, due = excluded.due, answer_at = excluded.answer_at,
+           round = excluded.round, round_on = excluded.round_on, streak = excluded.streak, answered_at = excluded.answered_at`,
       )
-      .bind(a.sessionId, a.pos, who, a.questionId, ok ? 1 : 0, review.stage, review.due, String(row.order).indexOf(String(row.answer))),
+      .bind(a.sessionId, a.pos, who, a.questionId, ok ? 1 : 0, review.stage, review.due, String(row.order).indexOf(String(row.answer)), round, roundOn, a.unsure ? 0 : streak, now.toISOString()),
     db.prepare("update study_sessions set results = json_insert(results, '$[#]', json(?3)) where id = ?1 and json_array_length(results) = ?2").bind(a.sessionId, a.pos, JSON.stringify(result)),
   ]);
   return { ok };

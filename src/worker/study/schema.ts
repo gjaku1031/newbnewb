@@ -5,7 +5,7 @@ import { NOW } from "../db/time";
 /*
  * 공부 모듈의 표. 떼어낼 수 있게 newb의 다른 표와 외래 키로 잇지 않는다.
  * 문제·해설·노트는 책 내용이라 저장소에 넣지 않는다 — 저장소 밖에서 만든 SQL로 D1에 넣는다 (tools/study).
- * who는 로그인 권한("study" | "owner") — 확인하려고 주인이 풀어 본 기록이 공부하는 사람의 기록과 섞이지 않게.
+ * who는 로그인 권한("study" | "owner"). 권한이 같으면 기록도 한 벌이다.
  */
 
 export const studySubjects = sqliteTable("study_subjects", {
@@ -85,6 +85,8 @@ export const studyAttempts = sqliteTable("study_attempts", {
   /** 풀기 전의 복습 단계와 날짜. '헷갈려요'를 바꾸면 여기서 다시 계산한다 */
   stageBefore: integer("stage_before"),
   dueBefore: text("due_before"),
+  /** 헷갈리지 않았을 때의 streak. '헷갈려요'를 껐을 때 되돌린다 */
+  streak: integer("streak"),
   createdAt: text("created_at").notNull().default(NOW),
 });
 
@@ -105,6 +107,13 @@ export const studyStates = sqliteTable(
     answerAt: integer("answer_at"),
     favoriteAt: text("favorite_at"),
     reportedAt: text("reported_at"),
+    /** 마지막으로 푼 회독 (study_plans.round). 계획을 시작하기 전에 푼 것은 비어 있다 */
+    round: integer("round"),
+    /** 그 회독에서 처음 푼 날 (한국 날짜) */
+    roundOn: text("round_on"),
+    /** 틀리거나 모르거나 헷갈린 뒤로 사이를 두고 맞힌 횟수 (0~2). 그런 적이 없으면 비어 있다 */
+    streak: integer("streak"),
+    answeredAt: text("answered_at"),
   },
   (t) => [primaryKey({ columns: [t.who, t.questionId] })],
 );
@@ -120,6 +129,37 @@ export const studySessions = sqliteTable(
     /** 푼 만큼 쌓인다. 길이가 곧 다음에 풀 자리 */
     results: text("results", { mode: "json" }).$type<SessionResult[]>().notNull().default([]),
     createdAt: text("created_at").notNull().default(NOW),
+    /** 회독 계획에서 연 묶음이면 그 걸음 */
+    step: text("step").$type<"review" | "chapter" | "mix">(),
   },
   (t) => [index("study_sessions_when").on(t.who, t.createdAt)],
+);
+
+/** 회독 계획. 날마다의 몫은 시작한 날에서 계산한다 (src/modules/study/plan.ts) */
+export const studyPlans = sqliteTable("study_plans", {
+  who: text("who").primaryKey(),
+  /** 한국 날짜 */
+  startedOn: text("started_on").notNull(),
+  /** 지금 회독. 앞 회독을 다 풀어야 올라간다 */
+  round: integer("round").notNull().default(1),
+});
+
+/** 계획의 1회독에서 단원의 노트를 다 읽은 날과 OX 퀴즈를 끝낸 날 (한국 날짜) */
+export const studySteps = sqliteTable(
+  "study_steps",
+  {
+    who: text("who").notNull(),
+    subject: integer("subject").notNull(),
+    chapter: integer("chapter").notNull(),
+    noteOn: text("note_on"),
+    quizOn: text("quiz_on"),
+  },
+  (t) => [primaryKey({ columns: [t.who, t.subject, t.chapter] })],
+);
+
+/** 시험 전날 '이것만 봐'에서 외웠다고 한 줄. 줄의 글은 따로 넣는 자료이고 여기에는 id만 둔다 */
+export const studyLearned = sqliteTable(
+  "study_learned",
+  { who: text("who").notNull(), line: text("line").notNull(), at: text("at").notNull().default(NOW) },
+  (t) => [primaryKey({ columns: [t.who, t.line] })],
 );
