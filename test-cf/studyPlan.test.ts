@@ -45,12 +45,27 @@ describe("날마다의 몫", () => {
   it("25일을 12·7·6일로 나누고, 1회독은 단원을 끊지 않고 정한 과목 순서로 간다", () => {
     expect(days.map((d) => d.round)).toEqual([...Array(12).fill(1), ...Array(7).fill(2), ...Array(6).fill(3)]);
     expect([days[0].date, days[12].date, days[19].date, days[24].date]).toEqual(["2026-12-16", "2026-12-28", "2027-01-04", "2027-01-09"]);
-    expect([...new Set(days.flatMap((d) => d.chapters.map((c) => c.subject)))]).toEqual([3, 4, 5, 8, 1, 2, 6, 7]);
+    expect([...new Set(days.flatMap((d) => d.chapters.map((c) => c.subject)))]).toEqual([4, 3, 5, 8, 1, 2, 6, 7]);
     for (const [round, n] of [[1, 12], [2, 7], [3, 6]]) {
       const mine = days.filter((d) => d.round === round).map(size);
       expect(mine.reduce((a, b) => a + b, 0)).toBe(all);
       for (const s of mine) expect(Math.abs(s - all / n)).toBeLessThanOrEqual(round === 1 ? 14 : 1);
     }
+  });
+
+  it("12월 13일에 시작한 계획만 첫날이 4과목 6단원까지이고, 나머지는 다음 날부터 고르게 나눈다", () => {
+    const names = (d: (typeof days)[number]) => d.chapters.map((c) => `${c.subject}-${c.no}`);
+    const found = schedule(chapters, "2026-12-13");
+    expect(names(found[0])).toEqual(["4-1", "4-2", "4-3", "4-4", "4-5", "4-6"]);
+    expect(names(found[1])[0]).toBe("4-7");
+    const first = found.filter((d) => d.round === 1);
+    expect(first.flatMap(names)).toEqual(days.flatMap(names));
+    expect(first).toHaveLength(13);
+    for (const d of first.slice(1)) expect(Math.abs(size(d) - (all - size(found[0])) / 12)).toBeLessThanOrEqual(14);
+    expect(names(schedule(chapters, "2026-12-14")[0])).not.toHaveLength(6);
+    // 그 단원이 없는 자료면 여느 날처럼 나눈다
+    const others = schedule(chapters.filter((c) => c.subject !== 4), "2026-12-13").filter((d) => d.round === 1);
+    for (const d of others) expect(d.chapters.length).toBeGreaterThan(0);
   });
 
   it("몫은 푼 것과 노트에 따라 바뀌지 않는다", () => {
@@ -117,7 +132,7 @@ describe("날마다의 몫", () => {
     const first = days[0].chapters[0];
     const step = (over: Partial<Chapter>) =>
       agenda({ today: START, plan: { startedOn: START, round: 1, doneToday: 0, review: 0 }, chapters: chapters.map((c) => (c === first ? { ...c, ...over } : c)) })!.next;
-    const place = { subject: 3, chapter: 1 };
+    const place = { subject: 4, chapter: 1 };
     expect(step({})).toEqual({ kind: "note", ...place });
     expect(step({ noteDone: true })).toEqual({ kind: "quiz", ...place });
     expect(step({ noteDone: true, quizDone: true })).toEqual({ kind: "chapter", ...place });
