@@ -64,6 +64,13 @@
       "when": 1797141665160,
       "tag": "0008_study_sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797148277553,
+      "tag": "0009_study_last_week",
+      "breakpoints": true
     }
   ]
 }

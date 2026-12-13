@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, get, post } from "@/lib/api";
 import type { Role } from "@/lib/role";
-import type { Addition, AddPlace, Answer, Favorite, NotePage, Overview, Question, Session, StartRequest } from "./types";
+import type { Addition, AddPlace, Answer, Favorite, Mock, NotePage, Overview, Picks, Question, Session, StartRequest } from "./types";
 
 /** 공부 모듈의 API 부르기. 답은 인터넷이 끊겨도 잃지 않게 기기에 먼저 적고 보낸다 */
 
@@ -19,6 +19,11 @@ export const api = {
   startPlan: () => post("study/plan", {}),
   cancelPlan: () => post("study/plan/cancel", {}),
   finishStep: (step: { subject: number; chapter: number; kind: "note" | "quiz" }) => post("study/plan/steps", step),
+  marathonAgain: () => post("study/marathon/again", {}),
+  mock: (no: number) => get<Mock>(`study/mocks/${no}`),
+  startMock: (no: number, period: number) => post<Mock>("study/mocks", { no, period }),
+  savePicks: (no: number, period: number, picks: Picks) => post("study/mocks/picks", { no, period, picks }),
+  finishMock: (no: number, period: number, picks: Picks) => post<Mock>("study/mocks/finish", { no, period, picks }),
   memo: (memo: { subject: number; chapter: number; line: string; text: string }) => post("study/memos", memo),
 };
 

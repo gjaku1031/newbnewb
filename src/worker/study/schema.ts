@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Detail, Note, Notice, SessionResult } from "@/modules/study/types";
+import type { Detail, Note, Notice, Picks, SessionResult } from "@/modules/study/types";
 import type { LastDaySheet } from "@/modules/study/lastday";
 import { NOW } from "../db/time";
 
@@ -138,6 +138,8 @@ export const studyStates = sqliteTable(
     /** 틀리거나 모르거나 헷갈린 뒤로 사이를 두고 맞힌 횟수 (0~2). 그런 적이 없으면 비어 있다 */
     streak: integer("streak"),
     answeredAt: text("answered_at"),
+    /** 어려운 문제 마라톤에서 몇 번째 판에 들었는지. 가장 큰 번호가 지금 판이다 */
+    board: integer("board"),
   },
   (t) => [primaryKey({ columns: [t.who, t.questionId] })],
 );
@@ -153,8 +155,8 @@ export const studySessions = sqliteTable(
     /** 푼 만큼 쌓인다. 길이가 곧 다음에 풀 자리 */
     results: text("results", { mode: "json" }).$type<SessionResult[]>().notNull().default([]),
     createdAt: text("created_at").notNull().default(NOW),
-    /** 회독 계획에서 연 묶음이면 그 걸음 */
-    step: text("step").$type<"review" | "chapter" | "mix">(),
+    /** 회독 계획이나 마라톤에서 연 묶음이면 그 걸음 */
+    step: text("step").$type<"review" | "chapter" | "mix" | "marathon">(),
   },
   (t) => [index("study_sessions_when").on(t.who, t.createdAt)],
 );
@@ -179,6 +181,25 @@ export const studySteps = sqliteTable(
     quizOn: text("quiz_on"),
   },
   (t) => [primaryKey({ columns: [t.who, t.subject, t.chapter] })],
+);
+
+/** 모의고사 한 교시. 시계는 시작한 때부터 가고, 채점하면 푼 기록(study_attempts)으로도 남는다 */
+export const studyMocks = sqliteTable(
+  "study_mocks",
+  {
+    who: text("who").notNull(),
+    /** 몇 번째 모의고사 (1~3) */
+    no: integer("no").notNull(),
+    period: integer("period").notNull(),
+    ids: text("ids", { mode: "json" }).$type<string[]>().notNull(),
+    orders: text("orders", { mode: "json" }).$type<string[]>().notNull(),
+    picks: text("picks", { mode: "json" }).$type<Picks>().notNull().default({}),
+    startedAt: text("started_at").notNull(),
+    finishedAt: text("finished_at"),
+    /** 맞힌 수 */
+    correct: integer("correct"),
+  },
+  (t) => [primaryKey({ columns: [t.who, t.no, t.period] })],
 );
 
 /** 시험 전날 '이것만 봐'에서 외웠다고 한 줄. 줄의 글은 따로 넣는 자료이고 여기에는 id만 둔다 */

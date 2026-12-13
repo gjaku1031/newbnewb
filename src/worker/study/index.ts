@@ -6,6 +6,7 @@ import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { QuestionId } from "./ids";
 import { loadLastDay, setLearned } from "./lastday";
+import { finishMock, loadMock, marathonAgain, savePicks, startMock } from "./lastWeek";
 import { addAddition, cancelPlan, editAddition, favorites, finishStep, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startPlan, startSession } from "./service";
 
 /**
@@ -24,6 +25,7 @@ const MAX_QUESTIONS = 2000;
 const Start = z.discriminatedUnion("from", [
   z.object({ from: z.literal("pick"), scope: Scope, freq: z.union([z.literal(0), z.literal(3), z.literal(4)]), first: z.enum(["new", "wrong", "mix"]), count: z.number().int().min(1).max(MAX_QUESTIONS) }),
   z.object({ from: z.literal("due") }),
+  z.object({ from: z.literal("marathon") }),
   z.object({
     from: z.literal("plan"),
     step: z.discriminatedUnion("kind", [
@@ -47,6 +49,9 @@ const SaveAnswer = z.object({
 const Memo = z.object({ subject: Subject, chapter: Chapter, line: z.string().min(1).max(40), text: z.string().trim().max(2000) });
 const Step = z.object({ subject: Subject, chapter: Chapter, kind: z.enum(["note", "quiz"]) });
 const Learned = z.object({ line: z.string().regex(LINE_ID), on: z.boolean() });
+const MockKey = z.object({ no: z.number().int().min(1).max(3), period: z.number().int().min(1).max(3) });
+/** 몇 번째 문제(0부터) → 고른 선택지의 원래 번호 */
+const MockPicks = MockKey.extend({ picks: z.record(z.string().regex(/^\d{1,2}$/), z.number().int().min(0).max(9).nullable()) });
 const Toggle = z.object({ questionId: QuestionId, on: z.boolean() });
 const Add = z
   .object({
@@ -92,6 +97,14 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
       return json(await cancelPlan(db, who));
     case "POST plan/steps":
       return json(await finishStep(db, who, Step.parse(await body())));
+    case "POST marathon/again":
+      return json(await marathonAgain(db, who));
+    case "POST mocks":
+      return json(await startMock(db, who, MockKey.parse(await body())));
+    case "POST mocks/picks":
+      return json(await savePicks(db, who, MockPicks.parse(await body())));
+    case "POST mocks/finish":
+      return json(await finishMock(db, who, MockPicks.parse(await body())));
     case "POST memos":
       return json(await saveMemo(db, who, Memo.parse(await body())));
     case "POST adds":
@@ -109,6 +122,8 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
   }
   const note = c.request.method === "GET" && /^notes\/(\d)-(\d{1,2})$/.exec(path);
   if (note) return json(await loadNote(db, who, Number(note[1]), Number(note[2])));
+  const mock = c.request.method === "GET" && /^mocks\/([1-3])$/.exec(path);
+  if (mock) return json(await loadMock(db, who, Number(mock[1])));
   const session = c.request.method === "GET" && /^sessions\/([0-9a-f-]{36})$/.exec(path);
   if (session) return json(await loadSession(db, who, session[1]));
   throw new HttpError(404, "없는 주소예요");

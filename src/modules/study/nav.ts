@@ -16,8 +16,9 @@ export const kindOf = (hash = "") => hash.split("-")[0];
 export function guess(hash: string): Trail {
   if (/^note-\d+-\d+$/.test(hash)) return [HOME, "notes", hash];
   if (/^chapter-\d+-\d+$/.test(hash)) return [HOME, "progress", hash];
-  if (/^(solve|result)-/.test(hash)) return [HOME, hash];
-  return (TABS.includes(hash) || hash === "last") && hash !== HOME ? [HOME, hash] : [HOME];
+  if (/^(solve|result)-/.test(hash) || /^mock-[1-3](-[1-3])?$/.test(hash)) return [HOME, hash];
+  if (/^wrong-[1-3]$/.test(hash)) return [HOME, hash.replace("wrong", "mock"), hash];
+  return (TABS.includes(hash) || ["last", "plan", "marathon"].includes(hash)) && hash !== HOME ? [HOME, hash] : [HOME];
 }
 
 /** 지금 길에서 to로 갈 때의 새 길 */

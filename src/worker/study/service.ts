@@ -1,7 +1,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { DONT_KNOW, type Addition, type AddPlace, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type PlanRequest, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
 import { HttpError } from "../http";
+import { marathonQuery, weekQueries } from "./lastWeek";
 import { koreaDate, nextReview, shuffle } from "./review";
+import { nextStreak } from "./streak";
 
 /**
  * 공부 모듈의 읽기·쓰기. 무료 플랜의 요청당 CPU(10ms)를 아끼려고 SQL을 직접 쓰고, 세는 일은 DB에 맡긴다.
@@ -33,7 +35,7 @@ type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote" | "noteDone" | "qu
 
 export async function overview(db: D1Database, who: string, now = new Date()): Promise<Overview> {
   const today = koreaDate(now);
-  const [subjects, chapters, mine, current, plans] = await db.batch([
+  const [subjects, chapters, mine, current, plans, mocks, hard] = await db.batch([
     db.prepare("select id, period, title from study_subjects order by id"),
     db
       .prepare(
@@ -61,7 +63,9 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
     db
       .prepare(`select started_on startedOn, round, (select count(*) from study_states where who = ?1 and round_on = ?2) doneToday, ${REVIEWS} review from study_plans p where who = ?1`)
       .bind(who, today, startOfDay(today)),
+    ...weekQueries(db, who),
   ]);
+  const { cells, ...marathon } = (hard.results as (Omit<Overview["hard"], "cells"> & { cells: string })[])[0];
   return {
     today,
     plan: (plans.results as unknown as Overview["plan"][])[0] ?? null,
@@ -69,6 +73,8 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
     chapters: (chapters.results as unknown as ChapterRow[]).map(({ t0, t3, t4, w0, w3, w4, note, noteOn, quizOn, ...c }) => ({ ...c, total: [t0, t3, t4], wrong: [w0, w3, w4], hasNote: !!note, noteDone: !!noteOn, quizDone: !!quizOn })),
     due: (mine.results as { due: number }[])[0].due,
     current: (current.results as unknown as Overview["current"][])[0] ?? null,
+    mocks: (mocks.results as (Omit<Overview["mocks"][number], "finished"> & { finished: number })[]).map((m) => ({ ...m, finished: !!m.finished })),
+    hard: { ...marathon, cells: JSON.parse(cells) },
   };
 }
 
@@ -107,7 +113,7 @@ const nextRound = (db: D1Database, who: string, round: number) =>
     .bind(who, round)
     .run();
 
-function pickQuery(db: D1Database, who: string, req: StartRequest, now: Date) {
+function pickQuery(db: D1Database, who: string, req: Exclude<StartRequest, { from: "marathon" }>, now: Date) {
   if (req.from === "plan") return planQuery(db, who, req.step, now);
   if (req.from === "due") return db.prepare(`${PICK} where s.due <= ? order by s.due, random()`).bind(who, koreaDate(now));
   if (req.from === "ids") return db.prepare(`${PICK} join json_each(?) j on j.value = q.id order by j.key`).bind(who, JSON.stringify(req.ids));
@@ -135,10 +141,10 @@ function inScope(scope: Scope, freq: Freq): [string[], number[]] {
 export async function startSession(db: D1Database, who: string, req: StartRequest, now = new Date()): Promise<Session> {
   const step = req.from === "plan" ? req.step : null;
   if (step?.kind === "mix" && step.round > 1) await nextRound(db, who, step.round);
-  const { results } = await pickQuery(db, who, req, now).all<Picked>();
+  const { results } = await (req.from === "marathon" ? await marathonQuery(db, who) : pickQuery(db, who, req, now)).all<Picked>();
   if (results.length === 0) throw new HttpError(404, "조건에 맞는 문제가 없어요");
   const orders = results.map((q) => shuffle(q.size, q.answer, q.last ?? q.answer));
-  const session: Session = { id: crypto.randomUUID(), ids: results.map((q) => q.id), orders, results: [], step: step?.kind ?? null };
+  const session: Session = { id: crypto.randomUUID(), ids: results.map((q) => q.id), orders, results: [], step: req.from === "marathon" ? "marathon" : (step?.kind ?? null) };
   await db
     .prepare("insert into study_sessions (id, who, ids, orders, results, step) values (?, ?, ?, ?, '[]', ?)")
     .bind(session.id, who, JSON.stringify(session.ids), JSON.stringify(orders.map((o) => o.join(""))), session.step)
@@ -237,16 +243,6 @@ interface AnswerRow {
   roundOn: string | null;
   /** 계획의 지금 회독. 계획이 없으면 비어 있다 */
   planRound: number | null;
-}
-
-/** 이 안에 다시 맞힌 것은 사이를 두고 맞힌 것으로 치지 않는다 */
-const APART_MS = 3 * 60_000;
-
-/** 못 맞힌 뒤로 사이를 두고 맞힌 횟수. 못 맞힌 적이 없으면 null */
-function nextStreak(before: { streak: number | null; answeredAt: string | null }, ok: boolean, now: Date) {
-  if (!ok) return 0;
-  if (before.streak === null || now.getTime() - Date.parse(before.answeredAt ?? "") < APART_MS) return before.streak;
-  return Math.min(2, before.streak + 1);
 }
 
 /**

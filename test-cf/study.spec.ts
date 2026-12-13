@@ -46,7 +46,7 @@ test.beforeAll(async () => {
   expect(checks.filter((c) => c.ok !== 1)).toEqual([]);
 });
 test.afterAll(() => server?.stop());
-test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos; delete from study_plans; delete from study_steps; delete from study_learned; delete from study_sheets"));
+test.beforeEach(() => void server.sql("delete from study_states; delete from study_attempts; delete from study_sessions; delete from study_memos; delete from study_plans; delete from study_steps; delete from study_learned; delete from study_mocks; delete from study_sheets"));
 
 async function open(page: Page, errors: string[], role: "study" | "owner" = "study") {
   page.on("pageerror", (e) => errors.push(e.message));
@@ -291,6 +291,13 @@ test.describe("회독 계획", () => {
     await expect(page.getByRole("heading", { name: "밀린 것까지 7문제예요" })).toBeVisible();
     await expect(page.getByText(/^.요일 것 5문제가 밀렸어요\. 오래된 것부터 이어서 해요\.$/)).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/공부-계획-밀림.png` });
+    await page.getByRole("link", { name: "날마다 할 것 보기" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "날마다 할 것" })).toBeVisible();
+    await expect(page.getByText("5문제 밀림")).toBeVisible();
+    await expect(page.locator("[aria-current=date]")).toBeInViewport();
+    expect(await noOverflow(page)).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/공부-계획-보기.png` });
+    await page.getByRole("button", { name: "뒤로" }).click();
     await page.getByRole("button", { name: /^시작하기/ }).click();
     await page.getByRole("button", { name: "건너뛰고 문제 5개 풀기" }).click();
     await solveAll(page, 5);
@@ -301,6 +308,118 @@ test.describe("회독 계획", () => {
     await expect(page.getByText(/^1 \/ \d$/)).toBeVisible();
     await page.goBack();
     await expect(page.getByText("오늘 계획, 2회독")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("마지막 주", () => {
+  test.use(phone);
+
+  test("모의고사를 풀고 채점하고 틀린 문제의 해설을 본다. 나갔다 와도 인터넷이 끊겨도 고른 답이 남는다. 이어서 마라톤을 칸이 다 찰 때까지 푼다", async ({ page, context }) => {
+    test.setTimeout(300_000);
+    const errors: string[] = [];
+    // 세 회독을 끝낸 1월 11일: 1월 10일의 모의고사가 밀려 있다
+    server.sql(`insert into study_plans (who, started_on, round) values ('study', '2026-12-16', 3);
+      insert into study_states (who, question_id, tries, last_ok, round, answer_at) select 'study', id, 3, 1, 3, 0 from study_questions`);
+    await page.route("**/api/study/overview", async (r) => {
+      const response = await r.fetch();
+      await r.fulfill({ response, json: { ...(await response.json()), today: "2027-01-11" } });
+    });
+    await open(page, errors);
+    await expect(page.getByRole("heading", { name: "모의고사 1회 1교시" })).toBeVisible();
+    await expect(page.getByText("1월 10일 일요일 것이 밀렸어요. 그것부터 해요.")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-마지막주-홈.png` });
+    await page.getByRole("button", { name: "시작하기" }).click();
+    await expect(page.getByRole("heading", { name: "7문제, 7분" })).toBeVisible();
+    await page.getByRole("button", { name: "시작하기" }).click();
+
+    await expect(page.getByRole("timer")).toHaveText(/^[67]:\d\d$/);
+    await expect(page.locator(".chat-button")).toBeHidden();
+    await page.getByRole("button", { name: /정답 다/ }).click();
+    await page.getByRole("button", { name: "다음", exact: true }).click();
+    await page.getByRole("button", { name: /오답 가/ }).click();
+    await page.screenshot({ path: `${SHOTS}/공부-모의고사.png` });
+    expect(await noOverflow(page)).toBe(true);
+    await expect.poll(() => server.sql("select picks from study_mocks")).toContain('\\"1\\":0');
+    await page.reload();
+    await expect(page.getByText("답안 보기, 2 / 7")).toBeVisible();
+    await expect(page.getByRole("button", { name: /오답 가/ })).toHaveAttribute("aria-pressed", "true");
+
+    await context.setOffline(true);
+    for (let i = 3; i <= 6; i++) {
+      await page.getByRole("button", { name: "다음", exact: true }).click();
+      await page.getByRole("button", { name: /정답 다/ }).click();
+    }
+    await page.getByRole("button", { name: "다음", exact: true }).click();
+    await page.locator(".foot").getByRole("button", { name: "답안 보기", exact: true }).click();
+    await expect(page.getByText("안 고른 문제가 1개 있어요.")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-모의고사-답안.png` });
+    await page.getByRole("button", { name: "채점하기" }).click();
+    await expect(page.getByText("인터넷 연결을 확인해 주세요.")).toBeVisible();
+    await context.setOffline(false);
+    await page.getByRole("button", { name: "채점하기" }).click();
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("7문제 중 5개 맞음");
+    await expect(page.getByText("합격선 5개를 넘었어요.")).toBeVisible();
+    expect(await noOverflow(page)).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/공부-모의고사-결과.png` });
+    expect(count("select count(*) from study_attempts where who = 'study'")).toBe(7);
+    await page.getByRole("button", { name: "틀린 문제 2개 해설 보기" }).click();
+    await expect(page.getByText("1 / 2")).toBeVisible();
+    await expect(page.getByText("내 답")).toBeVisible();
+    await expect(page.getByRole("button", { name: "헷갈려요" })).toHaveCount(0);
+    await page.getByRole("button", { name: "다음 문제" }).click();
+    await expect(page.getByText("2 / 2")).toBeVisible();
+    await page.getByRole("button", { name: "다 봤어요" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("7문제 중 5개 맞음");
+    await page.getByRole("button", { name: "홈으로" }).click();
+
+    // 모의고사에서 틀린 두 문제가 마라톤에 들어와 있다
+    await expect(page.getByRole("heading", { name: "모의고사 2회는 1월 12일 화요일이에요" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "2문제 중 0문제 완료" })).toBeVisible();
+    await page.getByRole("button", { name: "칸 보기" }).click();
+    await page.getByRole("button", { name: "시작하기" }).click();
+    const lap = async (go: string) => {
+      for (let i = 1; i <= 7; i++) {
+        await expect(page.getByText(`${i} / 7`)).toBeVisible();
+        await page.getByRole("button", { name: /정답 다/ }).click();
+        await page.getByRole("button", { name: "정답 확인" }).click();
+        await page.getByRole("button", { name: i === 7 ? "결과 보기" : "다음 문제" }).click();
+      }
+      await expect(page.getByText(go)).toBeVisible();
+    };
+    const rest = () => server.sql("update study_states set answered_at = '2026-01-01T00:00:00.000Z'");
+    rest();
+    await lap("2칸 중 0칸 완료");
+    rest();
+    await page.getByRole("button", { name: "이어서 10문제" }).click();
+    await lap("모두 완료했어요.");
+    await page.getByRole("button", { name: "칸 보기" }).click();
+    await expect(page.getByText("어려웠던 2문제를 모두 완료했어요.")).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/공부-마라톤-끝.png` });
+    await page.getByRole("button", { name: "한 바퀴 더" }).click();
+    await expect(page.getByText(/어려웠던 2문제 중 0문제를 완료했어요/)).toBeVisible();
+    await page.getByRole("button", { name: "뒤로" }).click();
+    await expect(page.getByRole("heading", { name: "2문제 중 0문제 완료" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("시간이 다 되면 거기까지 채점할지 더 풀지 고른다", async ({ page }) => {
+    const errors: string[] = [];
+    await open(page, errors);
+    await page.goto(`${server.origin}/study#mock-1-1`);
+    await page.getByRole("button", { name: "시작하기" }).click();
+    await expect(page.getByRole("timer")).toBeVisible();
+    server.sql("update study_mocks set started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-9 minutes')");
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "시간이 다 됐어요" })).toBeVisible();
+    await page.getByRole("button", { name: "시간 넘겨 더 풀기" }).click();
+    await expect(page.getByRole("timer")).toHaveText("2분 넘김");
+    await page.getByRole("button", { name: /정답 다/ }).click();
+    await page.getByRole("button", { name: /^답안 보기/ }).click();
+    await page.getByRole("button", { name: "채점하기" }).click();
+    await expect(page.getByText("7문제 중 1개, 시간을 2분 넘김")).toBeVisible();
+    await expect(page.getByText("1교시는 과락이에요.")).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

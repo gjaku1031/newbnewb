@@ -79,6 +79,8 @@ export interface Part {
 }
 
 export interface Agenda {
+  /** 날마다의 몫과 그중 남은 수 */
+  days: (PlanDay & { left: number })[];
   /** 지난 날의 남은 것. 오래된 것부터 */
   late: Part[];
   /** 지난 날과 오늘 것 가운데 남은 것. 오래된 것부터 */
@@ -114,18 +116,18 @@ export function agenda({ plan, chapters, today }: Pick<Overview, "plan" | "chapt
   const all = sum(chapters, (c) => c.total[0]);
   const done = (round: number) => (round < plan.round ? all : round > plan.round ? 0 : all - sum(chapters, (c) => c.left));
   const days = schedule(chapters, plan.startedOn);
-  const parts = days
-    .map((d): Part => {
+  const every = days.map((d): Part => {
       if (d.round > 1) return { date: d.date, round: d.round, chapters: [], left: Math.max(0, d.to - Math.max(d.from, done(d.round))) };
       // 2회독이 시작됐으면 left는 2회독의 것이다
       const mine = plan.round > 1 ? [] : d.chapters.filter((c) => c.left);
       return { date: d.date, round: 1, chapters: mine, left: sum(mine, (c) => c.left) };
-    })
-    .filter((p) => p.left);
+    });
+  const parts = every.filter((p) => p.left);
   const due = parts.filter((p) => p.date <= today);
   const ahead = parts.find((p) => p.date > today);
   const left = sum(due, (p) => p.left);
   return {
+    days: days.map((d, i) => ({ ...d, left: every[i].left })),
     late: due.filter((p) => p.date < today),
     due,
     left,

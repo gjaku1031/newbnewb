@@ -57,6 +57,37 @@ export interface Overview {
   plan: Plan | null;
   /** 이어서 풀 묶음. 하나라도 푼 것만이고, 노트에서 본 한 문제 같은 것은 풀던 묶음을 밀어내지 않는다 */
   current: { id: string; pos: number; size: number } | null;
+  /** 시작한 모의고사 교시들. finished면 correct가 맞힌 수 */
+  mocks: { no: number; period: number; size: number; finished: boolean; correct: number | null }[];
+  hard: Hard;
+}
+
+/** 어려운 문제 마라톤. 칸의 값은 사이를 두고 맞힌 횟수 (0 아직, 1 한 번 맞힘, 2 완료) */
+export interface Hard {
+  /** 한 번이라도 틀리거나 모르거나 헷갈린 문제 수와 그중 완료한 수 */
+  all: number;
+  done: number;
+  /** 지금 판의 번호 (아직 없으면 0)와 칸들 */
+  board: number;
+  cells: number[];
+}
+
+/** 모의고사에서 고른 답: 몇 번째 문제(0부터) → 선택지의 원래 번호. 보낼 때 null이면 고른 것을 지운다 */
+export type Picks = Record<string, number | null>;
+export interface MockPart {
+  period: number;
+  ids: string[];
+  orders: number[][];
+  picks: Picks;
+  startedAt: string;
+  finishedAt: string | null;
+  /** 채점한 뒤에만. ids와 같은 순서 */
+  marks: { subject: number; chapter: number; answer: number }[] | null;
+}
+/** 모의고사 한 벌에서 시작한 교시들. now: 서버의 지금 (기기의 시계가 틀려도 남은 시간이 맞게) */
+export interface Mock {
+  now: string;
+  parts: MockPart[];
 }
 
 /**
@@ -125,7 +156,7 @@ export interface Session {
   orders: number[][];
   results: SessionResult[];
   /** 계획에서 연 묶음 */
-  step?: "review" | "chapter" | "mix" | null;
+  step?: "review" | "chapter" | "mix" | "marathon" | null;
 }
 
 export type Scope = { kind: "all" } | { kind: "subject"; subject: number } | { kind: "chapter"; subject: number; chapter: number };
@@ -137,6 +168,7 @@ export type StartRequest =
   | { from: "pick"; scope: Scope; freq: Freq; first: First; count: number }
   | { from: "due" }
   | { from: "plan"; step: PlanRequest }
+  | { from: "marathon" }
   | { from: "ids"; ids: string[] };
 
 export interface Answer {

@@ -7,8 +7,11 @@ import type { Role } from "@/lib/role";
 import { api, onConflict, reason, sendAnswers, useWaiting } from "./client";
 import { Home } from "./screens/Home";
 import { LastDayView } from "./screens/LastDay";
+import { MarathonView } from "./screens/Marathon";
+import { MockPeriod, MockView, MockWrong } from "./screens/Mock";
 import { NoteList, NoteView } from "./screens/Notes";
 import { Pick } from "./screens/Pick";
+import { PlanView } from "./screens/Plan";
 import { Logout } from "./Logout";
 import { go, jump, kindOf, restoreScroll, useTrail, watch } from "./nav";
 import { ChapterView, Progress } from "./screens/Progress";
@@ -160,6 +163,7 @@ function Screens({ who }: { who: Role }) {
 
   const place = /^(note|chapter)-(\d)-(\d+)$/.exec(hash);
   const chapter = place && overview.chapters.find((c) => c.subject === Number(place[2]) && c.no === Number(place[3]));
+  const mock = /^(mock|wrong)-([1-3])(?:-([1-3]))?$/.exec(hash);
   const bundle = /^(?:solve|result)-(.+)$/.exec(hash)?.[1];
   const opened = session?.id === bundle ? session : null;
   let tab: (typeof TABS)[number][0] | null;
@@ -179,6 +183,17 @@ function Screens({ who }: { who: Role }) {
   } else if (hash === "last") {
     tab = "home";
     body = <LastDayView />;
+  } else if (mock) {
+    const no = Number(mock[2]);
+    // 시험처럼 푸는 동안과 해설을 볼 때는 아래 메뉴가 없다
+    tab = mock[3] || mock[1] === "wrong" ? null : "home";
+    body = mock[1] === "wrong" ? <MockWrong no={no} /> : mock[3] ? <MockPeriod no={no} period={Number(mock[3])} /> : <MockView no={no} />;
+  } else if (hash === "marathon") {
+    tab = "home";
+    body = <MarathonView />;
+  } else if (hash === "plan") {
+    tab = "home";
+    body = <PlanView />;
   } else if (hash === "pick") {
     tab = "pick";
     body = <Pick />;

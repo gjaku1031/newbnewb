@@ -68,6 +68,15 @@ describe("날마다의 몫", () => {
     for (const d of others) expect(d.chapters.length).toBeGreaterThan(0);
   });
 
+  it("계획 보기: 날마다 남은 수를 더하면 세 회독에서 남은 수와 같다", () => {
+    for (const done of [0, sizes[0], sum(2) + 5, all + 70, all * 2 + 300, all * 3]) {
+      const a = at("2026-12-20", done);
+      expect(a.days.reduce((n, d) => n + d.left, 0)).toBe(all * 3 - done);
+      for (const d of a.days) expect(d.left).toBeLessThanOrEqual(d.to - d.from);
+      expect(a.days.filter((d) => d.left && d.date < "2026-12-20").map((d) => d.date)).toEqual(a.late.map((p) => p.date));
+    }
+  });
+
   it("몫은 푼 것과 노트에 따라 바뀌지 않는다", () => {
     const later = chapters.map((c, i) => ({ ...c, left: i % 3 ? 0 : c.left, hasNote: i % 2 === 0, seen: 5 }));
     expect(schedule(later, START).map((d) => [d.date, d.from, d.to, d.chapters.map((c) => `${c.subject}-${c.no}`)])).toEqual(days.map((d) => [d.date, d.from, d.to, d.chapters.map((c) => `${c.subject}-${c.no}`)]));

@@ -98,6 +98,8 @@ export function Solve({ session, sessionId, onChange }: { session: Session | nul
 }
 
 interface CardProps {
+  /** 이미 푼 답. 있으면 해설만 보여 준다 (모의고사에서 틀린 문제) */
+  given?: number;
   question: Question;
   order: number[];
   last: boolean;
@@ -106,13 +108,13 @@ interface CardProps {
   onNext: (result: Omit<SessionResult, "id">) => void;
 }
 
-function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
+export function Card({ question: q, order, last, given, at, onMark, onNext }: CardProps) {
   const { overview, who } = useStudy();
   const wide = useWide();
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(given ?? null);
   const [unsure, setUnsure] = useState(false);
   /** 정답을 확인한 뒤의 답 */
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(() => (given === undefined ? null : { ...at, who, id: "", questionId: q.id, picked: given, unsure: false, ms: 0 }));
   const [started] = useState(() => Date.now());
   const scroll = useRef<HTMLElement>(null);
   const explained = useRef<HTMLHeadingElement>(null);
@@ -243,7 +245,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
             </span>
             <div className="row marks">
               <StarButton on={q.favorite} onClick={() => mark({ favorite: !q.favorite })} />
-              {!unknown && (
+              {!unknown && given === undefined && (
                 <button type="button" className="chip" aria-pressed={unsure} onClick={toggleUnsure}>
                   <Icon as={Bookmark} size={18} />
                   헷갈려요
@@ -316,7 +318,7 @@ function Card({ question: q, order, last, at, onMark, onNext }: CardProps) {
               </div>
               {wide && <div className="exs">{explanation}</div>}
               <button type="button" className={primary} onClick={() => onNext(unknown ? { ok, unsure: false, unknown } : { ok, unsure })}>
-                {last ? "결과 보기" : "다음 문제"}
+                {last ? (given === undefined ? "결과 보기" : "다 봤어요") : "다음 문제"}
               </button>
             </>
           ) : (
@@ -340,7 +342,7 @@ export const StarButton = ({ on, onClick }: { on: boolean; onClick: () => void }
 );
 
 /** 문제의 보기. 책의 표는 |로 적혀 있다 */
-function Box({ text }: { text: string }) {
+export function Box({ text }: { text: string }) {
   const lines = text.split("\n").filter((l) => l.trim());
   const cells = lines.filter((l) => l.startsWith("|") && !/^\|[\s|:-]+$/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
   const words = lines.filter((l) => !l.startsWith("|"));

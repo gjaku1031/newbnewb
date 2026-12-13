@@ -4,11 +4,12 @@ import { kindOf, leave } from "../nav";
 import { useStudy } from "../StudyApp";
 import type { Question, Session } from "../types";
 import { Head, primary, secondary } from "../ui";
+import { MarathonNext } from "./Marathon";
 import { NextStep } from "./Plan";
 
 const SHOWN = 20;
 /** 들어온 화면마다 나가는 버튼의 글 */
-const BACK: Record<string, string> = { pick: "새로 고르기", saved: "즐겨찾기로 돌아가기", note: "노트로 돌아가기", chapter: "단원으로 돌아가기" };
+const BACK: Record<string, string> = { pick: "새로 고르기", saved: "즐겨찾기로 돌아가기", note: "노트로 돌아가기", chapter: "단원으로 돌아가기", marathon: "칸 보기" };
 
 export function Result({ session }: { session: Session }) {
   const { start, starting, trail, refresh } = useStudy();
@@ -39,8 +40,8 @@ export function Result({ session }: { session: Session }) {
         <div>
           <Head big over="끝났어요" title={`${results.length}문제 중 ${results.filter((r) => r.ok).length}개 맞음`} />
           <div className="grp">
-            {inPlan && <NextStep ready={counted} />}
-            {again.length > 0 && (
+            {session.step === "marathon" ? <MarathonNext ready={counted} /> : inPlan && <NextStep ready={counted} />}
+            {again.length > 0 && session.step !== "marathon" && (
               <button type="button" className={inPlan ? secondary : primary} disabled={starting} onClick={() => start({ from: "ids", ids: again.map((r) => r.id) })}>
                 이 문제만 다시 풀기
               </button>
