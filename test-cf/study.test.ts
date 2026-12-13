@@ -267,7 +267,7 @@ describe("정리 노트", () => {
     const memo = (line: string, text: string) => study.saveMemo(d1, ME, { subject: 1, chapter: 1, line, text });
     await memo("l1", "처음");
     await memo("l1", "고침");
-    expect(await study.loadNote(d1, ME, 1, 1)).toEqual({ note, memos: { l1: "고침" }, adds: [] });
+    expect(await study.loadNote(d1, ME, 1, 1)).toEqual({ title: "첫 과목 1장 첫 장", note, memos: { l1: "고침" }, adds: [] });
     expect((await study.loadNote(d1, "owner", 1, 1)).memos).toEqual({});
     await expect(memo("없는 줄", "글")).rejects.toMatchObject({ status: 404 });
     await memo("l1", "");

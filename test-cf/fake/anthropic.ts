@@ -57,6 +57,7 @@ export async function fakeAnthropic() {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
+    url,
     /** startServer의 args에 넣는다 */
     vars: (key = "sk-ant-fake-key") => ["--var", `ANTHROPIC_API_KEY:${key}`, "--var", `ANTHROPIC_BASE_URL:${url}`],
     set: (m: Mode) => void (mode = m),

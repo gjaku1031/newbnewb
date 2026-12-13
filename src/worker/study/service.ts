@@ -349,14 +349,15 @@ export async function favorites(db: D1Database, who: string): Promise<Favorite[]
 export async function loadNote(db: D1Database, who: string, subject: number, chapter: number): Promise<NotePage> {
   const row = await db
     .prepare(
-      `select body, (select json_group_object(line, text) from study_memos m where m.who = ?1 and m.subject = n.subject and m.chapter = n.chapter) memos,
+      `select body, (select s.title || ' ' || c.no || '장 ' || c.title from study_chapters c join study_subjects s on s.id = c.subject where c.subject = n.subject and c.no = n.chapter) title,
+         (select json_group_object(line, text) from study_memos m where m.who = ?1 and m.subject = n.subject and m.chapter = n.chapter) memos,
          ${addsOf("?1 and subject = n.subject and chapter = n.chapter")}
        from study_notes n where n.subject = ?2 and n.chapter = ?3`,
     )
     .bind(who, subject, chapter)
-    .first<{ body: string; memos: string; adds: string }>();
+    .first<{ body: string; title: string | null; memos: string; adds: string }>();
   if (!row) throw new HttpError(404, "아직 노트가 없어요");
-  return { note: JSON.parse(row.body), memos: JSON.parse(row.memos), adds: JSON.parse(row.adds) };
+  return { title: row.title ?? "", note: JSON.parse(row.body), memos: JSON.parse(row.memos), adds: JSON.parse(row.adds) };
 }
 
 /** 빈 글이면 지운다 */

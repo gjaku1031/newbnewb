@@ -1,11 +1,14 @@
-import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { it } from "vitest";
 import { softAuthenticator } from "./authenticator";
 import { fakeAnthropic } from "./fake/anthropic";
 import { seedBooks } from "./fake/books";
 import { client, startServer } from "./server";
 
-/** 말풍선 챗봇의 CPU (측정 방법과 한계는 cpu.measure.ts와 같다): npm run cf:build && MEASURE=chat npx vitest run --config vitest.cf.config.mts --silent=false */
+/** 말풍선 챗봇의 CPU (측정 방법과 한계는 cpu.measure.ts와 같다): npm run cf:build && MEASURE=chat npx vitest run --config vitest.cf.config.mts --silent=false. 몇 줄만 잴 때는 ONLY="노트|auth" */
 
 function workerdOf(state: string) {
   for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
@@ -19,12 +22,35 @@ function workerdOf(state: string) {
 const cpuNs = (pid: string) => readdirSync(`/proc/${pid}/task`).reduce((sum, t) => { try { return sum + Number(readFileSync(`/proc/${pid}/task/${t}/schedstat`, "utf8").split(" ")[0]); } catch { return sum; } }, 0);
 const pct = (list: number[], p: number) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))];
 
-it("챗봇 CPU", { timeout: 600_000 }, async () => {
+/**
+ * 본문을 받아 가짜 Claude의 답을 그대로 흘려보내기만 하는 Worker. 챗봇처럼 D1을 세 번 부른다(로그인, 노트 크기의 글, 횟수 적기).
+ * 로컬에서는 D1도 같은 프로세스에서 돌아 값이 커진다. 같은 크기의 질문에서 이 값을 뺀 것이 우리 코드의 몫이다
+ */
+async function idleWorker(upstream: string) {
+  const dir = mkdtempSync(join(tmpdir(), "newb-idle-"));
+  writeFileSync(join(dir, "w.js"), `export default { async fetch(r, env) { const body = await r.text(); if (!body) return new Response("ok"); await env.DB.prepare("select 1").first(); await env.DB.prepare("select ? x").bind("가나다라 ==마바== ".repeat(2800)).first(); await env.DB.prepare("create table if not exists t (n)").run(); const a = await fetch("${upstream}/v1/messages", { method: "POST", headers: { "content-type": "application/json" }, body }); return new Response(a.body); } };`);
+  const child = spawn("npx", ["wrangler", "dev", join(dir, "w.js"), "--port", "8897", "--compatibility-date", "2026-12-01", "--config", join(dir, "none.json"), "--persist-to", join(dir, "state")], { detached: true, stdio: "ignore", env: { ...process.env, CI: "1" } });
+  const stop = () => {
+    try { process.kill(-child.pid!, "SIGTERM"); } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  };
+  writeFileSync(join(dir, "none.json"), JSON.stringify({ name: "idle", d1_databases: [{ binding: "DB", database_name: "idle", database_id: "idle" }] }));
+  for (let i = 0; !(await fetch("http://localhost:8897").then((r) => r.ok, () => false)); i++) {
+    if (i > 400) { stop(); throw new Error("빈 Worker가 뜨지 않았어요"); }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  // wrangler는 workerd를 둘 띄운다(중계, 실행). D1 파일을 연 쪽이 실행하는 것이다
+  await fetch("http://localhost:8897", { method: "POST", body: JSON.stringify({ messages: [] }) }).then((r) => r.text());
+  const pid = workerdOf(dir);
+  return { pid, stop };
+}
+
+it("챗봇 CPU", { timeout: 3_600_000 }, async () => {
   const claude = await fakeAnthropic();
   const rows: Record<string, string | number>[] = [];
   const firsts: number[] = [];
   const seconds: number[] = [];
-  for (let round = 0; round < 5; round++) {
+  for (let round = process.env.ONLY ? 4 : 0; round < 5; round++) {
     const server = await startServer(8881, { args: claude.vars() });
     const pid = workerdOf(server.state);
     const c = client(server.origin);
@@ -32,10 +58,10 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
     const invite = server.invite();
     const { challengeId, options } = (await c.call("/api/auth/register/start", { invite })).data.data;
     await c.call("/api/auth/register/finish", { challengeId, response: device.register(options.challenge), invite });
-    const timed = async (fn: () => Promise<unknown>) => {
-      const before = cpuNs(pid);
+    const timed = async (fn: () => Promise<unknown>, of = pid) => {
+      const before = cpuNs(of);
       await fn();
-      return (cpuNs(pid) - before) / 1e6;
+      return (cpuNs(of) - before) / 1e6;
     };
     const chat = (messages: object[], problem?: object, steps?: object[], note?: object) => async () => {
       const { status } = await c.call("/api/chat", { messages, problem, note, steps });
@@ -46,14 +72,17 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
     firsts.push(await timed(chat(short)));
     seconds.push(await timed(chat(short)));
     if (round === 4) {
-      const run = async (name: string, fn: () => Promise<unknown>) => {
+      const run = async (name: string, fn: () => Promise<unknown>, of = pid) => {
+        if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
         const list: number[] = [];
         for (let i = 0; i < 90; i++) {
           if (i % 40 === 0) server.sql("delete from scheduled_runs");
-          const ms = await timed(fn);
+          const ms = await timed(fn, of);
           if (i >= 30) list.push(ms);
         }
         rows.push({ 요청: name, 중앙: +pct(list, 0.5).toFixed(1), "95%": +pct(list, 0.95).toFixed(1) });
+        // 서버가 바빠 도중에 끊겨도 잰 것은 남게
+        console.log(JSON.stringify(rows.at(-1)));
       };
       await run("정적 화면 /tasks (로컬 실행기 몫)", () => c.call("/tasks"));
       await run("auth/me", () => c.call("/api/auth/me"));
@@ -72,6 +101,15 @@ it("챗봇 CPU", { timeout: 600_000 }, async () => {
       const note = { subject: 1, chapter: 1, line: "l5" };
       const talk = (sentence: string, chars: number) => Array.from({ length: 101 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: sentence.repeat(Math.ceil(chars / 101 / sentence.length)) }));
       const korean = "사회복지사는 개인과 가족, 집단과 지역사회를 돕는다.\n";
+      const idle = await idleWorker(claude.url);
+      const pass = (messages: object[]) => async () => {
+        const res = await fetch("http://localhost:8897", { method: "POST", headers: { Connection: "close" }, body: JSON.stringify({ stream: true, messages }) });
+        if (!res.ok) throw new Error(`${res.status}`);
+        await res.text();
+      };
+      await run("빈 Worker: 짧은 질문", pass(short), idle.pid);
+      await run("빈 Worker: 한국어 11만 자", pass(talk(korean, 110_000)), idle.pid);
+      idle.stop();
       await run("챗봇: 짧은 질문, 짧은 답", chat(short));
       await run("챗봇: 짧은 질문 + 문제", chat(short, problem));
       await run("챗봇: 짧은 질문 + 가장 큰 노트와 더한 설명 50개", chat(short, undefined, undefined, note));
