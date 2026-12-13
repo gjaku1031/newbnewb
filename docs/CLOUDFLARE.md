@@ -78,7 +78,7 @@ npm run cf:invite -- --role study   # 공부만. 권한이나 가운데 -- 를 �
 npm run cf:invite -- --role owner   # 주인
 ```
 
-**마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`, `0003_study`, `0004_jobs`까지 있다. 다음 번호는 `0005`.
+**마이그레이션** — 지금 `0000_init`, `0001_source_texts`, `0002_passkey_roles`, `0003_study`, `0004_jobs`, `0005_books`까지 있다. 다음 번호는 `0006`.
 
 - 손으로 번호를 붙이지 않고 `npm run cf:generate -- --name <이름>`로 만든다 → `npm run cf:migrate`(로컬).
 - 다른 브랜치에서 다른 번호로 이미 만들었다면, 합친 뒤 그 SQL과 `meta/`의 스냅샷을 지우고 `_journal.json`을 이쪽 것으로 되돌린 다음 다시 만든다 (번호만 바꾸면 스냅샷의 앞뒤가 안 맞는다). 이미 실제 D1에 적용한 파일은 고치거나 이름을 바꾸지 않는다.
@@ -108,6 +108,15 @@ newb와 공부 화면 오른쪽 아래의 동그란 버튼. owner와 study 모�
 - 모델은 `claude-opus-5-5`, effort low. 안전 검사가 거절하면 서버 쪽 fallbacks `"default"`가 다른 모델로 이어 답한다.
 - 로컬에서 써 보기: 키를 명령에 적지 않고 환경 변수로 넘긴다. `CLOUDFLARE_INCLUDE_PROCESS_ENV=true node --env-file=<키 파일> node_modules/wrangler/bin/wrangler.js dev --port 8787 --infer-origin-from-routes=false --var APP_ORIGIN:http://localhost:8787`
 - CPU 재기: `npm run cf:build && MEASURE=chat npx vitest run --config vitest.cf.config.mts --silent=false`
+
+## 챗봇이 찾아보는 책
+
+이론 책의 글을 D1에 두고 챗봇이 필요한 쪽만 찾아 읽게 한다. 사람이 보는 화면과 주소는 없다. 찾기 `src/worker/books/search.ts`, 자르는 규칙 `words.ts`, 넣는 도구 `tools/study/build-books.mjs`(쓰는 법은 파일 머리말).
+
+- 책 이름과 글은 저장소에 넣지 않는다. 찾은 글을 그대로 돌려주는 주소도 만들지 않는다.
+- 글을 두 글자씩 잘라 FTS5 표 `book_search`에 넣는다. 그래서 조사가 붙은 말과 두 글자 말이 찾아진다. **자르는 규칙(`pieces`, `joinedPieces`)을 바꾸면 책을 다시 만들어 넣어야 한다.** 물은 말을 푸는 `matchQuery`만 바꿀 때는 다시 넣지 않아도 된다.
+- 점수 계산은 D1이 하므로 Worker CPU로 치지 않는다.
+- FTS5 같은 가상 표가 있으면 `wrangler d1 export`(DB 통째)가 되지 않는다. 필요하면 `drop table book_search` → export → `0005_books.sql`의 그 문장으로 다시 만들고 책 SQL을 다시 넣는다. time-travel은 그대로 된다.
 
 ## 올리는 순서
 
