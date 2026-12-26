@@ -11,6 +11,7 @@ import { get } from "@/lib/api";
  * - 처음 값은 서버가 렌더할 때 내려준 스냅샷 (WorkspaceProvider가 seed)
  * - 바꿀 때는 화면을 먼저 바꾸고(낙관적 업데이트) 서버 액션으로 저장한다
  * - 저장이 실패하면 서버 값으로 다시 불러와 되돌리고 오류를 띄운다
+ * - 다른 기기에서 바뀌면 서버가 알려 주고(live.ts), 그때 다시 불러온다
  * - 서버에서 처리 중인 일(위키 검토·메모 처리)이 있으면 끝났는지 주기적으로 묻고, 달라졌을 때만 다시 불러온다
  */
 
@@ -57,6 +58,19 @@ export function useWorkspace<T>(select: (s: WorkspaceSnapshot) => T): T {
     () => select(initial),
   );
 }
+
+const NO_WIKI: WorkspaceSnapshot["wiki"] = { pages: [], sources: [], comments: [] };
+/** 위키. 채팅은 작업공간 바깥에 있어, 아직 받기 전이면 비어 있는 것으로 본다 */
+export function useWiki(): WorkspaceSnapshot["wiki"] {
+  const initial = useContext(SnapshotContext);
+  return useSyncExternalStore(
+    subscribe,
+    () => (state ?? initial)?.wiki ?? NO_WIKI,
+    () => initial?.wiki ?? NO_WIKI,
+  );
+}
+/** 작업공간을 처음 받았다. 바깥에 있는 채팅도 다시 그리게 한다 */
+export const seeded = () => emit();
 
 /* ───────── 바꾸기 ───────── */
 
@@ -109,6 +123,12 @@ export function refresh(): Promise<boolean> {
   return inFlight;
 }
 
+/** 다른 화면에서 바뀌었다. 지금 받고 있는 것은 그 변경 전일 수 있어 한 번 더 받는다 */
+export function changedElsewhere() {
+  if (inFlight) refreshQueued = true;
+  else void refresh();
+}
+
 async function load(): Promise<boolean> {
   refreshQueued = false;
   const seqAtStart = changeSeq;
@@ -135,9 +155,9 @@ async function load(): Promise<boolean> {
 
 /** 서버에서 아직 처리 중인 일의 id */
 const serverWork = (s: WorkspaceSnapshot) => [
-  ...s.wiki.revisions.filter((r) => r.status === "reviewing").map((r) => r.id),
   ...s.memos.filter((m) => m.status === "processing").map((m) => m.id),
   ...s.wiki.sources.filter((src) => src.wiki?.status === "processing").map((src) => src.id),
+  ...(s.kakao.reading ? ["newb.kakao"] : []),
 ];
 
 /**

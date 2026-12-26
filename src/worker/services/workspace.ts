@@ -11,7 +11,6 @@ import { NO_RUNNER, RUNNER_QUERY } from "../jobs/queue";
  * 목록 전체가 아니라 줄마다 만드는 것은 D1의 값 하나가 2MB를 넘을 수 없어서다.
  *
  * 모든 문장을 한 batch로 읽어 왕복이 한 번이고, 모든 표가 같은 순간의 값이다.
- * 변경 이력의 전문은 크기가 계속 늘어 여기에 넣지 않는다 (loadHistory).
  * 사람 이름·내부 메모·자료 제공자·원본 글자는 여기서 고르지 않는다 (서버 전용).
  */
 
@@ -26,31 +25,26 @@ const object = (fields: Record<string, string>) =>
 
 const rows = (fields: Record<string, string>, from: string) => `select ${object(fields)} as j from ${from}`;
 
-const REVISION = { id: "id", slug: "slug", version: "version", at: dt("at"), status: "status", message: "message", conflicts: "json(conflicts)" };
-
 const LISTS = {
-  items: rows(
+  // 시작과 끝의 null('모름')도 뜻이 있어 빼지 않는다
+  items: `select json_set(${object(
     {
-      id: "id", title: "title", kind: "kind", start: dt("start_at"), end: dt("end_at"), allDay: "iif(all_day, json('true'), null)",
-      due: "due", priority: "priority", status: "status",
+      id: "id", title: "title", kind: "kind", allDay: "iif(all_day, json('true'), null)",
+      priority: "priority", status: "status", points: "points", doneOn: "done_on", starred: "iif(starred, json('true'), null)",
       tags: list("tag_id", "item_tags where item_id = items.id"),
       subItems: list(`json_object('id', id, 'title', title, 'done', ${bool("done")})`, "item_sub_items where item_id = items.id"),
       from: "from_text", description: "description", location: "location",
       wikiRefs: list("slug", "item_wiki_refs where item_id = items.id"),
-      waitingFor: "waiting_for", brief: "brief", createdAt: "created_on",
+      guide: "json(guide)", createdAt: "created_on",
     },
-    "items order by created_on, id",
-  ),
+  )}, '$.start', ${dt("start_at")}, '$.end', ${dt("end_at")}) as j from items order by created_on, id`,
   tags: rows({ id: "id", label: "label", color: "color" }, "tags order by sort, id"),
   pages: rows(
     {
       slug: "slug", title: "title", category: "category", summary: "summary", body: "body",
       sourceIds: list("source_id", "wiki_page_sources where slug = wiki_pages.slug"),
       links: list("to_slug", "wiki_links where from_slug = wiki_pages.slug"),
-      updatedAt: "updated_on", createdAt: "created_on",
-      review: "json_object('nextReview', next_review, 'intervalDays', interval_days, 'reviewCount', review_count)",
-      issues: "iif(json_array_length(issues) > 0, json(issues), null)",
-      historyAt: "(select max(updated_at) from wiki_revisions r where r.slug = wiki_pages.slug)",
+      starred: "iif(starred, json('true'), null)", updatedAt: "updated_on", createdAt: "created_on",
     },
     "wiki_pages order by created_on, slug",
   ),
@@ -61,57 +55,50 @@ const LISTS = {
     },
     "sources order by added_on, created_at",
   ),
-  revisions: rows(
-    {
-      ...REVISION, after: "json_object('title', after ->> 'title')",
-    },
-    `wiki_revisions where status in ('reviewing', 'pending')
-      or id in (select a.value ->> 'revisionId' from memos, json_each(memos.result, '$.actions') a)
-    order by slug, version`,
-  ),
   // anchor는 null(문서 전체에 단 주석)도 뜻이 있어 빼지 않는다
-  comments: `select json_set(${object({ id: "id", slug: "slug", text: "text", at: dt("at"), status: "status", revisionId: "revision_id", note: "note" })}, '$.anchor', json(coalesce(anchor, 'null'))) as j
+  comments: `select json_set(${object({ id: "id", slug: "slug", text: "text", at: dt("at"), status: "status" })}, '$.anchor', json(coalesce(anchor, 'null'))) as j
     from wiki_comments order by at`,
   memos: rows({ id: "id", text: "text", createdAt: dt("at"), status: "status", result: "json(result)" }, "memos order by at desc, created_at desc"),
-  questions: rows(
+  notes: rows({ id: "id", text: "text", at: "created_on", claude: "iif(claude, json('true'), null)", by: "by_role", quote: "quote" }, "notes order by sort, id"),
+  // 고르지 않은 것은 모두, 지난 것은 최근 100개까지
+  // object()는 안쪽의 null까지 지운다. 제안의 null은 '날짜 모름'이라 따로 넣는다
+  alerts: `select json_set(${object({
+    id: "id", state: "state", seen: "iif(seen, json('true'), null)", quote: "quote", by: "by_role", room: "room", saidAt: dt("said_at"), itemId: "item_id", slug: "slug",
+  })}, '$.proposal', json(proposal)) as j
+    from alerts where state = 'new' or id in (select id from alerts order by said_at desc limit 100) order by said_at desc, id desc`,
+  rooms: rows(
     {
-      id: "id", askedAt: dt("asked_at"), question: "question", verdict: "verdict", confidence: "confidence", rationale: "rationale", answer: "answer",
-      citations: "json(citations)", missing: "json(missing)", status: "status", itemId: "item_id", feedback: "feedback", modelId: "model_id",
+      id: "id", name: "name", detail: "detail", registered: "iif(registered, json('true'), null)", readDaily: "iif(read_daily, json('true'), null)",
+      missing: "iif(missing, json('true'), null)", fresh: "iif(fresh, json('true'), null)",
     },
-    "questions order by asked_at desc",
+    "rooms order by name, id",
   ),
-  cautions: rows(
+  reports: rows(
     {
-      id: "id", point: "point", wrong: "wrong", by: "by_role",
-      source: "json_object('kind', source_kind, 'id', nullif(source_id, ''))",
-      wikiRefs: list("slug", "caution_wiki where caution_id = cautions.id"),
-      tags: list("tag_id", "caution_tags where caution_id = cautions.id"),
-      createdAt: "created_on", review: "json_object('nextReview', next_review, 'intervalDays', interval_days)",
-      archived: "iif(archived, json('true'), null)",
+      id: "id", text: "text", at: dt("at"),
+      rooms: `(select json_group_array(json_patch('{}', json_object('id', room_id, 'name', room_name, 'error', error,
+        'state', iif(state = 'sending' and updated_at < strftime('%Y-%m-%d %H:%M:%f', 'now', '-180 seconds'), 'unknown', state))) order by sort) from report_sends where report_id = reports.id)`,
     },
-    "cautions order by created_on desc, created_at desc",
+    "reports order by at desc, created_at desc limit 50",
   ),
 };
 
 /** 한 줄이거나 없는 것 (없으면 null) */
 const ONES = {
-  morning: "select payload as j from briefings where kind = 'morning' order by date desc limit 1",
-  evening: "select payload as j from briefings where kind = 'evening' order by date desc limit 1",
-  reschedule: rows({ id: "id", createdAt: dt("at"), summary: "summary", items: "json(items)", appliedAt: dt("applied_at") }, "reschedule_proposals order by at desc limit 1"),
   runner: RUNNER_QUERY,
-  settings: rows({ morningTime: "morning_time", days: "json(days)" }, "user_settings where id = 1"),
-  mcp: `select json_object('connections', count(distinct t.grant_id), 'lastUsedAt', max(t.last_used_at)) as j
-    from oauth_tokens t join oauth_clients c on c.id = t.client_id where t.expires_at > strftime('%Y-%m-%d %H:%M:%f', 'now')`,
+  settings: rows({ readTime: "morning_time" }, "user_settings where id = 1"),
+  kakao: `select json_patch('{}', json_object('syncedAt', ${dt("synced_at")}, 'readAt', ${dt("read_at")}, 'readCount', read_count, 'readError', read_error,
+    'reading', ${bool("exists(select 1 from jobs where kind = 'newb.kakao' and status in ('queued', 'running'))")})) as j from kakao_state where id = 1`,
 };
 
-export const DEFAULT_SETTINGS: WorkspaceSnapshot["settings"] = { morningTime: "08:00", days: [1, 2, 3, 4, 5] };
+export const DEFAULT_SETTINGS: WorkspaceSnapshot["settings"] = { readTime: "08:00" };
 
 export const WORKSPACE_QUERIES = [...Object.values(LISTS), ...Object.values(ONES)];
 const listNames = Object.keys(LISTS) as (keyof typeof LISTS)[];
 const oneNames = Object.keys(ONES) as (keyof typeof ONES)[];
 
 /** WorkspaceSnapshot 모양의 JSON 글자 */
-export async function loadWorkspace(d1: D1Database, claude: boolean): Promise<string> {
+export async function loadWorkspace(d1: D1Database): Promise<string> {
   const version = Date.now();
   const results = await d1.batch<{ j: string }>(WORKSPACE_QUERIES.map((q) => d1.prepare(q)));
   const lists = {} as Record<keyof typeof LISTS, string>;
@@ -124,35 +111,23 @@ export async function loadWorkspace(d1: D1Database, claude: boolean): Promise<st
     now: JSON.stringify(seoulNow()),
     items: lists.items,
     tags: lists.tags,
-    wiki: `{"pages":${lists.pages},"sources":${lists.sources},"revisions":${lists.revisions},"comments":${lists.comments}}`,
+    wiki: `{"pages":${lists.pages},"sources":${lists.sources},"comments":${lists.comments}}`,
     memos: lists.memos,
-    questions: lists.questions,
-    cautions: lists.cautions,
-    briefing: `{"morning":${one.morning ?? null},"evening":${one.evening ?? null}}`,
-    reschedule: one.reschedule ?? "null",
-    claude: String(claude),
+    notes: lists.notes,
+    alerts: lists.alerts,
+    rooms: lists.rooms,
+    reports: lists.reports,
+    kakao: one.kakao ?? '{"reading":false}',
     runner: one.runner ?? JSON.stringify(NO_RUNNER),
-    mcp: one.mcp!,
     settings: one.settings ?? JSON.stringify(DEFAULT_SETTINGS),
   };
   return `{${Object.entries(parts).map(([k, v]) => `"${k}":${v}`).join(",")}}`;
 }
 
-const HISTORY = rows(
-  { ...REVISION, author: "author", before: "json(before)", after: "json(after)", commentIds: "json(comment_ids)", edits: "json(edits)" },
-  "wiki_revisions where slug = ? order by version",
-);
-
-/** 문서 하나의 변경 이력 전문 (GET /api/wiki/<slug>/revisions) — Revision[] 모양의 JSON 글자 */
-export async function loadHistory(d1: D1Database, slug: string): Promise<string> {
-  const { results } = await d1.prepare(HISTORY).bind(slug).all<{ j: string }>();
-  return `[${results.map((r) => r.j).join(",")}]`;
-}
-
 const WORK = `select json_group_array(id) as j from (
-  select id from wiki_revisions where status = 'reviewing' union all
   select id from memos where status = 'processing' union all
-  select id from sources where wiki_status = 'processing')`;
+  select id from sources where wiki_status = 'processing' union all
+  select kind from jobs where kind = 'newb.kakao' and status in ('queued', 'running'))`;
 
 /** 처리 중인 일의 id 목록 (GET /api/work) — 화면이 1.5초마다 묻고, 달라졌을 때만 작업공간을 다시 받는다 */
 export const loadWork = async (d1: D1Database) => (await d1.prepare(WORK).first<string>("j"))!;

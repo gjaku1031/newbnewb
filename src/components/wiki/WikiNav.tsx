@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, House, List, Search, ShieldAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, House, List, Search } from "lucide-react";
 import { Sheet } from "@/components/Sheet";
-import { Button, fieldClass, Pill } from "@/components/ui";
-import { isDue, useCautions } from "@/lib/cautionStore";
-import { navData } from "./structure";
-import { pendingRevisions, useWiki } from "./store";
+import { Button, fieldClass } from "@/components/ui";
+import { navData, REFERENCE } from "./structure";
+import { useWiki } from "./store";
 
 export function WikiSearch({ value, onChange, className }: { value: string; onChange: (value: string) => void; className?: string }) {
   return (
@@ -26,8 +25,6 @@ function NavTree({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const current = pathname.startsWith("/wiki/") ? decodeURIComponent(pathname.slice(6)) : null;
   const wiki = useWiki();
-  const dueCautions = useCautions().filter(isDue).length;
-  const pending = new Set(pendingRevisions(wiki).map((r) => r.slug));
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<Set<string>>(new Set());
 
@@ -46,14 +43,9 @@ function NavTree({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="위키 목차">
       <WikiSearch value={query} onChange={setQuery} className="mb-2.5" />
-      <Link href="/wiki" onClick={onNavigate} aria-current={pathname === "/wiki" ? "page" : undefined} className={row}>
+      <Link href="/wiki" onClick={onNavigate} aria-current={pathname === "/wiki" ? "page" : undefined} className={`${row} mb-2.5`}>
         <House aria-hidden className="size-5 shrink-0" strokeWidth={1.6} />
         위키 홈
-      </Link>
-      <Link href="/wiki/cautions" onClick={onNavigate} aria-current={pathname === "/wiki/cautions" ? "page" : undefined} className={`${row} mb-2.5`}>
-        <ShieldAlert aria-hidden className="size-5 shrink-0" strokeWidth={1.6} />
-        <span className="flex-1">주의할 점</span>
-        {dueCautions > 0 && <Pill tone="accent">{dueCautions}</Pill>}
       </Link>
 
       {chapters.length === 0 && q && <p className="p-2.5 text-[15px] text-muted">찾는 페이지가 없어요</p>}
@@ -61,9 +53,9 @@ function NavTree({ onNavigate }: { onNavigate?: () => void }) {
         const open = !!q || c.pages.some((p) => p.slug === current) || !closed.has(c.category);
         const Chevron = open ? ChevronDown : ChevronRight;
         return (
-          <div key={c.category}>
+          <div key={c.category} className={c.category === REFERENCE ? "mt-4 border-t border-line pt-4" : undefined}>
             <button type="button" onClick={() => toggle(c.category)} aria-expanded={open} className={`${row} font-semibold`}>
-              <span className="text-muted tabular">{c.no}</span>
+              {c.category !== REFERENCE && <span className="text-muted tabular">{c.no}</span>}
               <span className="flex-1">{c.category}</span>
               <Chevron aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.6} />
             </button>
@@ -72,8 +64,7 @@ function NavTree({ onNavigate }: { onNavigate?: () => void }) {
                 {c.pages.map((p) => (
                   <li key={p.slug}>
                     <Link href={`/wiki/${p.slug}`} onClick={onNavigate} aria-current={p.slug === current ? "page" : undefined} className={`${row} leading-snug`}>
-                      <span className="min-w-0 flex-1">{p.title}</span>
-                      {pending.has(p.slug) ? <Pill tone="accent">확인</Pill> : p.hasIssue && <Pill tone="warn">점검</Pill>}
+                      {p.title}
                     </Link>
                   </li>
                 ))}

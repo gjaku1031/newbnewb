@@ -1,12 +1,15 @@
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { MissingItem, QuestionRecord, RescheduleItem, SourceWikiResult, SourceWikiStatus, WikiPage } from "@/lib/types";
-import type { Conflict, EditNote, PageContent, WikiComment } from "@/lib/wikiTypes";
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { ItemStatus, MissingItem, Points, Priority, QuestionRecord, SourceWikiResult, SourceWikiStatus } from "@/lib/types";
+import type { WikiComment } from "@/lib/wikiTypes";
 import type { MemoResult, MemoStatus } from "@/lib/memoTypes";
+import type { StoredGuide } from "@/lib/guide";
+import type { Alert, Proposal, SendState } from "@/lib/kakaoTypes";
 import type { Role } from "@/lib/role";
+import type { LogState, PartState } from "@/lib/workLog";
 import { NOW } from "./time";
 
 /*
- * D1(SQLite) 스키마 — 예전 MySQL 스키마(src/server/db/schema.ts)와 표·칸 이름이 같다.
+ * D1(SQLite) 스키마 — 표를 고치면 npm run cf:generate로 마이그레이션을 만든다.
  *
  * 날짜·시간 규칙 (SQLite에는 날짜 형이 없어 모두 글자로 저장, 모양은 MySQL에서 읽던 값과 같다)
  * - 화면 시간은 한국 시간 벽시계 값 "YYYY-MM-DD HH:mm:ss"
@@ -40,19 +43,21 @@ export const items = sqliteTable(
     startAt: text("start_at"),
     endAt: text("end_at"),
     allDay: integer("all_day", { mode: "boolean" }).notNull().default(false),
-    due: text("due"),
-    priority: text("priority"),
-    status: text("status"),
+    priority: text("priority").$type<Priority>(),
+    status: text("status").$type<ItemStatus>(),
+    points: integer("points").$type<Points>(),
+    /** 완료로 바꾼 날 */
+    doneOn: text("done_on"),
+    starred: integer("starred", { mode: "boolean" }).notNull().default(false),
     fromText: text("from_text"),
     description: text("description"),
     location: text("location"),
-    waitingFor: text("waiting_for"),
-    brief: text("brief"),
+    guide: text("guide", { mode: "json" }).$type<StoredGuide>(),
     createdOn: text("created_on").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("items_start_idx").on(t.startAt), index("items_due_idx").on(t.due)],
+  (t) => [index("items_start_idx").on(t.startAt), index("items_end_idx").on(t.endAt)],
 );
 
 export const itemSubItems = sqliteTable(
@@ -146,10 +151,8 @@ export const wikiPages = sqliteTable("wiki_pages", {
   body: text("body").notNull(),
   createdOn: text("created_on").notNull(),
   updatedOn: text("updated_on").notNull(),
-  nextReview: text("next_review").notNull(),
-  intervalDays: integer("interval_days").notNull(),
-  reviewCount: integer("review_count").notNull().default(0),
-  issues: text("issues", { mode: "json" }).$type<NonNullable<WikiPage["issues"]>>(),
+  /** 즐겨찾기 */
+  starred: integer("starred", { mode: "boolean" }).notNull().default(false),
   /** 서버 전용: 인용 출처 같은 내부 메모 (화면에는 보내지 않음) */
   internalNotes: text("internal_notes", { mode: "json" }).$type<string[]>(),
   updatedAt: updatedAt(),
@@ -182,30 +185,6 @@ export const wikiLinks = sqliteTable(
   (t) => [primaryKey({ columns: [t.fromSlug, t.toSlug] })],
 );
 
-/** 위키 변경 요청 = 커밋 하나 */
-export const wikiRevisions = sqliteTable(
-  "wiki_revisions",
-  {
-    id: text("id").primaryKey(),
-    slug: text("slug")
-      .notNull()
-      .references(() => wikiPages.slug, { onDelete: "cascade" }),
-    version: integer("version").notNull(),
-    at: text("at").notNull(),
-    author: text("author").$type<"me" | "claude">().notNull(),
-    status: text("status").$type<"reviewing" | "pending" | "applied" | "cancelled">().notNull(),
-    message: text("message").notNull(),
-    before: text("before", { mode: "json" }).$type<PageContent>().notNull(),
-    after: text("after", { mode: "json" }).$type<PageContent>().notNull(),
-    conflicts: text("conflicts", { mode: "json" }).$type<Conflict[]>().notNull(),
-    commentIds: text("comment_ids", { mode: "json" }).$type<string[]>(),
-    edits: text("edits", { mode: "json" }).$type<EditNote[]>(),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [uniqueIndex("wiki_revisions_slug_version").on(t.slug, t.version), index("wiki_revisions_status_idx").on(t.status)],
-);
-
 export const wikiComments = sqliteTable("wiki_comments", {
   id: text("id").primaryKey(),
   slug: text("slug")
@@ -215,60 +194,10 @@ export const wikiComments = sqliteTable("wiki_comments", {
   text: text("text").notNull(),
   at: text("at").notNull(),
   status: text("status").$type<WikiComment["status"]>().notNull(),
-  revisionId: text("revision_id").references(() => wikiRevisions.id, { onDelete: "set null" }),
   note: text("note"),
 });
 
-/* ───────── 주의할 점 (실수·지적 노트) ───────── */
-
-export const cautions = sqliteTable("cautions", {
-  id: text("id").primaryKey(),
-  /** 주의할 점 한 줄 (맞는 방법 중심) */
-  point: text("point").notNull(),
-  /** 무엇이 문제였는지 */
-  wrong: text("wrong"),
-  /** 지적한 사람의 직책만 (이름은 남기지 않음) */
-  byRole: text("by_role"),
-  sourceKind: text("source_kind").$type<"memo" | "question" | "wiki" | "manual">().notNull(),
-  sourceId: text("source_id"),
-  createdOn: text("created_on").notNull(),
-  nextReview: text("next_review").notNull(),
-  intervalDays: integer("interval_days").notNull(),
-  /** 충분히 익혀서 더는 알려주지 않음 */
-  archived: integer("archived", { mode: "boolean" }).notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
-
-export const cautionWiki = sqliteTable(
-  "caution_wiki",
-  {
-    cautionId: text("caution_id")
-      .notNull()
-      .references(() => cautions.id, { onDelete: "cascade" }),
-    slug: text("slug")
-      .notNull()
-      .references(() => wikiPages.slug, { onDelete: "cascade" }),
-    sort: integer("sort").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.cautionId, t.slug] })],
-);
-
-export const cautionTags = sqliteTable(
-  "caution_tags",
-  {
-    cautionId: text("caution_id")
-      .notNull()
-      .references(() => cautions.id, { onDelete: "cascade" }),
-    tagId: text("tag_id")
-      .notNull()
-      .references(() => tags.id, { onDelete: "cascade" }),
-    sort: integer("sort").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.cautionId, t.tagId] })],
-);
-
-/* ───────── 메모 · 질문 · 재배치 · 브리핑 ───────── */
+/* ───────── 메모 · 질문 ───────── */
 
 export const memos = sqliteTable("memos", {
   id: text("id").primaryKey(),
@@ -296,25 +225,130 @@ export const questions = sqliteTable("questions", {
   modelId: text("model_id").notNull(),
 });
 
-export const rescheduleProposals = sqliteTable("reschedule_proposals", {
+/* ───────── 노트 · 카톡 알림 · 채팅방 · 보고 ───────── */
+
+/** 업무 화면 맨 위의 한 줄들. sort가 작은 것이 위 */
+export const notes = sqliteTable("notes", {
   id: text("id").primaryKey(),
-  at: text("at").notNull(),
-  summary: text("summary").notNull(),
-  items: text("items", { mode: "json" }).$type<RescheduleItem[]>().notNull(),
-  appliedAt: text("applied_at"),
+  text: text("text").notNull(),
+  createdOn: text("created_on").notNull(),
+  claude: integer("claude", { mode: "boolean" }).notNull().default(false),
+  byRole: text("by_role"),
+  quote: text("quote"),
+  sort: integer("sort").notNull(),
 });
 
-/** 아침·저녁 브리핑 (하루 한 번 생성, 내용은 JSON) */
-export const briefings = sqliteTable(
-  "briefings",
+/** 쓸 수 있는 카톡 방. Beeper에서 가져온 것을 모두 두고, 등록한 방에만 보내고 읽는다 */
+export const rooms = sqliteTable("rooms", {
+  /** Beeper의 방 번호 — 이름은 바뀔 수 있다 */
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  detail: text("detail").notNull(),
+  registered: integer("registered", { mode: "boolean" }).notNull().default(false),
+  readDaily: integer("read_daily", { mode: "boolean" }).notNull().default(false),
+  missing: integer("missing", { mode: "boolean" }).notNull().default(false),
+  fresh: integer("fresh", { mode: "boolean" }).notNull().default(false),
+  /** 여기까지 읽었다 (Beeper 글의 순서값) */
+  readTo: text("read_to"),
+});
+
+/** 카톡에서 읽은 것. 원문은 여기에 쓰인 줄만 남긴다 */
+export const alerts = sqliteTable(
+  "alerts",
   {
-    kind: text("kind").$type<"morning" | "evening">().notNull(),
-    date: text("date").notNull(),
-    generatedAt: text("generated_at").notNull(),
-    payload: text("payload", { mode: "json" }).notNull(),
+    id: text("id").primaryKey(),
+    /** 같은 글로 두 번 만들지 않게: 글 번호 + 종류 + 순서 */
+    source: text("source").notNull().unique(),
+    proposal: text("proposal", { mode: "json" }).$type<Proposal>().notNull(),
+    state: text("state").$type<Alert["state"]>().notNull().default("new"),
+    seen: integer("seen", { mode: "boolean" }).notNull().default(false),
+    quote: text("quote").notNull(),
+    byRole: text("by_role").notNull(),
+    room: text("room").notNull(),
+    saidAt: text("said_at").notNull(),
+    itemId: text("item_id"),
+    slug: text("slug"),
+    createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.kind, t.date] })],
+  (t) => [index("alerts_said_idx").on(t.saidAt)],
 );
+
+/** 카톡으로 보낸 말 */
+export const reports = sqliteTable("reports", {
+  id: text("id").primaryKey(),
+  text: text("text").notNull(),
+  at: text("at").notNull(),
+  createdAt: createdAt(),
+});
+
+/** 방마다의 결과. 보내기 전에 줄을 먼저 만들어, 같은 보고가 같은 방에 두 번 나가지 않게 한다 */
+export const reportSends = sqliteTable(
+  "report_sends",
+  {
+    reportId: text("report_id")
+      .notNull()
+      .references(() => reports.id, { onDelete: "cascade" }),
+    roomId: text("room_id").notNull(),
+    roomName: text("room_name").notNull(),
+    state: text("state").$type<SendState>().notNull(),
+    error: text("error"),
+    sort: integer("sort").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.reportId, t.roomId] })],
+);
+
+/** 카톡에서 마지막으로 가져온 때 (id = 1 한 줄) */
+export const kakaoState = sqliteTable("kakao_state", {
+  id: integer("id").primaryKey(),
+  syncedAt: text("synced_at"),
+  readAt: text("read_at"),
+  readCount: integer("read_count"),
+  readError: text("read_error"),
+});
+
+/** 아직 저장하지 않은 창에서 Claude에게 부탁한 것(보고 다듬기, 업무 가이드)의 답. 하루 뒤에 지운다 */
+export const drafts = sqliteTable("drafts", {
+  id: text("id").primaryKey(),
+  status: text("status").$type<"processing" | "done" | "failed">().notNull(),
+  result: text("result", { mode: "json" }).$type<unknown>(),
+  createdAt: createdAt(),
+});
+
+/* ───────── 업무일지 ───────── */
+
+/** 10분 칸에 적은 일. start와 end는 0시부터 센 분, sort는 중요한 순서 (정하기 전에는 null) */
+export const workLogEntries = sqliteTable(
+  "work_log_entries",
+  {
+    id: text("id").primaryKey(),
+    day: text("day").notNull(),
+    start: integer("start").notNull(),
+    end: integer("end").notNull(),
+    text: text("text").notNull(),
+    state: text("state").$type<LogState>().notNull(),
+    sort: integer("sort"),
+  },
+  (t) => [index("work_log_day_idx").on(t.day)],
+);
+
+/** 나와의 채팅으로 보낸 것. 보내기 전에 줄을 먼저 만들어 두 번 나가지 않게 한다 */
+export const workLogSends = sqliteTable("work_log_sends", {
+  id: text("id").primaryKey(),
+  day: text("day").notNull(),
+  at: text("at").notNull(),
+  textState: text("text_state").$type<PartState>().notNull(),
+  fileState: text("file_state").$type<PartState>().notNull(),
+  error: text("error"),
+  updatedAt: updatedAt(),
+});
+
+/** 양식에 들어갈 담당자와 기관 그림(gif, base64) (id = 1 한 줄). 저장소가 공개라 코드에 두지 않는다 */
+export const workLogProfile = sqliteTable("work_log_profile", {
+  id: integer("id").primaryKey(),
+  writer: text("writer").notNull().default(""),
+  logo: text("logo"),
+});
 
 /** 서버 전용: 사람 (화면에는 직책만, 이름은 Claude 답변용) */
 export const people = sqliteTable("people", {
@@ -387,10 +421,8 @@ export const authInvites = sqliteTable("auth_invites", {
 /** 1인용 설정 (id = 1 한 줄) */
 export const userSettings = sqliteTable("user_settings", {
   id: integer("id").primaryKey(),
-  /** 아침 브리핑을 만들 시각 (한국 시간 HH:mm) */
-  morningTime: text("morning_time").notNull().default("08:00"),
-  /** 브리핑을 만들 요일 (0=일 … 6=토) */
-  days: text("days", { mode: "json" }).$type<number[]>().notNull(),
+  /** 매일 카톡을 읽을 시각 (한국 시간 HH:mm) */
+  readTime: text("morning_time").notNull().default("08:00"),
   updatedAt: updatedAt(),
 });
 

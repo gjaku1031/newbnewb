@@ -45,6 +45,16 @@ export function addItem(item: Omit<Item, "id" | "createdAt">): string {
   return next.id;
 }
 
+export const toggleStar = (i: Item): Item => ({ ...i, starred: i.starred ? undefined : true });
+
+/** 지운 것을 되돌린다 */
+export function restoreItem(item: Item) {
+  void mutate(
+    withItems((items) => [...items.filter((i) => i.id !== item.id), item]),
+    () => actions.saveItem(item),
+  );
+}
+
 export function deleteItem(id: string) {
   void mutate(
     withItems((items) => items.filter((i) => i.id !== id)),
@@ -71,24 +81,14 @@ export function removeTag(id: string) {
   );
 }
 
-/** 하위 항목이 바뀌면 진행 상태를 맞춘다: 전부 끝나면 완료, 일부면 진행 중 */
+/** 하위 항목이 바뀌면 상태를 맞춘다: 하나라도 체크하면 진행, 모두 체크하면 리뷰. 완료는 사람이 직접 누른다 */
 export function withSubItems(i: Item, subItems: Item["subItems"]): Item {
   let status = i.status;
   if (subItems.length > 0) {
     const all = subItems.every((s) => s.done);
     const any = subItems.some((s) => s.done);
-    if (all) status = "done";
-    else if (status === "done" || (any && status === "todo")) status = "doing";
+    if (all) status = status === "done" ? "done" : "review";
+    else if (status === "done" || status === "review" || (any && status === "todo")) status = "doing";
   }
   return { ...i, subItems, status };
-}
-
-/** 유형 전환: 일정 ↔ 할 일 */
-export function convertKind(i: Item, kind: Item["kind"], fallbackDate: string): Item {
-  if (kind === i.kind) return i;
-  if (kind === "task") return { ...i, kind, status: i.status ?? "todo", priority: i.priority ?? "P3" };
-  // 일정은 시간이 필요하다
-  const start = i.start ?? `${fallbackDate}T09:00`;
-  const end = i.end ?? (i.start ? i.start : `${fallbackDate}T10:00`);
-  return { ...i, kind, start, end };
 }

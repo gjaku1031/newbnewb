@@ -3,34 +3,35 @@
 import { useRef, useState } from "react";
 import clsx from "clsx";
 import { Plus } from "lucide-react";
-import type { Tag } from "@/lib/items";
 import { TODAY } from "@/lib/today";
 import { fmt } from "@/lib/date";
-import { dropClass, DropZone, ItemChip } from "./items";
-import { applyResize, dateAtPoint, endDay, isMultiDay, itemsOn, startDay, weeksOf, type CalItem, type Edge } from "./model";
+import { Bar, dropClass, DropZone } from "./items";
+import { applyResize, dateAtPoint, endDay, startDay, weeksOf, type CalItem, type Edge } from "./model";
 
 export const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
-/** 여러 날 막대 한 줄의 높이 */
-const LANE = 72;
-
 type Resizing = { id: string; edge: Edge; date: string } | null;
 
-/** 넓은 화면의 월 보기 — 여러 날 항목은 막대로, 좌/우 끝을 끌어 기간 조절. 비어 있는 주는 낮다 */
+/** 넓은 화면의 월 보기 — 항목마다 막대 한 줄. 빈 날을 누르면 새로 만든다 */
 export function MonthGrid({
   month,
   items,
-  tags,
   selection,
+  hot,
+  newLabel,
   onSelect,
+  onHot,
   onResize,
   onCreateAt,
 }: {
   month: Date;
   /** 캘린더에 놓인(보이는) 항목 */
   items: CalItem[];
-  tags: Tag[];
   selection: string | null;
+  hot: string | null;
+  /** 빈 날을 누르면 만드는 것 */
+  newLabel: string;
   onSelect: (id: string) => void;
+  onHot: (id: string | null) => void;
   onResize: (id: string, edge: Edge, date: string) => void;
   /** 그 날짜로 새 항목 만들기 */
   onCreateAt: (date: string) => void;
@@ -58,6 +59,10 @@ export function MonthGrid({
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      // 손을 뗀 자리가 막대나 빈 날이어도 누른 것이 되지 않게, 바로 이어지는 click을 삼킨다
+      const swallow = (e: MouseEvent) => e.stopPropagation();
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }));
       const r = latest.current;
       latest.current = null;
       setResizing(null);
@@ -68,34 +73,30 @@ export function MonthGrid({
     window.addEventListener("pointercancel", up);
   };
 
-  const chip = (i: CalItem) => ({ item: i, tags, selected: selection === i.id, onSelect: () => onSelect(i.id), onResizeStart: (edge: Edge) => startResize(i, edge) });
-
   return (
     <div className={clsx("overflow-hidden rounded-card border border-line bg-surface", resizing && "cursor-ew-resize select-none")}>
       <WeekdayRow />
       {weeksOf(month).map((week, wi) => {
         const [first, last] = [week[0], week[6]];
-        // 이 주에 걸친 여러 날 항목 → 줄(lane) 배정. 칸마다 막대가 몇 줄까지 내려오는지도 센다
+        // 이 주에 걸친 항목 → 줄(lane) 배정
         const laneEnds: number[] = [];
-        const depth = week.map(() => 0);
         const bars = shown
-          .filter((i) => isMultiDay(i) && startDay(i) <= last && endDay(i) >= first)
-          .sort((a, b) => startDay(a).localeCompare(startDay(b)) || endDay(b).localeCompare(endDay(a)))
+          .filter((i) => startDay(i) <= last && endDay(i) >= first)
+          .sort((a, b) => startDay(a).localeCompare(startDay(b)) || endDay(b).localeCompare(endDay(a)) || a.start.localeCompare(b.start))
           .map((i) => {
             const from = startDay(i) < first ? 0 : week.indexOf(startDay(i));
             const to = endDay(i) > last ? 6 : week.indexOf(endDay(i));
             let lane = laneEnds.findIndex((end) => end < from);
             if (lane === -1) lane = laneEnds.length;
             laneEnds[lane] = to;
-            for (let c = from; c <= to; c++) depth[c] = lane + 1;
             return { i, from, to, lane, capLeft: startDay(i) >= first, capRight: endDay(i) <= last };
           });
 
         return (
           <div
             key={first}
-            className="grid grid-cols-[repeat(7,minmax(0,1fr))] border-t border-line"
-            style={{ gridTemplateRows: ["34px", ...laneEnds.map(() => `${LANE}px`), `minmax(${laneEnds.length ? 24 : 46}px, auto)`].join(" ") }}
+            className="grid min-h-28 grid-cols-[repeat(7,minmax(0,1fr))] content-start gap-y-[3px] border-t border-line pb-2.5"
+            style={{ gridTemplateRows: ["34px", ...laneEnds.map(() => "auto"), "minmax(8px, 1fr)"].join(" ") }}
           >
             {/* 배경 칸 (드롭 영역 + 좌표→날짜) */}
             {week.map((day, c) => (
@@ -103,9 +104,9 @@ export function MonthGrid({
                 key={`bg-${day}`}
                 id={`day:${day}`}
                 date={day}
-                onDoubleClick={() => onCreateAt(day)}
+                onClick={() => onCreateAt(day)}
                 style={{ gridColumn: c + 1, gridRow: "1 / -1" }}
-                className={clsx(c !== 0 && "border-l border-line", !day.startsWith(monthKey) && "bg-sunken/45", resizing?.date === day && dropClass)}
+                className={clsx("-mb-2.5 cursor-pointer", c !== 0 && "border-l border-line", !day.startsWith(monthKey) && "bg-sunken/45", resizing?.date === day && dropClass)}
               />
             ))}
 
@@ -126,7 +127,7 @@ export function MonthGrid({
                 </span>
                 <button
                   type="button"
-                  aria-label={`${fmt(day, "M월 d일")} 새 항목`}
+                  aria-label={`${fmt(day, "M월 d일")}에 새 ${newLabel}`}
                   onClick={() => onCreateAt(day)}
                   className="pointer-events-auto grid h-7.5 w-8 place-items-center rounded-lg text-muted opacity-0 hover:bg-sunken hover:opacity-100 focus-visible:opacity-100"
                 >
@@ -135,21 +136,9 @@ export function MonthGrid({
               </div>
             ))}
 
-            {/* 여러 날 막대 */}
             {bars.map(({ i, from, to, lane, capLeft, capRight }) => (
-              <div key={`bar-${i.id}`} style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 2 }} className={clsx("z-[1] py-0.5", capLeft && "pl-1", capRight && "pr-1")}>
-                <ItemChip {...chip(i)} dragId={`item:${i.id}:w${wi}`} bar={{ capLeft, capRight }} />
-              </div>
-            ))}
-
-            {/* 하루짜리 항목: 그 칸의 막대 바로 아래부터 */}
-            {week.map((day, c) => (
-              <div key={`c-${day}`} style={{ gridColumn: c + 1, gridRow: `${depth[c] + 2} / -1` }} className="pointer-events-none z-[1] flex flex-col gap-1 px-1 pt-[3px] pb-2 *:pointer-events-auto">
-                {itemsOn(shown, day)
-                  .filter((i) => !isMultiDay(i))
-                  .map((i) => (
-                    <ItemChip key={i.id} {...chip(i)} />
-                  ))}
+              <div key={`bar-${i.id}`} style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 2 }} className={clsx("z-[1]", capLeft && "pl-1", capRight && "pr-1")}>
+                <Bar item={i} dragId={`item:${i.id}:w${wi}`} capLeft={capLeft} capRight={capRight} hot={hot === i.id} selected={selection === i.id} onSelect={() => onSelect(i.id)} onHot={onHot} onResizeStart={(edge) => startResize(i, edge)} />
               </div>
             ))}
           </div>

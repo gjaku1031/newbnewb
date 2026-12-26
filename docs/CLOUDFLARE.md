@@ -13,7 +13,6 @@
 - 화면은 빌드할 때 **뼈대만** 만들어진다. 로그인 확인과 데이터는 브라우저가 `/api/workspace`로 받는다. 로그인 전이면 401이라 로그인 화면이 뜬다.
 - 문서·질문 상세는 빌드할 때 주소를 모르므로 껍데기 하나(`/wiki/_`, `/questions/_`)를 Worker가 대신 준다 (`src/worker/pages.ts`).
 - 저장·삭제는 `POST /api/rpc/<이름>`(인자 배열). 예전 서버 액션과 이름·인자가 같다. 아직 옮기지 않은 이름은 501을 돌려주고 화면은 저장 실패로 되돌린다.
-- 작업공간(`/api/workspace`)에는 변경 이력의 전문이 없다. 검토 중·확인 대기인 변경의 요약만 오고, 전문은 문서를 열 때 `GET /api/wiki/<slug>/revisions`로 받는다 (`src/components/wiki/history.ts`). 문서마다 오는 `historyAt`이 바뀌면 다시 받는다.
 - 서버가 처리 중인 일이 있으면 화면은 1.5초마다 `GET /api/work`(처리 중인 id 목록)만 묻고, 목록이 달라졌을 때만 작업공간을 다시 받는다.
 - 화면 주석 도구(Agentation)는 `next dev`에서만 뜬다. 배포용 빌드에는 코드도 들어가지 않는다.
 - 바꾸는 요청은 `Origin`이 `APP_ORIGIN`과 같아야 한다 (예전에는 서버 액션이 해 주던 확인).
@@ -59,14 +58,14 @@ APP_ORIGIN=http://localhost:3000 npm run cf:invite -- --role owner
 | 무엇 | 어디 |
 |---|---|
 | API | `src/worker/study/index.ts`의 `studyApi(c, path, user)`. `/api/study/…`가 방법에 상관없이 모두 여기로 온다. `path`는 `study/` 뒤의 글자(`?` 뒤는 빠짐) |
-| 화면 | `src/app/study/page.tsx` → `src/modules/study/StudyApp.tsx`. newb 메뉴·작업공간·빠른 메모 없이 그려진다. 아래 주소를 더 만들면(`src/app/study/…`) 똑같이 메뉴 없이 열린다 |
+| 화면 | `src/app/study/page.tsx` → `src/modules/study/StudyApp.tsx`. newb 작업공간·빠른 메모 없이 그려지고, 옆 메뉴는 일 화면과 같은 부품(`shell/SideMenu.tsx`)에 공부의 갈 곳을 넣는다 |
 | 화면에서 부르기 | `src/lib/api.ts`의 `get("study/…")`, `post("study/…", 값)` |
 | 표 | 이름은 `study_`로 시작. 스키마 파일을 나누면 `drizzle.d1.config.ts`의 `schema`를 배열로 바꿔 함께 적는다 |
 
 **권한**
 
 - `studyApi`가 불릴 때는 로그인, 권한, 바꾸는 요청의 출처 확인이 끝나 있다. `user.role`이 `"study"`(공부만) 또는 `"owner"`(주인)다. 누구 기록인지는 **화면이 보낸 값이 아니라 `user.role`로** 정한다.
-- `study`가 쓸 수 있는 것은 `/api/study/*`, `auth/me`, 로그인·로그아웃뿐이다. 나머지는 없는 주소까지 403(말풍선 챗봇 `POST /api/chat`만 빼고). `owner`는 모두 쓴다.
+- `study`가 쓸 수 있는 것은 `/api/study/*`, `auth/me`, 로그인·로그아웃뿐이다. 나머지는 없는 주소까지 403. `owner`는 모두 쓴다.
 - 로그인해야 쓰는 주소는 `src/worker/routes.ts`의 표 하나에 있고, `roles`를 안 적으면 owner만이다. 공부 모듈은 이 표를 고칠 일이 없다.
 - `study/` 처리기 안에서 newb 표(`items`·`memos`·`wiki_*`·`sources`·`questions` …)를 읽으면 그대로 새어 나간다. `study_*` 표만 읽는다.
 - `test-cf/roles.test.ts`가 모든 주소를 study로 불러 본다. 공부 모듈에 없는 주소(`study/x`)는 계속 404여야 한다.
@@ -94,23 +93,28 @@ npm run cf:invite -- --role owner   # 주인
 | 하루 요청 10만, 읽은 줄 500만, 쓴 줄 10만 | 읽은 줄은 **결과가 아니라 훑은 줄**이다. 표 전체를 훑는 조회에는 색인을 둔다. 색인도 쓴 줄에 들어간다. newb와 함께 나눠 쓴다 |
 | DB 하나 500MB | 그림·소리 파일은 DB에 넣지 않는다 |
 
-## 말풍선 챗봇
+## 다른 기기에 바로 보이기
 
-newb와 공부 화면 오른쪽 아래의 동그란 버튼. owner와 study 모두 쓴다. 서버 `src/worker/chat.ts`, 화면 `src/components/chat/`, 함께 쓰는 한도 `src/lib/chat.ts`.
+한 화면에서 저장하면 열려 있는 다른 화면이 새로고침 없이 따라온다. 서버 `src/worker/live.ts`(Durable Object `Live`)와 `announce.ts`, 화면 `src/components/workspace/live.ts`.
 
-- Claude에게 가는 것은 창에 적은 대화와 짧은 안내문, 공부 화면에서 지금 보는 문제나 정리 노트, Claude가 찾은 책의 쪽뿐이다. 대화는 그 기기의 `localStorage`에만 남고 서버에는 저장도 기록도 하지 않는다. DB에는 하루에 몇 번 물었는지만 남는다(`scheduled_runs`의 `chat.<권한>.<번호>` 줄, 다음 날 첫 질문이 치운다). 휴지통 버튼은 기기의 대화를 지운다. 다른 탭에 떠 있던 것도 함께 지워진다.
-- 지금 보는 문제와 노트: 화면이 `useSeen`으로 알린다. 노트는 과목·단원과 누른 줄의 번호만 보내고 노트 글 전체(책 발췌와 전에 더한 설명 포함, 요약·퀴즈·주석은 뺌)를 서버가 붙인다. 문제는 문제 번호, 선택지 순서, 고른 답만 보내고 내용은 서버가 DB에서 찾아 마지막 질문 앞에 자료로 붙인다(`src/worker/study/describe.ts`). '정답 확인' 전이면 정답과 해설을 아예 보내지 않고, 안내문으로도 답을 말하지 않게 한다. 지난 질문에는 무엇을 보고 있었는지만 남긴다.
-- 노트·해설에 넣기: 사용자가 넣어 달라고 하면 Claude가 도구 `preview_addition`(`src/worker/study/preview.ts`)으로 다듬은 글과 자리를 적는다. 답은 거기서 끝나고 화면이 미리보기를 그린다. **서버에 이 도구를 실행하는 곳은 없다.** 저장은 사용자가 '넣기'를 눌러 화면이 `POST /api/study/adds`를 부를 때만 된다. 정답 확인 전에는 미리보기를 그리지 않는다.
+- 화면마다 `/api/live`로 WebSocket을 하나 연다. 주인만, 우리 주소에서만 열 수 있다. 오가는 것은 "바뀌었다"뿐이고 내용은 각자 `/api/workspace`로 받는다.
+- `rpc/*`로 저장했거나 실행기가 일을 마치면 알린다. 스냅샷에 보이지 않는 것만 바꾸는 이름은 `rpc.ts`의 `QUIET`에 적는다. 바꾼 화면 자신에게는 알리지 않는다(`X-Newb-Screen`).
+- 알리지 못해도 저장은 성공이다. 끊긴 화면은 다시 이어지거나 화면으로 돌아올 때 새로 받는다.
+- 조용한 연결은 잠들어 사용량이 들지 않는다(무료 플랜: 하루 요청 10만, 13,000GB-초). 살아 있는지 묻는 `ping`은 깨우지 않고 답한다.
+- 업무 창은 창에서 고친 칸만 저장한다(`lib/items.ts`의 `edited`). 같은 칸을 두 기기에서 고치면 나중에 저장한 것이 남는다.
+- `wrangler.jsonc`의 `migrations`에 `Live`가 올라간 뒤에는 그 전 버전으로 `wrangler rollback`이 되지 않는다. 고쳐서 다시 올린다.
+
+## 공부 챗봇
+
+공부 화면의 채팅. 주인만 쓴다. 이 서버의 Claude Code가 답하고(`docs/JOBS.md`의 '채팅'), 이 서버가 꺼지면 챗봇도 쉰다. 서버 `src/worker/workChat.ts`, 화면 `src/components/chat/`, 채팅 서버 `src/chatd/study.ts`.
+
+- Claude에게 가는 것은 적은 질문과 안내문, 지금 보는 문제나 정리 노트, Claude가 찾은 책의 쪽뿐이다. 대화는 채팅 서버의 세션 파일에 남고 D1에는 남지 않는다.
+- 지금 보는 문제와 노트: 화면이 `useSeen`으로 알린다. 노트는 과목·단원과 누른 줄의 번호만 보내고 노트 글 전체(책 발췌와 전에 더한 설명 포함, 요약·퀴즈·주석은 뺌)를 Worker가 붙인다. 문제는 문제 번호, 선택지 순서, 고른 답만 보내고 내용은 Worker가 DB에서 찾아 질문 앞에 자료로 붙인다(`src/worker/study/describe.ts`). '정답 확인' 전이면 정답과 해설을 아예 보내지 않고, 안내문으로도 답을 말하지 않게 한다.
+- 노트·해설에 넣기: 사용자가 넣어 달라고 하면 Claude가 도구 `preview_addition`으로 다듬은 글과 자리를 적고 화면이 미리보기를 그린다. **도구는 아무것도 저장하지 않는다.** 저장은 사용자가 '넣기'를 눌러 화면이 `POST /api/study/adds`를 부를 때만 된다. 정답 확인 전에는 채팅 서버가 거절한다.
 - 넣은 글은 `study_adds`에 따로 남고 원본(`study_notes`, `study_questions`)은 그대로다. 노트 줄의 id는 순서대로 매긴 번호라 노트를 다시 만들면 밀린다. 그래서 줄의 글도 적어 두고 **글이 같은 줄**에 붙인다(`src/modules/study/logic.ts`의 `placeAdds`). 줄의 글이 바뀌었으면 노트 맨 끝에 원래 줄과 함께 보인다.
-- 책 찾아보기: Claude가 도구(`src/worker/books/tools.ts`)로 낱말을 찾거나 앞뒤 쪽을 읽는다. 질문 하나에 합쳐 3번. **요청을 단계마다 나눈다**: 찾겠다는 말에서 답이 끝나면 화면이 그 말(`steps`)을 붙여 `/api/chat`을 다시 부르고, 서버가 그때까지의 것을 DB에서 다시 찾아 이어 묻는다. 한 요청에서 돌면 찾을 때마다 대화 전체를 다시 싸느라 CPU 10ms를 넘긴다. 화면에는 무엇을 찾는지만 오고 책 글은 오지 않는다. 다음 질문에도 책 글은 보내지 않는다. 이어 묻는 것은 질문 횟수에 넣지 않고 `chatbook.<권한>.<번호>`로 따로 센다(하루 250번).
-- 대화 양: API가 알려 준 토큰 수(보낸 것과 답, 생각한 몫과 찾은 책 글은 뺌). 3만을 넘으면 주황, 5만을 넘으면 빨강. 10만을 넘으면 오래된 것부터 8만까지 빼고 알린다. 조금씩 빼면 물을 때마다 앞부분이 바뀌어 캐시를 못 쓴다.
-- 캐시: 마지막 질문 앞까지를 1시간. 대화가 그대로 이어지면 앞부분은 값이 20분의 1이다.
-- 한도: 질문 4천 자, 답 4,096토큰, 한 사람 하루 50번(한국 시간 자정부터).
-- 답은 Claude API의 이벤트를 풀지 않고 그대로 흘려보내고 화면이 푼다. 조각마다 Worker가 풀면 긴 답에서 CPU 10ms를 넘길 수 있다. SDK는 Worker가 뜰 때 미리 한 번 돌려 둔다.
-- 답은 글자로만 그린다. HTML, 링크, 그림은 만들지 않는다.
-- 모델은 `claude-opus-5-5`, effort low. 안전 검사가 거절하면 서버 쪽 fallbacks `"default"`가 다른 모델로 이어 답한다.
-- 로컬에서 써 보기: 키를 명령에 적지 않고 환경 변수로 넘긴다. `CLOUDFLARE_INCLUDE_PROCESS_ENV=true node --env-file=<키 파일> node_modules/wrangler/bin/wrangler.js dev --port 8787 --infer-origin-from-routes=false --var APP_ORIGIN:http://localhost:8787`
-- CPU 재기: `npm run cf:build && MEASURE=chat npx vitest run --config vitest.cf.config.mts --silent=false`
+- 책 찾아보기: 낱말로 찾거나 앞뒤 쪽을 읽는다. 질문 하나에 합쳐 3번. 화면에는 찾는 중이라는 것만 오고 책 글은 오지 않는다.
+- 대화 양: 마지막 답까지의 토큰 수. 3만을 넘으면 주황, 5만을 넘으면 빨강. `/compact`로 줄이거나 새 대화를 연다.
+- 답은 글자와 표로만 그린다. HTML, 링크, 그림은 만들지 않는다.
 
 ## 챗봇이 찾아보는 책
 
@@ -123,7 +127,7 @@ newb와 공부 화면 오른쪽 아래의 동그란 버튼. owner와 study 모�
 
 ## 올리는 순서
 
-Worker `newb`, D1 `newb`, 주소 `newb.maekr.cloud`. 설정은 `wrangler.jsonc`에 있고, 비밀값은 `ANTHROPIC_API_KEY`(말풍선 챗봇)와 `RUNNER_TOKEN`(실행기, `docs/JOBS.md`)이고 `npx wrangler secret put <이름>`으로 넣는다. 없으면 그 기능만 쉬고 화면이 까닭을 알린다. 배포와 D1을 고칠 수 있는 `CLOUDFLARE_API_TOKEN`이 필요하다.
+Worker `newb`, D1 `newb`, 주소 `newb.maekr.cloud`. 설정은 `wrangler.jsonc`에 있고, 비밀값은 `RUNNER_TOKEN`(실행기), `CHAT_TOKEN`(채팅 서버), `BEEPER_TOKEN`(카톡)이고(`docs/JOBS.md`) `npx wrangler secret put <이름>`으로 넣는다. 없으면 그 기능만 쉬고 화면이 까닭을 알린다. 배포와 D1을 고칠 수 있는 `CLOUDFLARE_API_TOKEN`이 필요하다.
 
 ```bash
 npm ci && npm run cf:build
@@ -140,9 +144,12 @@ APP_ORIGIN=https://newb.maekr.cloud npm run cf:invite -- --remote --role study  
 - `wrangler deploy`는 `wrangler.jsonc`에 없는 custom domain을 이 Worker에서 떼고, 터미널이 아닌 곳에서 돌리면 부딪히는 DNS 레코드를 **묻지 않고** 덮는다. 먼저 레코드를 확인한다.
 - Passkey는 주소에 묶인다. 주소를 정한 뒤에 등록한다.
 - 되돌리기: 코드는 `npx wrangler rollback`, DB는 `npx wrangler d1 time-travel restore newb --bookmark=<적어 둔 것>` (무료 플랜은 7일 안까지. 그 뒤에 쓴 것은 모두 사라진다).
-- main에 합치면 GitHub Actions가 예전 Docker 이미지를 만들고 예전 e2e를 돌린다. 새 구조와 맞지 않으니 F에서 먼저 정리한다.
+- 배포는 main에서 한다. 푸시하면 GitHub Actions가 린트, 타입, 빌드, 시험을 돌리기만 하고 배포는 하지 않는다. `wrangler`로 직접 올린다.
+- Durable Object(`Live`)가 올라간 버전(2026-12-26)보다 앞으로는 `wrangler rollback`이 되지 않는다. 고쳐서 다시 올린다.
 
 ## 2단계: 예전 트랜잭션 13곳
+
+> 옮길 때의 기록이다. 브리핑·재배치·주의할 점·복습·위키 변경 이력·위키 내보내기는 2026-12-23에 없앴다(마이그레이션 0013).
 
 | # | 위치 (src/server/services) | 바꿀 방법 |
 |---|---|---|
@@ -181,8 +188,6 @@ A·B·E가 끝나 C와 D를 바로 할 수 있다. 서로 다른 파일이라 �
 
 - **새로 뜬 뒤 첫 로그인.** 무거운 것은 서명 계산(0.2ms 안팎)이 아니라 처음 부르는 코드를 준비하는 일이다. 그래서 로그인·세션 확인은 SQL을 직접 쓰고(drizzle·zod를 안 거침), 검증 라이브러리는 Worker가 뜰 때 미리 한 번 돌려 둔다 (`src/worker/warmup.ts`, 시작 CPU는 요청과 따로 1초까지). 로컬에서 같은 방법으로 잰 로그인 마침: 새로 뜬 직후 24.6 → 9.0ms, 평소 6.4 → 3.9ms (로컬 실행기·SQLite 몫 포함). 실제 주소에서는 다시 재야 한다.
 - **작업공간 응답 크기.** CPU가 데이터 양을 따라 는다. 변경 이력 전문을 뺀 뒤 목데이터 10벌(274KB)이 추정 11.3ms다 (빼기 전 384KB, 13.8ms). 남은 큰 몫은 문서(88KB)·항목(84KB)·질문(48KB)이다 → 데이터가 그만큼 쌓이기 전에 끝난 지 오래된 항목·질문·메모를 따로 받게 한다.
-- **많이 고친 문서의 이력.** 버전 101개(138KB)가 추정 7.5ms다. 수백 번 고치면 나눠 받게 해야 한다.
-- **긴 문서의 변경.** 변경 한 줄에 before·after가 함께 들어가 둘을 합쳐 2MB를 넘으면 저장이 실패한다 (문서 하나에 한글 약 30만 자). D에서 Claude 결과를 받을 때 크기를 먼저 확인한다.
 - **글자만 올리기.** 로컬 추정: 4만 자 조각 6ms, 30만 자 문서의 마무리 11ms(DB 몫 포함), 내려받기 24ms(로컬 실행기·DB 몫 포함, Worker가 직접 하는 계산은 3.6ms). 실제 주소에서는 아직 재지 않았다.
 - **무거운 계산.** docx·hwp 글자 뽑기, zip 만들기는 요청당 10ms 안에 안 끝난다 → 브라우저에서 한다.
 - **Workflows도 단계당 CPU 10ms.** 읽기·Claude 호출·쓰기를 단계로 나눈다. Claude SDK와 큰 응답을 다루는 CPU를 먼저 재 본다. 단계가 주고받는 값은 1MiB까지라 원본 파일은 id로 넘긴다.

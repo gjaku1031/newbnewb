@@ -26,14 +26,12 @@ export const MEMO_ANSWER = {
   cleaned: "내일 10시 회의실 A에서 회의가 있습니다. 법인카드 영수증은 당일에 올립니다.",
   events: [{ title: "주간 회의", date: "2026-12-13", time: "10:00", location: "회의실 A", from: "팀장님" }],
   tasks: [
-    { title: "보고서 초안 쓰기", due: "2026-12-14", from: "팀장님", waitingFor: null },
-    { title: "양식 받기", due: "2026-02-31", from: null, waitingFor: "선임님께 최신 양식 위치" },
+    { title: "보고서 초안 쓰기", start: null, end: "2026-12-14", from: "팀장님" },
+    { title: "양식 받기", start: null, end: "2026-02-31", from: null },
   ],
-  asks: ["결재선이 누구인지"],
   wiki: [
-    { slug: "corporate-card", line: "영수증은 쓴 날에 올린다" },
-    { slug: "corporate-card", line: "주말에는 쓰지 않는다" },
-    { slug: "없는-문서", line: "버려질 줄" },
+    { slug: "corporate-card", title: null, line: "영수증은 쓴 날에 올린다" },
+    { slug: "corporate-card", title: null, line: "주말에는 쓰지 않는다" },
+    { slug: "없는-문서", title: null, line: "버려질 줄" },
   ],
-  cautions: [{ point: "보고서는 결론부터 쓴다", by: "팀장님", wikiSlug: "weekly-report" }],
 };

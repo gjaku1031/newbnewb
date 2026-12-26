@@ -1,6 +1,6 @@
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
-import { countIn } from "../logic";
+import { countIn, subjectIn } from "../logic";
 import { useStudy } from "../StudyApp";
 import type { First, Freq, Scope } from "../types";
 import { Dropdown, Head, Icon, Seg, primary } from "../ui";
@@ -25,8 +25,12 @@ const FIRSTS: [First, string][] = [
 let last = { kind: "all" as Scope["kind"], subject: 1, chapter: 1, freq: 0 as Freq, first: "new" as First, count: 5 };
 
 export function Pick() {
-  const { overview, start, starting } = useStudy();
-  const [p, setP] = useState(last);
+  const { overview, start, starting, exam } = useStudy();
+  const [p, setP] = useState(() => {
+    // 시험을 바꿨으면 고른 것이 없는 과목일 수 있다
+    const subject = subjectIn(overview, last.subject);
+    return subject === last.subject ? last : { ...last, subject, chapter: overview.chapters.find((c) => c.subject === subject)!.no, freq: 0 as Freq };
+  });
   const set = (change: Partial<typeof last>) => setP((last = { ...p, ...change }));
   const chapters = overview.chapters.filter((c) => c.subject === p.subject);
 
@@ -58,11 +62,11 @@ export function Pick() {
                 {p.kind === "chapter" && <Dropdown label="단원" options={chapters.map((c) => [c.no, `${c.no}장 ${c.title}`])} value={p.chapter} onChange={(chapter) => set({ chapter })} />}
               </section>
             )}
-            <section className="grp">
+            {exam === 0 && <section className="grp">
               <h2>출제 빈도</h2>
               <Seg label="출제 빈도" options={FREQ_TEXT.map(([v, t]) => [v, t] as const)} value={p.freq} onChange={(freq) => set({ freq })} />
               <small role="status">{FREQ_TEXT.find(([v]) => v === p.freq)![2]}</small>
-            </section>
+            </section>}
           </div>
           <div>
             <section className="grp">

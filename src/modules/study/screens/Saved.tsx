@@ -13,7 +13,7 @@ const SORTS = [
 ] as const;
 
 export function Saved() {
-  const { overview, start, starting } = useStudy();
+  const { overview, start, starting, exam } = useStudy();
   const [all, setAll] = useState<Favorite[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -49,7 +49,7 @@ export function Saved() {
             <Head title="즐겨찾기" />
             <div className="two">
               <Dropdown label="과목" options={[[0, "전체 과목"], ...overview.subjects.map((s) => [s.id, s.title] as const)]} value={subject} onChange={setSubject} />
-              <Dropdown label="정렬" options={SORTS} value={sort} onChange={setSort} />
+              <Dropdown label="정렬" options={exam ? SORTS.slice(0, 2) : SORTS} value={sort} onChange={setSort} />
             </div>
             <Seg
               label="못 맞힌 문제만 볼지"
@@ -71,7 +71,7 @@ export function Saved() {
                       <span>
                         <span className="name">{f.stem}</span>
                         <small>
-                          {chapterTitle(overview, f).subject} {f.chapter}장, 5회 중 {f.freq}회 출제{f.wrong && (f.unknown ? ", 몰랐던 문제" : ", 틀렸던 문제")}
+                          {chapterTitle(overview, f).subject} {f.chapter}장{exam === 0 && `, 5회 중 ${f.freq}회 출제`}{f.wrong && (f.unknown ? ", 몰랐던 문제" : ", 틀렸던 문제")}
                         </small>
                       </span>
                     </button>

@@ -3,16 +3,27 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, get, post } from "@/lib/api";
 import type { Role } from "@/lib/role";
-import type { Addition, AddPlace, Answer, Favorite, Mock, NotePage, Overview, Picks, Question, Session, StartRequest } from "./types";
+import type { Addition, AddPlace, Answer, Book, Favorite, Mock, NotePage, Overview, Picks, Question, Session, StartRequest } from "./types";
 
 /** 공부 모듈의 API 부르기. 답은 인터넷이 끊겨도 잃지 않게 기기에 먼저 적고 보낸다 */
 
+/** 지금 보는 시험 (exams.ts). 문제나 단원을 가리키지 않는 요청에만 붙인다. 사회복지사 1급이면 붙이지 않는다 */
+let exam = 0;
+const inExam = (path: string) => (exam ? `${path}?exam=${exam}` : path);
+const examKey = (who: Role) => `study.exam.${who}`;
+export const openExam = (who: Role) => (exam = Number(localStorage.getItem(examKey(who))) || 0);
+export function keepExam(who: Role, no: number) {
+  exam = no;
+  localStorage.setItem(examKey(who), String(no));
+}
+
 export const api = {
-  overview: () => get<Overview>("study/overview"),
-  favorites: () => get<Favorite[]>("study/favorites"),
+  // 인터넷이 없을 때 나오는 받아 둔 것(public/study-sw.js)은 시험과 책장이 생기기 전 것일 수 있다
+  overview: () => get<Overview>(inExam("study/overview")).then((found): Overview => ({ ...found, exams: found.exams ?? [], books: found.books ?? 0 })),
+  favorites: () => get<Favorite[]>(inExam("study/favorites")),
   questions: (ids: string[]) => get<Question[]>(`study/questions?ids=${ids.join(",")}`),
-  session: (id: string) => get<Session>(`study/sessions/${id}`),
-  start: (request: StartRequest) => post<Session>("study/sessions", request),
+  session: (id: string) => get<Session>(inExam(`study/sessions/${id}`)),
+  start: (request: StartRequest) => post<Session>(inExam("study/sessions"), request),
   favorite: (questionId: string, on: boolean) => post("study/favorites", { questionId, on }),
   report: (questionId: string, on: boolean) => post("study/reports", { questionId, on }),
   note: (subject: number, chapter: number) => get<NotePage>(`study/notes/${subject}-${chapter}`),
@@ -25,6 +36,9 @@ export const api = {
   savePicks: (no: number, period: number, picks: Picks) => post("study/mocks/picks", { no, period, picks }),
   finishMock: (no: number, period: number, picks: Picks) => post<Mock>("study/mocks/finish", { no, period, picks }),
   memo: (memo: { subject: number; chapter: number; line: string; text: string }) => post("study/memos", memo),
+  shelf: () => get<Book[]>("study/shelf"),
+  bookPart: (id: string, part: number) => get<{ text: string }>(`study/shelf/${id}/${part}`).then((p) => p.text),
+  bookPlace: (place: { id: string; block: number; percent: number }) => post("study/shelf/place", place),
 };
 
 /* ───────── 내가 더한 설명 ─────────

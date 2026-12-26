@@ -5,12 +5,12 @@ import { ChatButton, useSeen } from "@/components/chat/Chat";
 import { buttonClass } from "@/components/ui";
 import { Added } from "../Added";
 import { api, reason, watchAdds } from "../client";
-import { placeAdds, roundOf } from "../logic";
+import { placeAdds, roundOf, subjectIn } from "../logic";
 import { leave, useKept } from "../nav";
 import { chapterTitle, useStudy } from "../StudyApp";
 import { usePlan } from "./Plan";
 import type { Addition, Chapter, NotePage, NoteQuiz } from "../types";
-import { CiteList, citesIn, Dropdown, Failed, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
+import { CiteList, citesIn, Dropdown, Failed, FigureView, Head, Icon, Quote, Rich, Seg, source, Warn, WithCites, primary, secondary } from "../ui";
 
 let last = 0;
 /** 받아 둔 노트. 문제를 풀고 돌아오면 기다리지 않고 보던 자리를 바로 보여 준다 */
@@ -19,7 +19,7 @@ const pages = new Map<string, NotePage>();
 /** 과목을 고르면 나오는 단원 목록. 노트가 있는 단원만 열린다 */
 function Chapters({ current }: { current?: Chapter }) {
   const { overview } = useStudy();
-  const [subject, setSubject] = useState(() => (last = current?.subject ?? (last || overview.chapters.find((c) => c.hasNote)?.subject || 1)));
+  const [subject, setSubject] = useState(() => (last = current?.subject ?? subjectIn(overview, last || overview.chapters.find((c) => c.hasNote)?.subject)));
   return (
     <>
       <Dropdown label="과목" options={overview.subjects.map((s) => [s.id, s.title])} value={subject} onChange={(id) => setSubject((last = id))} />
@@ -51,10 +51,23 @@ function Chapters({ current }: { current?: Chapter }) {
 }
 
 export function NoteList() {
+  const { overview, who } = useStudy();
   return (
     <main>
       <Head title="정리 노트" />
       <div className="fit grp">
+        {/* 아래 메뉴는 일 화면과 칸이 같아야 해서 책은 여기로 들어간다 */}
+        {(overview.books > 0 || who === "owner") && (
+          <ul className="list">
+            <li>
+              <a href="#books">
+                <span className="g">책</span>
+                <small>{overview.books ? `${overview.books}권` : "아직 없어요"}</small>
+                <Icon as={ChevronRight} size={20} />
+              </a>
+            </li>
+          </ul>
+        )}
         <Chapters />
       </div>
     </main>
@@ -170,6 +183,7 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
                   <div className="nt">
                     {note.lines.map((l, i) => {
                       if (l.kind === "title") return <h2 key={i}>{l.text}</h2>;
+                      if (l.kind === "figure") return <FigureView key={i} figure={l.figure} />;
                       if (l.kind === "cite")
                         return (
                           <figure key={i}>
@@ -227,7 +241,7 @@ export function NoteView({ chapter }: { chapter: Chapter }) {
                   </button>
                 </div>
               )}
-              {!line && !inPlan && (
+              {!line && !inPlan && chapter.total[0] > 0 && (
                 <button type="button" className={secondary} disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject, chapter: no }, freq: 0, first: "new", count: 10 })}>
                   이 단원 문제 풀기
                 </button>
@@ -312,7 +326,8 @@ function Quiz({ quiz, onSolve, onEnd, endText }: { quiz: NoteQuiz[]; onSolve: (i
   return (
     <>
       <p className="tag">
-        {at + 1} / {quiz.length}, {roundOf(q.questionId)} 선택지
+        {at + 1} / {quiz.length}
+        {q.questionId && `, ${roundOf(q.questionId)} 선택지`}
       </p>
       <div>
         <p className="tag">{q.about}</p>
@@ -334,9 +349,11 @@ function Quiz({ quiz, onSolve, onEnd, endText }: { quiz: NoteQuiz[]; onSolve: (i
             정답은 {q.truth ? "O" : "X"}. {q.why}
           </p>
           <div className="row">
-            <button type="button" className={secondary} onClick={() => onSolve(q.questionId)}>
-              이 문제 풀기
-            </button>
+            {q.questionId && (
+              <button type="button" className={secondary} onClick={() => onSolve(q.questionId)}>
+                이 문제 풀기
+              </button>
+            )}
             <button
               type="button"
               className={primary}

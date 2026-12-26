@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 /** API 공통: JSON 응답, 본문 읽기, 요청 출처 확인, 세션 쿠키 */
 
 export class HttpError extends Error {
@@ -61,4 +62,13 @@ export function readSession(request: Request, appOrigin: string): string | undef
 export function setSession(appOrigin: string, token: string | null, maxAgeSeconds = 0) {
   const { name, secure } = sessionCookie(appOrigin);
   return `${name}=${token ?? ""}; Path=/; Max-Age=${token ? maxAgeSeconds : 0}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+const MIN_TOKEN = 32;
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+/** 로그인 대신 토큰을 쓰는 곳(실행기, 채팅 서버)의 문. 토큰을 넣지 않은 서버에서는 아무도 쓸 수 없다 */
+export function assertToken(request: Request, token: string | undefined) {
+  const given = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  if (!token || token.length < MIN_TOKEN || !given || !timingSafeEqual(digest(given), digest(token))) throw new HttpError(401, "토큰이 맞지 않아요");
 }

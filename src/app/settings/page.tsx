@@ -1,13 +1,12 @@
 import { PageBody, PageHeader } from "@/components/ui";
-import { DashboardSettings } from "@/components/settings/DashboardSettings";
-import { ServerSettings } from "@/components/settings/ServerSettings";
+import { RoomSettings } from "@/components/settings/RoomSettings";
+import { ReadTimeSettings } from "@/components/settings/ReadTimeSettings";
+import { AccountSettings } from "@/components/settings/AccountSettings";
 
 const SECTIONS = [
-  { id: "dashboard", label: "대시보드 알림" },
-  { id: "claude", label: "Claude Desktop 연결" },
-  { id: "ai", label: "Claude API" },
+  { id: "rooms", label: "채팅방" },
+  { id: "read-time", label: "매일 읽는 시각" },
   { id: "account", label: "로그인" },
-  { id: "data", label: "데이터" },
 ];
 
 export default function SettingsPage() {
@@ -28,8 +27,9 @@ export default function SettingsPage() {
             </ul>
           </nav>
           <div className="flex flex-col gap-9">
-            <DashboardSettings />
-            <ServerSettings />
+            <RoomSettings />
+            <ReadTimeSettings />
+            <AccountSettings />
           </div>
         </div>
       </PageBody>

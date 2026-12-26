@@ -10,7 +10,6 @@ import { claimJob, enqueue, jobStatus, reportJob } from "@/worker/jobs/queue";
 import { jobRunner, jobs } from "@/worker/jobs/schema";
 import { BadResult, type WorkerKind } from "@/worker/jobs/types";
 import * as memos from "@/worker/services/memos";
-import { applyRevision } from "@/worker/services/wiki";
 import { testDb } from "./d1";
 import { MEMO_ANSWER } from "./fake";
 import { clear, seedDemo } from "./seed";
@@ -274,12 +273,11 @@ describe("newb.memo", () => {
   const planOf = (j: Claimed) => toPlan(MEMO_ANSWER, j.input as Parameters<typeof toPlan>[1]);
   /** 메모가 만든 것만 (목데이터와 섞이지 않게) */
   const made = async () => ({
-    items: (await db.select().from(s.items)).filter((i) => ["주간 회의", "보고서 초안 쓰기", "양식 받기", "확인: 결재선이 누구인지"].includes(i.title)),
-    cautions: await db.select().from(s.cautions).where(eq(s.cautions.point, MEMO_ANSWER.cautions[0].point)),
-    revisions: await db.select().from(s.wikiRevisions).where(eq(s.wikiRevisions.message, "메모 내용 반영")),
+    items: (await db.select().from(s.items)).filter((i) => ["주간 회의", "보고서 초안 쓰기", "양식 받기"].includes(i.title)),
+    pages: (await db.select().from(s.wikiPages)).filter((p) => p.body.includes("## 메모에서 추가")).map((p) => p.slug),
   });
 
-  it("메모를 쓴 날과 위키 목록을 넘기고, 결과로 항목·주의할 점·위키 변경을 만든다", async () => {
+  it("메모를 쓴 날과 위키 목록을 넘기고, 결과로 항목을 만들고 위키에 줄을 넣는다", async () => {
     await seedDemo(db);
     await memos.addMemo(db, { id: "m-new", text: "낼 10시 회의" });
     await db.update(s.memos).set({ at: "2026-12-12 23:50:00" }).where(eq(s.memos.id, "m-new"));
@@ -287,28 +285,23 @@ describe("newb.memo", () => {
     expect(j.input).toMatchObject({ text: "낼 10시 회의", date: "2026-12-12" });
     expect((j.input as { pages: unknown[] }).pages).toContainEqual(expect.objectContaining({ slug: "corporate-card" }));
     const plan = planOf(j);
+    const body = async () => (await db.select().from(s.wikiPages).where(eq(s.wikiPages.slug, "corporate-card")))[0].body;
+    const before = await body();
     await Promise.all([done(j, plan), done(j, plan)]);
 
     const memo = await read("m-new");
     expect(memo.status).toBe("done");
-    expect(memo.result?.actions.map((a) => a.kind)).toEqual(["add_caution", "create_event", "create_task", "create_task", "ask", "ask", "update_wiki"]);
-    const { items, cautions, revisions } = await made();
-    expect(items).toHaveLength(4);
+    expect(memo.result?.actions.map((a) => a.kind)).toEqual(["create_event", "create_task", "create_task", "update_wiki"]);
+    const { items, pages } = await made();
+    expect(items).toHaveLength(3);
     expect(items.find((i) => i.title === "주간 회의")).toMatchObject({ kind: "event", startAt: "2026-12-13 10:00:00", endAt: "2026-12-13 11:00:00", allDay: false, location: "회의실 A", priority: null, status: null });
-    // 없는 날짜(2/31)는 메모를 쓴 날로
-    expect(items.find((i) => i.title === "양식 받기")).toMatchObject({ due: "2026-12-12", status: "waiting", waitingFor: "선임님께 최신 양식 위치", priority: "P2" });
-    expect(cautions).toMatchObject([{ byRole: "팀장님", sourceKind: "memo", sourceId: "m-new", intervalDays: 1, archived: false }]);
+    // 끝만 있으면 시작은 메모를 쓴 날, 없는 날짜(2/31)는 짐작하지 않고 '모름'으로
+    expect(items.find((i) => i.title === "보고서 초안 쓰기")).toMatchObject({ startAt: "2026-12-12 00:00:00", endAt: "2026-12-14 23:59:00", allDay: true, status: "todo" });
+    expect(items.find((i) => i.title === "양식 받기")).toMatchObject({ startAt: null, endAt: null, status: "todo", priority: "mid" });
 
-    // 같은 문서의 두 줄은 확인 대기인 변경 하나로, 본문은 그대로 두고
-    expect(revisions).toHaveLength(1);
-    const [rev] = revisions;
-    expect(rev).toMatchObject({ status: "pending", author: "claude", conflicts: [] });
-    expect(rev.after.body).toBe(`${rev.before.body}\n\n## 메모에서 추가\n- 영수증은 쓴 날에 올린다\n- 주말에는 쓰지 않는다`);
-    expect(memo.result?.actions.at(-1)?.revisionId).toBe(rev.id);
-    const body = async () => (await db.select().from(s.wikiPages).where(eq(s.wikiPages.slug, "corporate-card")))[0].body;
-    expect(await body()).toBe(rev.before.body);
-    expect(await applyRevision(db, rev.id)).toBe(true);
-    expect(await body()).toBe(rev.after.body);
+    // 같은 문서의 두 줄은 한 번에 끝에 붙는다
+    expect(pages).toEqual(["corporate-card"]);
+    expect(await body()).toBe(`${before}\n\n## 메모에서 추가\n- 영수증은 쓴 날에 올린다\n- 주말에는 쓰지 않는다`);
   });
 
   it("정리하는 사이 지운 메모는 작업도 없어지고 결과는 버린다", async () => {
@@ -316,7 +309,7 @@ describe("newb.memo", () => {
     const j = (await claim())!;
     await memos.deleteMemo(db, "m1");
     await expect(done(j, planOf(j))).rejects.toMatchObject({ status: 409 });
-    expect(await made()).toEqual({ items: [], cautions: [], revisions: [] });
+    expect(await made()).toEqual({ items: [], pages: [] });
     expect(await db.select().from(jobs)).toEqual([]);
     await memos.addMemo(db, { id: "m2", text: "x" });
     await memos.deleteMemo(db, "m2");
@@ -333,7 +326,7 @@ describe("newb.memo", () => {
     await done(j, planOf(j));
     expect((await read("m1")).status).toBe("done");
     expect(await claim()).toBeNull();
-    expect((await made()).items).toHaveLength(4);
+    expect((await made()).items).toHaveLength(3);
   });
 
   it("진행 중에 또 맡겨도 두 번 돌지 않는다 (항목이 겹치지 않게)", async () => {
@@ -345,13 +338,13 @@ describe("newb.memo", () => {
     // 끝난 메모에 작업이 잘못 생겨도 할 일이 없으면 지운다
     await enqueue(db, { kind: "newb.memo", ref: "m1" });
     expect(await claim()).toBeNull();
-    expect((await made()).items).toHaveLength(4);
+    expect((await made()).items).toHaveLength(3);
   });
 
   it("모양이 다른 결과는 거절한다", async () => {
     await memos.addMemo(db, { id: "m1", text: "x" });
     const j = (await claim())!;
-    for (const bad of [null, "글", {}, { ...planOf(j), events: "x" }, { ...planOf(j), asks: Array(21).fill("x") }]) await expect(done(j, bad)).rejects.toMatchObject({ status: 400 });
+    for (const bad of [null, "글", {}, { ...planOf(j), events: "x" }, { ...planOf(j), tasks: Array(21).fill("x") }]) await expect(done(j, bad)).rejects.toMatchObject({ status: 400 });
     expect((await read("m1")).status).toBe("processing");
   });
 
@@ -363,7 +356,6 @@ describe("newb.memo", () => {
     await done(j, planOf(j));
     const last = (await read("m-new")).result!.actions.at(-1)!;
     expect(last.label).toContain("넣지 못함");
-    expect(last.revisionId).toBeUndefined();
-    expect((await made()).revisions).toEqual([]);
+    expect((await made()).pages).toEqual([]);
   });
 });

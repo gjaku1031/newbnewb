@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import clsx from "clsx";
 import {
   DndContext,
   DragOverlay,
@@ -15,23 +16,25 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { addMonths, parseISO, startOfMonth } from "date-fns";
-import { CalendarDays, ChevronLeft, ChevronRight, Inbox, Plus, Table2 } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Item } from "@/lib/types";
-import { displayKind } from "@/lib/items";
 import { fmt } from "@/lib/date";
-import { updateItem, useItems, useTags } from "@/lib/itemStore";
+import { addItem, updateItem, useItems } from "@/lib/itemStore";
+import { EventWindow } from "@/components/item/EventWindow";
 import { openItem, useOpenItem } from "@/components/item/ItemPeek";
-import { NewItemDialog } from "@/components/item/NewItemDialog";
+import { TaskWindow, type NewItem } from "@/components/item/TaskWindow";
 import { toast } from "@/components/Toast";
 import { TODAY } from "@/lib/today";
-import { Button, IconButton, PriorityBadge, Seg } from "@/components/ui";
+import { Button, Group, IconButton, PageBody, PageHeader } from "@/components/ui";
 import { usePhone } from "@/components/usePhone";
-import { Filters, NOTHING_HIDDEN, type Hidden } from "./Filters";
-import { DropZone, kindVars, TrayChip } from "./items";
+import { Board } from "./Board";
+import { Notes } from "@/components/note/Notes";
+import { ReportWindow } from "@/components/report/ReportWindow";
+import { WorkLogWindow } from "@/components/worklog/WorkLogWindow";
+import { Lifted } from "./items";
 import { MonthGrid } from "./MonthGrid";
 import { MonthPhone } from "./MonthPhone";
-import { TableView } from "./TableView";
-import { applyResize, asCal, dateAtPoint, dateKey, daysBetween, dragItemId, isPlaced, parseDropDate, shiftItem, startDay, type Edge } from "./model";
+import { applyResize, asCal, dateAtPoint, dateKey, daysBetween, dragItemId, parseDropDate, shiftItem, type Edge } from "./model";
 
 /** 드롭 위치는 막대 전체가 아니라 포인터(손가락) 아래 칸으로 판단 */
 const collision: CollisionDetection = (args) => {
@@ -39,27 +42,24 @@ const collision: CollisionDetection = (args) => {
   return hit.length ? hit : rectIntersection(args);
 };
 
-type View = "calendar" | "table";
-const VIEWS = [
-  ["calendar", <><CalendarDays aria-hidden /> 캘린더</>],
-  ["table", <><Table2 aria-hidden /> 데이터베이스</>],
-] as const;
-
-/** "작업" 화면: 같은 데이터·필터로 캘린더 / 데이터베이스(표) 보기 전환 (둘 다 월별) */
+/** "업무" 화면: 위에 칸반, 아래에 캘린더 */
 export function WorkView() {
   const phone = usePhone();
   const items = useItems();
-  const tags = useTags();
   const selection = useOpenItem();
-  const [view, setView] = useState<View>("calendar");
-  const [hidden, setHidden] = useState<Hidden>(NOTHING_HIDDEN);
   const [month, setMonth] = useState<Date>(() => startOfMonth(parseISO(TODAY)));
   /** 폰 달력에서 고른 날 */
   const [day, setDay] = useState(TODAY);
-  /** 새 항목 창: null = 닫힘, "" = 날짜 없이, "YYYY-MM-DD" = 그 날짜로 */
-  const [creating, setCreating] = useState<string | null>(null);
+  const [eventsOnly, setEventsOnly] = useState(false);
+  const [starsOnly, setStarsOnly] = useState(false);
+  const [hideDone, setHideDone] = useState(false);
+  const [creating, setCreating] = useState<{ kind: Item["kind"]; day?: string; starred?: boolean } | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const [logging, setLogging] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
-  /** 여러 날 항목을 가운데쯤 잡고 끌 때, 잡은 지점이 시작일에서 며칠 떨어졌는지 */
+  /** 마우스를 올린 항목. 칸반과 캘린더에서 함께 짚는다 */
+  const [hot, setHot] = useState<string | null>(null);
+  /** 여러 날 항목을 가운데쯤 잡고 끌 때, 잡은 지점이 시작날에서 며칠 떨어졌는지 */
   const grabOffset = useRef(0);
 
   // 마우스는 5px 움직이면 드래그, 터치(아이패드·아이폰)는 길게 눌러 드래그
@@ -69,84 +69,47 @@ export function WorkView() {
   );
 
   const itemOf = (id?: string | null) => (id ? items.find((i) => i.id === id) : undefined);
-
-  /** 거르기: 유형이 숨겨졌거나, 붙은 태그 중 하나라도 숨겨졌으면 안 보임 */
-  const isVisible = (i: Item) =>
-    !hidden.kinds.has(displayKind(i)) && !i.tags.some((t) => hidden.tags.has(t)) && !(i.kind === "task" && i.status && hidden.status.has(i.status));
-
-  // 표 보기: 이번 달에 걸친 항목 + 날짜는 없지만 마감이 이번 달인 할 일
-  const monthKey = fmt(month, "yyyy-MM");
-  const inMonth = (i: Item) => {
-    if (i.start) {
-      const s = i.start.slice(0, 7);
-      const e = (i.end ?? i.start).slice(0, 7);
-      return s <= monthKey && e >= monthKey;
-    }
-    return !!i.due && i.due.slice(0, 7) === monthKey;
-  };
-  const tableRows = items.filter(isVisible).filter(inMonth);
-
-  const placed = items.filter(isPlaced).filter(isVisible).map(asCal);
-  const unscheduled = items.filter((i) => i.kind === "task" && !i.start && isVisible(i) && i.status !== "done");
+  const placed = items.filter((i) => (!eventsOnly || i.kind === "event") && (!starsOnly || i.starred) && (!hideDone || i.status !== "done")).flatMap(asCal);
 
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
     setDragging(id);
     grabOffset.current = 0;
-    const it = itemOf(dragItemId(id));
     const act = e.activatorEvent as MouseEvent | TouchEvent;
     const pt = "touches" in act ? act.touches[0] : act;
     // 폰은 고른 날의 목록에서 끌기 시작한다
-    const grabbed = it?.start && pt ? (dateAtPoint(pt.clientX, pt.clientY) ?? (phone ? day : null)) : null;
-    if (it?.start && grabbed) grabOffset.current = Math.max(0, daysBetween(it.start.slice(0, 10), grabbed));
+    const grabbed = pt ? (dateAtPoint(pt.clientX, pt.clientY) ?? (phone ? day : null)) : null;
+    const [cal] = itemOf(dragItemId(id)) ? asCal(itemOf(dragItemId(id))!) : [];
+    if (cal && grabbed) grabOffset.current = Math.max(0, daysBetween(cal.start.slice(0, 10), grabbed));
+  };
+
+  const change = (before: Item, next: Pick<Item, "start" | "end">, message: string) => {
+    updateItem(before.id, (i) => ({ ...i, ...next }));
+    toast(message, { label: "되돌리기", onClick: () => updateItem(before.id, (i) => ({ ...i, start: before.start, end: before.end })) });
   };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     setDragging(null);
-    if (!over) return;
-    const id = dragItemId(String(active.id));
-    const it = itemOf(id);
-    if (!it) return;
-    const overId = String(over.id);
-
-    // 보관함으로: 할 일만 미배치로
-    if (overId === "tray") {
-      if (it.kind === "task" && it.start) {
-        updateItem(id, (i) => ({ ...i, start: undefined, end: undefined, allDay: undefined }));
-        toast(`‘${it.title}’ 미배치로 옮김`);
-      }
-      return;
-    }
-
-    const date = parseDropDate(overId);
-    if (!date) return;
-    setDay(date);
-
-    if (!it.start) {
-      // 미배치 할 일 → 그 날 종일 배치
-      updateItem(id, (i) => ({ ...i, start: `${date}T00:00`, end: `${date}T23:59`, allDay: true }));
-      toast(`‘${it.title}’ ${fmt(date, "M월 d일 (EEE)")}에 배치`);
-      return;
-    }
-
-    const cal = asCal(it);
-    const delta = daysBetween(startDay(cal), date) - grabOffset.current;
+    const it = itemOf(dragItemId(String(active.id)));
+    const date = over && parseDropDate(String(over.id));
+    const [cal] = it ? asCal(it) : [];
+    if (!it || !cal || !date) return;
+    const delta = daysBetween(cal.start.slice(0, 10), date) - grabOffset.current;
     if (delta === 0) return;
-    const moved = shiftItem(cal, delta);
-    updateItem(id, (i) => ({ ...i, start: moved.start, end: moved.end }));
-    toast(`‘${it.title}’ ${fmt(startDay(moved), "M월 d일 (EEE)")}로 이동`);
+    setDay(date);
+    const { start, end } = shiftItem(it, delta);
+    change(it, { start, end }, `‘${it.title}’ ${fmt((start ?? end)!, "M월 d일 (EEE)")}로 옮겼어요`);
   };
 
   const resizeItem = (id: string, edge: Edge, date: string) => {
     const it = itemOf(id);
-    if (!it?.start) return;
-    const cal = asCal(it);
+    const [cal] = it ? asCal(it) : [];
+    if (!it || !cal) return;
     const next = applyResize(cal, edge, date);
     if (next.start === cal.start && next.end === cal.end) return;
-    updateItem(id, (i) => ({ ...i, start: next.start, end: next.end }));
-    const s = fmt(next.start, "M월 d일");
-    const e = fmt(next.end, "M월 d일");
-    toast(s === e ? `‘${it.title}’ ${s} 하루` : `‘${it.title}’ ${s} – ${e}`);
+    // 모르는 쪽 날짜는 모르는 채로 둔다
+    const [start, end] = [it.start && next.start, it.end && next.end];
+    change(it, { start, end }, `‘${it.title}’ ${start ? fmt(start, "M월 d일") : "모름"} – ${end ? fmt(end, "M월 d일") : "모름"}`);
   };
 
   const showMonth = (next: Date) => {
@@ -154,88 +117,93 @@ export function WorkView() {
     const key = dateKey(next);
     setDay(TODAY.startsWith(key.slice(0, 7)) ? TODAY : key);
   };
+  /** 캘린더에서 새로 만들기: '일정만 보기'면 일정, '별만 보기'면 별이 달린 채로 */
+  const createAt = (at: string) => setCreating({ kind: eventsOnly ? "event" : "task", day: at, starred: starsOnly || undefined });
+  const create = (item: NewItem) => {
+    addItem(item);
+    setCreating(null);
+    if (item.kind === "event" && item.start) {
+      setMonth(startOfMonth(parseISO(item.start)));
+      setDay(item.start.slice(0, 10));
+    }
+    toast(item.kind === "event" ? "일정을 만들었어요" : "만들었어요");
+  };
+  const newLabel = eventsOnly ? "일정" : "업무";
   const dragged = itemOf(dragging && dragItemId(dragging));
-  const newButton = (className: string) => (
-    <Button variant="primary" size="sm" onClick={() => setCreating("")} className={className}>
-      <Plus /> 새 항목
-    </Button>
-  );
+  const toggleClass = (on: boolean, color: string) => clsx("shrink-0", on && color);
 
   return (
-    <DndContext
-      id="calendar-dnd"
-      sensors={sensors}
-      collisionDetection={collision}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-    >
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <IconButton label="이전 달" onClick={() => showMonth(addMonths(month, -1))}>
-              <ChevronLeft />
-            </IconButton>
-            <h2 aria-live="polite" className="min-w-[132px] text-center font-serif text-[22px] leading-snug font-medium max-md:flex-1">
-              {fmt(month, "yyyy년 M월")}
-            </h2>
-            <IconButton label="다음 달" onClick={() => showMonth(addMonths(month, 1))}>
-              <ChevronRight />
-            </IconButton>
-            <Button size="sm" onClick={() => showMonth(startOfMonth(parseISO(TODAY)))}>
-              오늘
-            </Button>
-            <Seg label="보기" value={view} onChange={setView} options={VIEWS} className="max-md:w-full md:ml-auto" />
-            {newButton("max-md:hidden")}
-          </div>
-          {/* 폰에서는 한 줄로 두고 옆으로 민다 */}
-          <div className="flex gap-2 max-md:-mx-5 max-md:overflow-x-auto max-md:px-5 max-md:py-0.5 max-md:[scrollbar-width:none] md:flex-wrap">
-            {newButton("shrink-0 md:hidden")}
-            <Filters tags={tags} hidden={hidden} onChange={setHidden} />
-          </div>
-        </div>
-
-        {view === "calendar" ? (
+    <>
+      <PageHeader
+        title="업무"
+        actions={
           <>
-            {/* 미배치 할 일 보관함 */}
-            <DropZone id="tray" className="flex flex-wrap items-center gap-2 rounded-card border border-dashed border-line-strong px-3.5 py-2.5">
-              <span className="mr-1 flex items-center gap-[7px] text-[15px] text-muted">
-                <Inbox aria-hidden className="size-5" strokeWidth={1.6} />
-                미배치 {unscheduled.length}
-              </span>
-              {unscheduled.map((i) => (
-                <TrayChip key={i.id} item={i} selected={selection === i.id} onSelect={() => openItem(i.id)} />
-              ))}
-            </DropZone>
-            {phone ? (
-              <MonthPhone month={month} day={day} onDay={setDay} items={placed} tags={tags} selection={selection} onSelect={openItem} onCreateAt={setCreating} />
-            ) : (
-              <MonthGrid month={month} items={placed} tags={tags} selection={selection} onSelect={openItem} onResize={resizeItem} onCreateAt={setCreating} />
-            )}
+            <Button size="sm" onClick={() => setLogging(true)}>
+              업무일지 작성
+            </Button>
+            <Button size="sm" onClick={() => setReporting(true)}>
+              보고
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setCreating({ kind: "task" })}>
+              새 업무
+            </Button>
           </>
-        ) : (
-          <TableView items={tableRows} tags={tags} selection={selection} onSelect={openItem} onUpdate={updateItem} onCreate={() => setCreating("")} />
-        )}
-      </div>
+        }
+      />
+      <PageBody className="flex flex-col gap-9">
+        <Group title="노트">
+          <Notes />
+        </Group>
+        <Group title="칸반 보드">
+          <Board items={items} phone={phone} onOpen={openItem} onHot={setHot} />
+        </Group>
 
-      <DragOverlay dropAnimation={null}>
-        {dragged && (
-          <div style={kindVars(dragged)} className="flex w-fit max-w-[240px] items-center gap-2 rounded-[9px] border-[1.5px] border-(--k) bg-(--ks) px-2.5 py-1.5 text-[14px]">
-            {dragged.priority && <PriorityBadge p={dragged.priority} compact />}
-            <span className="truncate">{dragged.title}</span>
-          </div>
-        )}
-      </DragOverlay>
+        <DndContext id="calendar-dnd" sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragCancel={() => setDragging(null)} onDragEnd={onDragEnd}>
+          <Group title="캘린더">
+          <section aria-label="캘린더" className="flex flex-col gap-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 aria-live="polite" className="min-w-[142px] font-serif text-[22px] leading-snug font-medium max-md:flex-1">
+                {fmt(month, "yyyy년 M월")}
+              </h3>
+              <IconButton label="이전 달" onClick={() => showMonth(addMonths(month, -1))}>
+                <ChevronLeft />
+              </IconButton>
+              <Button size="sm" onClick={() => showMonth(startOfMonth(parseISO(TODAY)))}>
+                오늘
+              </Button>
+              <IconButton label="다음 달" onClick={() => showMonth(addMonths(month, 1))}>
+                <ChevronRight />
+              </IconButton>
+              <div className="flex gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 md:ml-auto">
+                <Button size="sm" aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)} className={toggleClass(hideDone, "border-accent-ink! bg-accent-soft! font-semibold text-accent-ink!")}>
+                  완료 숨기기
+                </Button>
+                <Button size="sm" aria-pressed={starsOnly} onClick={() => setStarsOnly(!starsOnly)} className={toggleClass(starsOnly, "border-accent-ink! bg-accent-soft! font-semibold text-accent-ink!")}>
+                  별만 보기
+                </Button>
+                <Button size="sm" aria-pressed={eventsOnly} onClick={() => setEventsOnly(!eventsOnly)} className={toggleClass(eventsOnly, "border-(--kind-event)! bg-(--kind-event-soft)! font-semibold text-(--kind-event)!")}>
+                  일정만 보기
+                </Button>
+                <Button size="sm" variant="primary" onClick={() => setCreating({ kind: "event", day: phone ? day : undefined, starred: starsOnly || undefined })}>
+                  일정 추가
+                </Button>
+              </div>
+            </div>
+            {phone ? (
+              <MonthPhone month={month} day={day} onDay={setDay} items={placed} newLabel={newLabel} onSelect={openItem} onCreateAt={createAt} />
+            ) : (
+              <MonthGrid month={month} items={placed} selection={selection} hot={hot} newLabel={newLabel} onSelect={openItem} onHot={setHot} onResize={resizeItem} onCreateAt={createAt} />
+            )}
+          </section>
+          </Group>
+          <DragOverlay dropAnimation={null}>{dragged && <Lifted item={dragged} />}</DragOverlay>
+        </DndContext>
+      </PageBody>
 
-      {creating !== null && (
-        <NewItemDialog
-          date={creating || undefined}
-          onClose={() => setCreating(null)}
-          onCreated={(id) => {
-            setCreating(null);
-            openItem(id);
-          }}
-        />
-      )}
-    </DndContext>
+      {logging && <WorkLogWindow onClose={() => setLogging(false)} />}
+      {reporting && <ReportWindow onClose={() => setReporting(false)} />}
+      {creating?.kind === "task" && <TaskWindow seed={{ day: creating.day, item: { starred: creating.starred } }} onSave={create} onClose={() => setCreating(null)} />}
+      {creating?.kind === "event" && <EventWindow day={creating.day} starred={creating.starred} onSave={create} onClose={() => setCreating(null)} />}
+    </>
   );
 }

@@ -6,17 +6,13 @@ import { createContext, Fragment, useContext, useState, type ReactNode } from "r
 import { Dropdown as CommonDropdown } from "@/components/Dropdown";
 import { Sheet } from "@/components/Sheet";
 import { buttonClass, Seg as CommonSeg } from "@/components/ui";
-import type { Cite, Cites } from "./types";
+import type { Cite, Cites, Figure } from "./types";
 
 /** 공부 화면의 조각들 */
 
 export const Icon = ({ as: As, size = 24 }: { as: LucideIcon; size?: number }) => <As size={size} strokeWidth={1.6} aria-hidden />;
 
-/** 오른쪽 위 '일 / 공부' 토글이 들어올 자리 */
-export const Corner = createContext<ReactNode>(null);
-
 export function Head({ title, over, big, back }: { title: ReactNode; over?: ReactNode; big?: boolean; back?: ReactNode }) {
-  const corner = useContext(Corner);
   const heading = (
     <h1 tabIndex={-1} className={big ? "big" : undefined}>
       {title}
@@ -27,7 +23,6 @@ export function Head({ title, over, big, back }: { title: ReactNode; over?: Reac
       <div className="row sp">
         {back}
         <div className="g">{over ? <p className="tag">{over}</p> : heading}</div>
-        <div className="corner">{corner}</div>
       </div>
       {over && heading}
     </header>
@@ -148,6 +143,22 @@ export const Table = ({ head, rows }: { head: string[]; rows: string[][] }) => (
     </table>
   </div>
 );
+
+/** 문제나 노트의 표와 그림. 그림은 img로 그려 안에 든 스크립트가 돌지 않는다 */
+export const FigureView = ({ figure: f }: { figure: Figure }) =>
+  f.kind === "svg" ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="fig" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(/\sxmlns=/.test(f.svg) ? f.svg : f.svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"'))}`} alt={f.alt} />
+  ) : (
+    <figure>
+      {f.title && (
+        <figcaption>
+          <small>{f.title}</small>
+        </figcaption>
+      )}
+      <Table head={f.head} rows={f.rows} />
+    </figure>
+  );
 
 export const source = (c: Cite) => `${c.book} ${c.page}쪽`;
 export const Quote = ({ cite }: { cite: Cite }) =>

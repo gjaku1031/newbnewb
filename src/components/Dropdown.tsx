@@ -4,7 +4,6 @@ import clsx from "clsx";
 import { Check, ChevronDown } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Modal } from "./Sheet";
-import { Button } from "./ui";
 
 /** [값, 보일 것]. 보일 것은 글자나 조각(꼬리표 등) */
 export type Options<T> = readonly (readonly [value: T, label: ReactNode])[];
@@ -37,20 +36,10 @@ export function Dropdown<T>({ options, value, onChange, children, ...look }: Loo
   );
 }
 
-/** 여러 개를 고르는 목록. 골라도 닫히지 않는다. onToggle은 누른 값 하나를 받는다 */
-export function MultiDropdown<T>({ options, values, onToggle, children, ...look }: Look & { children: ReactNode; options: Options<T>; values: readonly T[]; onToggle: (value: T) => void }) {
-  return (
-    <Base {...look} multi options={options} isOn={(v) => values.includes(v)} onPick={onToggle}>
-      {children}
-    </Base>
-  );
-}
-
 interface Choices<T> {
   options: Options<T>;
   isOn: (value: T) => boolean;
   onPick: (value: T) => void;
-  multi?: boolean;
 }
 
 function Base<T>({ label, children, variant = "field", active, className, footer, ...choices }: Look & Choices<T>) {
@@ -88,7 +77,7 @@ function Base<T>({ label, children, variant = "field", active, className, footer
   );
 }
 
-function Menu<T>({ label, options, isOn, onPick, multi = false, footer, anchor, onClose }: Choices<T> & { label: string; footer?: ReactNode; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
+function Menu<T>({ label, options, isOn, onPick, footer, anchor, onClose }: Choices<T> & { label: string; footer?: ReactNode; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: "", at: 0 });
   const close = () => list.current?.closest("dialog")?.close();
@@ -115,7 +104,7 @@ function Menu<T>({ label, options, isOn, onPick, multi = false, footer, anchor, 
     const all = items();
     const now = all.indexOf(document.activeElement as HTMLElement);
     let next = { ArrowDown: (now + 1) % all.length, ArrowUp: (now - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
-    if (e.key === "Tab" && !multi && !footer) {
+    if (e.key === "Tab" && !footer) {
       e.preventDefault();
       return close();
     }
@@ -144,7 +133,7 @@ function Menu<T>({ label, options, isOn, onPick, multi = false, footer, anchor, 
       <p aria-hidden className="px-3.5 pb-2.5 font-serif text-[20px] leading-snug font-medium md:hidden">
         {label}
       </p>
-      <div ref={list} role="listbox" aria-label={label} aria-multiselectable={multi || undefined} onKeyDown={onKeyDown} className="flex flex-col gap-0.5">
+      <div ref={list} role="listbox" aria-label={label} onKeyDown={onKeyDown} className="flex flex-col gap-0.5">
         {options.map(([value, text], i) => {
           const on = isOn(value);
           return (
@@ -156,7 +145,7 @@ function Menu<T>({ label, options, isOn, onPick, multi = false, footer, anchor, 
               tabIndex={-1}
               onClick={() => {
                 onPick(value);
-                if (!multi) close();
+                close();
               }}
               className={clsx(
                 "flex min-h-13.5 w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[18px] -outline-offset-2 md:min-h-11 md:text-[16px]",
@@ -170,11 +159,6 @@ function Menu<T>({ label, options, isOn, onPick, multi = false, footer, anchor, 
         })}
       </div>
       {footer}
-      {multi && (
-        <Button variant="primary" onClick={close} className="mt-3 w-full md:hidden">
-          완료
-        </Button>
-      )}
     </Modal>
   );
 }

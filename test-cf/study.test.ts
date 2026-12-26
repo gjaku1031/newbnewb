@@ -244,7 +244,7 @@ describe("문제·즐겨찾기·표시", () => {
     await study.setReported(d1, ME, "24-01-02", true);
     const [a, b] = await study.loadQuestions(d1, ME, ["24-01-02", "24-01-01"]);
     expect(a).toEqual({
-      id: "24-01-02", subject: 1, chapter: 1, stem: "24-01-02번 문제", box: null, choices: ["가", "나", "다", "라", "마"], answer: 2, explanation: "풀이",
+      id: "24-01-02", subject: 1, chapter: 1, stem: "24-01-02번 문제", box: null, figures: null, choices: ["가", "나", "다", "라", "마"], answer: 2, explanation: "풀이",
       detail: null, notices: [], adds: [], freq: 4, rate: 50, favorite: true, reported: true,
     });
     expect(b).toMatchObject({ id: "24-01-01", favorite: false, reported: false });

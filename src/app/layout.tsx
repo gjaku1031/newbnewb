@@ -9,7 +9,7 @@ import { WorkspaceGate } from "@/components/workspace/WorkspaceGate";
 
 export const metadata: Metadata = {
   title: "newb — 신입과 함께 일하는 에이전트",
-  description: "사내 문서·매뉴얼·조언을 쌓고, 확실한 답과 알아올 것을 알려주는 신입용 업무 도우미",
+  description: "업무와 일정, 회사에서 알게 된 것을 정리하는 신입용 업무 도우미",
 };
 
 export const viewport: Viewport = {

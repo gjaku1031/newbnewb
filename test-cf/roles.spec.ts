@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addVirtualAuthenticator } from "../e2e/passkey";
+import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 
 /** 공부만 하는 사람(study)에게 newb 화면이 보이지 않는지, 주인은 양쪽을 오갈 수 있는지 */
@@ -23,7 +23,8 @@ function apiCalls(page: Page) {
 async function expectOnlyStudy(page: Page, links: string[] = []) {
   await expect(page).toHaveURL(`${server.origin}/study`);
   await expect(page.getByRole("heading", { name: "공부" })).toBeVisible();
-  await expect(page.getByRole("navigation")).toHaveCount(0);
+  // newb의 메뉴는 없다 (공부 메뉴는 따로 있다)
+  await expect(page.getByRole("navigation", { name: "메뉴", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link")).toHaveText(links);
   await expect(page.getByRole("button", { name: /메모/ })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(/법인카드|한빛물산|위키/);
@@ -37,7 +38,7 @@ test("study 초대로 등록하면 공부 화면만 나오고, 어느 주소를 
   await expectOnlyStudy(page);
   await page.screenshot({ path: `${SHOTS}/6-공부-자료-없음.png` });
 
-  for (const path of ["/", "/tasks", "/tasks?item=i1", "/wiki", "/wiki/corporate-card", "/memos", "/questions", "/questions/q1", "/reschedule", "/settings"]) {
+  for (const path of ["/", "/tasks", "/tasks?item=i1", "/wiki", "/wiki/corporate-card", "/memos", "/alerts", "/settings"]) {
     await page.goto(server.origin + path);
     await expectOnlyStudy(page);
   }
@@ -56,7 +57,7 @@ test("주인은 공부 화면을 열 수 있고, newb로 돌아오면 작업공�
   await expectOnlyStudy(page, ["일", "공부"]);
   expect(calls).not.toContain("/api/workspace");
   await page.getByRole("link", { name: "일", exact: true }).click();
-  await expect(page).toHaveURL(`${server.origin}/`);
+  await expect(page).toHaveURL(`${server.origin}/tasks`);
   await page.goto(`${server.origin}/wiki`);
   await expect(page.getByRole("link", { name: /법인카드 사용 규정/ }).first()).toBeVisible();
 

@@ -1,6 +1,6 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { MAX_ATTEMPTS, type ClaimRequest, type JobError, type JobReport, type JobView, type RunnerView } from "@/lib/jobs";
-import { newId } from "@/server/ids";
+import { newId } from "@/worker/ids";
 import { statement, type Db } from "../db/client";
 import { guard, isGuardFailure, retryOnGuard } from "../db/guard";
 import { inSeconds, inSecondsSql, NOW, NOW_SQL } from "../db/time";

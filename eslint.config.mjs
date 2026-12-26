@@ -20,6 +20,8 @@ const eslintConfig = defineConfig([
     // e2e 결과물 (Playwright 리포트·트레이스)
     "test-results/**",
     "playwright-report/**",
+    // 이 컴퓨터에만 두는 것 (git에도 없음)
+    ".private/**",
   ]),
 ]);
 

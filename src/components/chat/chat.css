@@ -9,8 +9,8 @@
     @media (width >= 43.75rem) {
       right: 28px;
     }
-    /* 공부 화면은 1000px부터 메뉴가 왼쪽으로 가서 아래가 빈다 */
-    @media (width >= 1000px) {
+    /* 768px부터 메뉴가 왼쪽으로 가서 아래가 빈다 */
+    @media (width >= 768px) {
       bottom: 28px;
     }
   }
@@ -23,7 +23,7 @@
     }
   }
   /* 공부 화면 아래에 알림 줄이 떠 있으면 그 위로 */
-  body:has(.study > .status) .chat-button:not(.placed) {
+  body:has(.study .pane > .status) .chat-button:not(.placed) {
     margin-bottom: 48px;
   }
   /* 노트의 주석 칸도 같다. 문제 풀기: 폰은 '정답 확인' 줄의 오른쪽 끝에 들어가 선택지를 가리지 않는다. 넓은 화면은 문제 쪽 단의 구석 */
@@ -134,6 +134,18 @@
     }
     li[data-deep] {
       padding-left: 20px;
+    }
+    table {
+      font-size: 15px;
+    }
+    :is(th, td) {
+      padding: 5px 14px 5px 0;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      font-weight: 600;
     }
     blockquote {
       padding-left: 12px;

@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { devices, expect, test, type Page } from "@playwright/test";
-import { addVirtualAuthenticator } from "../e2e/passkey";
+import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 
 /** 공부 화면 — 폰과 iPad 크기로 고르기 → 풀기 → 해설 → 결과. 문제는 모두 지어낸 것이다 */
@@ -141,23 +141,59 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       expect(errors).toEqual([]);
     });
 
-    test("주인에게는 화면마다 오른쪽 위에 일 / 공부 전환이 있고, 문제를 푸는 동안에는 없다", async ({ page }) => {
+    test("주인: 일 / 공부 전환과 메뉴가 일 화면과 같은 자리에 있고, 문제를 푸는 동안에는 없다", async ({ page }) => {
       const errors: string[] = [];
       await open(page, errors, "owner");
       const toggle = page.getByRole("group", { name: "일과 공부 전환" });
-      await page.screenshot({ path: `${SHOTS}/공부-${name}-주인.png` });
+      const wide = name === "iPad";
+      /** 전환과 메뉴의 자리와 모양 */
+      const look = async () => ({
+        toggle: await toggle.boundingBox(),
+        // 폰의 아래 메뉴도 칸과 아이콘의 자리가 같다
+        ...(!wide && { tabs: await page.locator("nav:visible a").evaluateAll((all) => all.map((e) => [e, e.querySelector("svg")!].map((x) => x.getBoundingClientRect().toJSON()))) }),
+        ...(wide && {
+          menu: await page.locator("aside:has([aria-label='일과 공부 전환'])").evaluate((e) => [e.getBoundingClientRect().width, getComputedStyle(e).backgroundColor]),
+          first: await page.locator("aside nav a").first().evaluate((e) => [e.getBoundingClientRect().toJSON(), getComputedStyle(e).fontSize]),
+          // 세로 화면에는 없다
+          fold: await page.locator("aside:has([aria-label='일과 공부 전환']) > button").boundingBox(),
+        }),
+      });
+      await page.goto(`${server.origin}/tasks`);
+      await expect(toggle).toBeVisible();
+      const work = await look();
+      await page.screenshot({ path: `${SHOTS}/일관성-${name}-일.png` });
+      await toggle.getByRole("link", { name: "공부" }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(/남았어요|오늘이에요|수고했어요/);
       for (const to of ["홈", "풀기", "즐겨찾기", "노트", "성취도"]) {
         await page.getByRole("navigation", { name: "공부 메뉴" }).getByRole("link", { name: to }).click();
-        const at = (await toggle.boundingBox())!;
-        const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
-        expect(title.x + title.width <= at.x || title.y >= at.y + at.height, `${to}: 제목과 겹치지 않음`).toBe(true);
-        // 화면 오른쪽 위, 다른 것에 가리거나 겹치지 않게
-        expect(page.viewportSize()!.width - at.x - at.width, `${to}: 오른쪽 끝`).toBeLessThan(60);
-        // 오른쪽 단이 있는 화면이면 (비어 있거나 노트 목록처럼 한 단이면 없다)
-        const tops = await page.locator(".cols > div:nth-child(2) > *").evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top));
-        expect(Math.min(...tops), `${to}: 오른쪽 단과 겹치지 않음`).toBeGreaterThanOrEqual(at.y + at.height);
+        await expect(page.getByRole("navigation", { name: "공부 메뉴" }).getByRole("link", { name: to })).toHaveAttribute("aria-current", "page");
+        expect(await look(), to).toEqual(work);
         await page.screenshot({ path: `${SHOTS}/공부-${name}-주인-${to}.png` });
         expect(await noOverflow(page)).toBe(true);
+      }
+      if (wide) {
+        // 접은 것은 일 화면에서도 접혀 있다
+        await page.getByRole("button", { name: "메뉴 접기" }).click();
+        await page.screenshot({ path: `${SHOTS}/공부-${name}-접힘.png` });
+        const folded = await look();
+        expect(folded.menu![0]).toBe(76);
+        await toggle.getByRole("link", { name: "일", exact: true }).click();
+        await expect(page).toHaveURL(/\/tasks$/);
+        expect(await look()).toEqual(folded);
+        await page.keyboard.press("Control+\\");
+        await toggle.getByRole("link", { name: "공부" }).click();
+        await expect(page.getByRole("button", { name: "메뉴 접기" })).toBeVisible();
+        // 세로로 돌려도 메뉴는 왼쪽에 남는다
+        const size = page.viewportSize()!;
+        await page.setViewportSize({ width: size.height, height: size.width });
+        const upright = await look();
+        await page.screenshot({ path: `${SHOTS}/공부-${name}-세로.png` });
+        expect(await noOverflow(page)).toBe(true);
+        await toggle.getByRole("link", { name: "일", exact: true }).click();
+        await expect(page).toHaveURL(/\/tasks$/);
+        expect(await look()).toEqual(upright);
+        await page.setViewportSize(size);
+        await toggle.getByRole("link", { name: "공부" }).click();
       }
       await page.getByRole("link", { name: "홈" }).click();
       await page.getByRole("button", { name: "바로 풀기" }).click();
@@ -640,7 +676,7 @@ for (const [name, device] of [["iPhone", phone], ["Android", android], ["iPad", 
       const deep = await length();
       for (let i = 0; i < 3; i++) {
         await to("일");
-        await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+        await expect.poll(() => new URL(page.url()).pathname).toBe("/tasks");
         await to("공부");
         await expect(page.getByRole("heading", { level: 1 })).toContainText(/남았어요|오늘이에요|수고했어요/);
         await at(page, "home");

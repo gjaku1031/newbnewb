@@ -1,17 +1,17 @@
 import clsx from "clsx";
-import { Calendar, Circle, CircleCheck, CircleDashed, CircleDot, Hourglass, ListChecks, type LucideIcon } from "lucide-react";
-import type { DisplayKind, ItemStatus, Priority, Verdict } from "@/lib/types";
-import { KIND_META, statusLabel } from "@/lib/items";
+import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleEllipsis, Star, type LucideIcon } from "lucide-react";
+import type { Item, ItemStatus, Points, Priority } from "@/lib/types";
+import { dday, pointsMeaning, priorityLabel, statusLabel } from "@/lib/items";
 
 /** 페이지 공통 헤더. 넓은 화면은 제목 오른쪽에 일 / 공부 전환 자리를 비워 둔다 (AppShell) */
 export function PageHeader({ title, actions, eyebrow }: { title: React.ReactNode; actions?: React.ReactNode; eyebrow?: React.ReactNode }) {
   return (
-    <header className="px-5 pt-3.5 pb-6 md:px-8 md:pt-9 lg:px-12 lg:pt-10">
-      <div className="min-w-0 md:pr-[150px]">
+    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5 px-5 pt-3.5 pb-6 md:px-8 md:pt-9 lg:px-12 lg:pt-10">
+      <div className="min-w-0">
         {eyebrow && <div className="mb-1 text-[15px] text-muted">{eyebrow}</div>}
         <h1 className="text-[28px] md:text-[34px]">{title}</h1>
       </div>
-      {actions && <div className="mt-2.5 flex flex-wrap items-center gap-2.5">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </header>
   );
 }
@@ -73,13 +73,12 @@ export function Note({
 export const listClass = "overflow-hidden rounded-card border border-line bg-surface [&>li+li]:border-t [&>li+li]:border-line";
 /** 목록의 한 줄 (링크·버튼·글자) */
 export const rowClass = "flex min-h-14 w-full items-center gap-3.5 px-4.5 py-3 text-left -outline-offset-2 [a&]:hover:bg-sunken [button&]:hover:bg-sunken";
-/** 점으로 나열하는 짧은 글 */
-export const dotsClass =
-  "flex flex-col gap-2 [&>li]:relative [&>li]:pl-4 [&>li]:before:absolute [&>li]:before:top-[0.65em] [&>li]:before:left-0.5 [&>li]:before:size-[5px] [&>li]:before:rounded-full [&>li]:before:bg-muted";
 /** 작은 보조 글 */
 export const smallClass = "text-[14px] font-normal text-muted";
 
-/** primary: 화면에서 가장 중요한 일 하나. secondary: 그 밖의 버튼. ghost: 취소·더 보기처럼 조용한 것 */
+type Variant = "primary" | "secondary" | "ghost" | "danger";
+
+/** primary: 화면에서 가장 중요한 일 하나. secondary: 그 밖의 버튼. ghost: 취소·더 보기처럼 조용한 것. danger: 되돌릴 수 없는 마지막 한 번 */
 export function Button({
   children,
   variant = "secondary",
@@ -87,7 +86,7 @@ export function Button({
   className,
   ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: Variant;
   size?: "sm" | "md";
 }) {
   return (
@@ -98,11 +97,12 @@ export function Button({
 }
 
 /** 버튼 모양. 링크를 버튼처럼 보일 때 쓴다 */
-export const buttonClass = ({ variant = "secondary", size = "md" }: { variant?: "primary" | "secondary" | "ghost"; size?: "sm" | "md" } = {}) =>
+export const buttonClass = ({ variant = "secondary", size = "md" }: { variant?: Variant; size?: "sm" | "md" } = {}) =>
   clsx(
     "inline-flex items-center justify-center gap-2 text-center font-medium whitespace-nowrap [&_svg]:size-5 [&_svg]:shrink-0 [&_svg]:stroke-[1.6]",
     size === "sm" ? "min-h-11 rounded-xl px-3.5 py-1.5 text-[15px] md:min-h-10.5" : "min-h-12 rounded-btn px-4.5 py-2",
     variant === "primary" && "bg-btn text-on-btn disabled:bg-sunken disabled:text-muted",
+    variant === "danger" && "bg-[#c5341f] text-white enabled:hover:bg-[#a92a18] disabled:opacity-60",
     variant === "secondary" && "border border-line-strong bg-surface text-ink enabled:hover:bg-sunken disabled:text-muted [a&]:hover:bg-sunken",
     variant === "ghost" && "px-2.5 text-muted enabled:hover:bg-sunken enabled:hover:text-ink [a&]:hover:bg-sunken [a&]:hover:text-ink",
   );
@@ -118,6 +118,24 @@ export function IconButton({ label, className, children, ...rest }: React.Button
     >
       {children}
     </button>
+  );
+}
+
+/** 긴 목록을 쪽으로 나눠 넘기는 단추. 한 쪽뿐이면 없다. at은 0부터 */
+export function Pager({ label, at, pages, onChange }: { label: string; at: number; pages: number; onChange: (at: number) => void }) {
+  if (pages < 2) return null;
+  return (
+    <nav aria-label={label} className="flex items-center justify-center gap-2">
+      <IconButton label="이전 쪽" disabled={at === 0} onClick={() => onChange(at - 1)}>
+        <ChevronLeft />
+      </IconButton>
+      <span aria-live="polite" className="min-w-16 text-center text-[15px] tabular">
+        {at + 1} / {pages}
+      </span>
+      <IconButton label="다음 쪽" disabled={at === pages - 1} onClick={() => onChange(at + 1)}>
+        <ChevronRight />
+      </IconButton>
+    </nav>
   );
 }
 
@@ -176,58 +194,66 @@ export function Pill({ tone, children }: { tone?: "ok" | "warn" | "danger" | "ac
   );
 }
 
-export const priorityLabel: Record<Priority, string> = {
-  P0: "지금 당장",
-  P1: "오늘·내일",
-  P2: "이번 주",
-  P3: "다음 주",
-  P4: "여유 있음",
-  P5: "언젠가",
-};
-
 const priorityStyle: Record<Priority, string> = {
-  P0: "border-transparent bg-(--p0-bg) text-(--p0-ink)",
-  P1: "border-transparent bg-(--p1-bg) text-(--p1-ink)",
-  P2: "border-transparent bg-(--p2-bg) text-(--p2-ink)",
-  P3: "border-transparent bg-(--p3-bg) text-(--p3-ink)",
-  P4: "border-line-strong text-muted",
-  P5: "border-dashed border-line-strong text-muted",
+  high: "bg-(--high) text-(--high-ink)",
+  mid: "bg-(--mid) text-(--mid-ink)",
+  low: "bg-(--low) text-(--low-ink)",
 };
 
-/** 급할수록 진하게 찬다. compact: 달력 조각 안처럼 좁은 곳 */
-export function PriorityBadge({ p, compact = false }: { p: Priority; compact?: boolean }) {
+/** 중요도 상·중·하. 색과 글자를 늘 함께 쓴다 */
+export function PriorityBadge({ p }: { p: Priority }) {
   return (
-    <span
-      title={priorityLabel[p]}
-      className={clsx(
-        "inline-grid shrink-0 place-items-center border text-[13px] leading-none font-semibold tabular",
-        compact ? "h-[19px] min-w-[27px] rounded-[5px] px-1" : "h-6 min-w-8 rounded-[7px] px-1.5",
-        priorityStyle[p],
-      )}
-    >
-      {p}
+    <span title={`중요도 ${priorityLabel[p]}`} className={clsx("inline-grid h-6 min-w-8 shrink-0 place-items-center rounded-[7px] px-1.5 text-[13px] leading-none font-semibold", priorityStyle[p])}>
+      {priorityLabel[p]}
     </span>
   );
 }
 
-export const kindIcon: Record<DisplayKind, LucideIcon> = { event: Calendar, simple: Circle, task: ListChecks };
+/** 끝날까지 남은 날 */
+export function DDay({ item }: { item: Item }) {
+  const [text, tone] = dday(item);
+  return <span className={clsx("font-semibold whitespace-nowrap tabular", { plain: "", near: "text-accent-ink", late: "text-danger", ok: "text-ok", unknown: "text-muted" }[tone])}>{text}</span>;
+}
 
-/** 항목 유형: 일정 / 단순 작업 / 작업 (고정 3종). 색과 그림을 함께 쓴다 */
-export function KindTag({ kind }: { kind: DisplayKind }) {
-  const { label, color } = KIND_META[kind];
-  const Icon = kindIcon[kind];
+/** 스토리 포인트. 없으면 점선 */
+export function PointsBadge({ points }: { points?: Points }) {
   return (
-    <span style={{ color }} className="inline-flex shrink-0 items-center gap-1.5 text-[14px] whitespace-nowrap">
-      <Icon aria-hidden className="size-4" strokeWidth={1.6} />
-      {label}
+    <span
+      title={points ? `스토리 포인트 ${points} · ${pointsMeaning[points]}` : "스토리 포인트 없음"}
+      className={clsx("grid h-6.5 min-w-6.5 shrink-0 place-items-center rounded-full px-[7px] text-[14px] tabular", points ? "bg-sunken font-semibold" : "border border-dashed border-line-strong text-muted")}
+    >
+      {points ?? "–"}
     </span>
+  );
+}
+
+/** 즐겨찾기 별. 카드 전체가 눌리는 곳에서도 따로 눌린다 */
+export function StarButton({ on, onToggle, large = false, className }: { on: boolean; onToggle: () => void; large?: boolean; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label="즐겨찾기"
+      aria-pressed={on}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      className={clsx(
+        "relative z-[1] grid shrink-0 place-items-center rounded-[10px] hover:bg-sunken",
+        large ? "size-11 [&_svg]:size-6.5" : "size-8 after:absolute after:-inset-1.5 [&_svg]:size-5",
+        on ? "text-accent" : "text-muted",
+        className,
+      )}
+    >
+      <Star aria-hidden strokeWidth={1.6} fill={on ? "currentColor" : "none"} />
+    </button>
   );
 }
 
 const statusStyle: Record<ItemStatus, [LucideIcon, string]> = {
   todo: [CircleDashed, "text-muted"],
   doing: [CircleDot, "text-accent"],
-  waiting: [Hourglass, "text-warn"],
+  review: [CircleEllipsis, "text-warn"],
   done: [CircleCheck, "text-ok"],
 };
 
@@ -249,37 +275,6 @@ export function ItemTagChip({ label, color }: { label: string; color: string }) 
       <span aria-hidden style={{ background: color }} className="size-2 shrink-0 rounded-full" />
       {label}
     </span>
-  );
-}
-
-const verdictStyle: Record<Verdict, [label: string, tone: "ok" | "warn" | "accent"]> = {
-  ANSWER: ["확답", "ok"],
-  ANSWER_WITH_CAVEAT: ["조건부 답", "warn"],
-  NEED_INFO: ["알아올 것 있음", "accent"],
-};
-
-export function VerdictBadge({ v }: { v: Verdict }) {
-  const [label, tone] = verdictStyle[v];
-  return <Pill tone={tone}>{label}</Pill>;
-}
-
-/** 가로 진척률 바 */
-export function ProgressBar({
-  value,
-  className,
-  tone = "accent",
-}: {
-  value: number;
-  className?: string;
-  tone?: "accent" | "ok";
-}) {
-  return (
-    <div className={clsx("h-1.5 w-full overflow-hidden rounded-full bg-sunken", className)}>
-      <div
-        className={clsx("h-full rounded-full transition-[width]", tone === "ok" ? "bg-ok" : "bg-accent")}
-        style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
-      />
-    </div>
   );
 }
 

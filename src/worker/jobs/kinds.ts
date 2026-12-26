@@ -1,4 +1,7 @@
+import { polishJob, worklogJob } from "../services/drafts";
+import { kakaoJob } from "../services/kakaoRead";
 import { memoJob } from "../services/memos";
+import { organizeJob } from "../services/wikiJobs";
 import type { WorkerKind } from "./types";
 
 /**
@@ -7,4 +10,8 @@ import type { WorkerKind } from "./types";
  */
 export const KINDS: Record<string, () => WorkerKind> = {
   "newb.memo": () => memoJob,
+  "newb.kakao": () => kakaoJob,
+  "newb.source": () => organizeJob,
+  "newb.polish": () => polishJob,
+  "newb.worklog": () => worklogJob,
 };

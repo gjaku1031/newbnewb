@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 
 /**
  * Claude의 답을 글로만 그린다. 글자를 React 글자로 넣을 뿐이라 HTML은 실행되지 않고 쓴 그대로 보인다.
- * 아는 것: 제목, 목록, 인용, 코드 묶음, **굵게**, `코드`. 링크와 그림은 만들지 않는다.
+ * 아는 것: 제목, 목록, 인용, 표, 코드 묶음, **굵게**, `코드`. 링크와 그림은 만들지 않는다.
  */
 const inline = (text: string): ReactNode[] =>
   text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
@@ -53,6 +53,21 @@ export function Answer({ text }: { text: string }) {
       const quote = [line];
       while (i < lines.length && lines[i].startsWith(">")) quote.push(lines[i++]);
       blocks.push(<blockquote key={key}>{inline(quote.map((q) => q.replace(/^>\s?/, "")).join("\n"))}</blockquote>);
+    } else if (/^\s*\|.*\|\s*$/.test(line)) {
+      const rows = [line];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++]);
+      const cells = rows.filter((r) => !/^[\s|:-]+$/.test(r)).map((r) => r.trim().slice(1, -1).split("|"));
+      blocks.push(
+        <div key={key} className="overflow-x-auto" tabIndex={0}>
+          <table>
+            <tbody>
+              {cells.map((row, n) => (
+                <tr key={n}>{row.map((c, k) => (n ? <td key={k}>{inline(c.trim())}</td> : <th key={k}>{inline(c.trim())}</th>))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
     } else if (line.trim()) {
       blocks.push(<p key={key}>{inline(line)}</p>);
     }

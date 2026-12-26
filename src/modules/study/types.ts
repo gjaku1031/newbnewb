@@ -4,7 +4,7 @@ import type { Role } from "@/lib/role";
 
 export interface Subject {
   id: number;
-  /** 교시 (1~3) */
+  /** 교시 (1~3). 교시가 없는 시험이면 0 */
   period: number;
   title: string;
 }
@@ -47,7 +47,16 @@ export type PlanRequest = { kind: "review" } | { kind: "chapter"; subject: numbe
 /** 계획에서 다음에 할 것 */
 export type PlanStep = PlanRequest | { kind: "note"; subject: number; chapter: number } | { kind: "quiz"; subject: number; chapter: number };
 
+/** 화면에서 올린 시험. 사회복지사 1급은 0번이고 목록에 없다 (exams.ts) */
+export interface Exam {
+  no: number;
+  title: string;
+}
+
 export interface Overview {
+  exams: Exam[];
+  /** 책장에 있는 HTML 책 수 */
+  books: number;
   subjects: Subject[];
   chapters: Chapter[];
   /** 오늘 다시 낼 문제 수 */
@@ -104,6 +113,9 @@ export interface Cite {
 }
 export type Cites = Record<string, Cite>;
 
+/** 문제나 노트에 넣는 표와 그림. alt: 그림을 못 보는 사람과 챗봇이 읽을 설명 */
+export type Figure = { kind: "table"; title?: string; head: string[]; rows: string[][] } | { kind: "svg"; svg: string; alt: string };
+
 /** 새로 쓴 해설. choices는 선택지 원래 순서 */
 export interface Detail {
   why: string[];
@@ -116,12 +128,13 @@ export interface Detail {
 export type Notice = { kind: "error"; book: string; right: string } | { kind: "memo"; title: string; text: string };
 
 export interface Question {
-  /** 회차-영역-번호 (24-06-06) */
+  /** 회차-영역-번호 (24-06-06). 올린 시험이면 x시험-과목-단원-번호 (x1-2-3-15) */
   id: string;
   subject: number;
   chapter: number;
   stem: string;
   box: string | null;
+  figures: Figure[] | null;
   choices: string[];
   /** 정답의 원래 번호 (0부터) */
   answer: number;
@@ -203,9 +216,11 @@ export type NoteLine =
   | { kind: "title"; text: string }
   | { kind: "text"; id: string; text: string; questions?: string[] }
   | { kind: "cite"; cite: string }
+  | { kind: "figure"; figure: Figure }
   | { kind: "error"; text: string; questions?: string[] };
 
 export interface NoteQuiz {
+  /** 이 퀴즈가 나온 문제. 없으면 "" */
   questionId: string;
   about: string;
   text: string;
@@ -242,3 +257,13 @@ export interface Addition {
 export type AddPlace = { subject: number; chapter: number } | { questionId: string };
 /** 더한 설명 하나의 글자 수 */
 export const ADD_MAX = 1_000;
+
+/** 책장의 HTML 책 */
+export interface Book {
+  id: string;
+  title: string;
+  parts: number;
+  /** 읽던 자리. 아직 안 읽었으면 0 */
+  block: number;
+  percent: number;
+}

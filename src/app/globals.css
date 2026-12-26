@@ -34,20 +34,14 @@
   /* 항목 유형: 색은 늘 아이콘(달력·동그라미·목록)과 함께 쓴다 */
   --kind-event: light-dark(#7a3e57, #ebb9cb);
   --kind-event-soft: light-dark(#f5e8ed, #45323b);
-  --kind-simple: light-dark(#4b5e33, #bfd0a2);
-  --kind-simple-soft: light-dark(#ecf0e3, #373e2c);
-  --kind-task: light-dark(#6e5116, #e3c78d);
-  --kind-task-soft: light-dark(#f5edda, #443b27);
 
-  /* 우선순위: 급할수록 진하게 찬다. P4는 테두리, P5는 점선뿐이라 바탕이 없다. 글자 P0~P5를 늘 함께 */
-  --p0-bg: light-dark(#a23b2a, #f0a497);
-  --p0-ink: light-dark(#ffffff, #141413);
-  --p1-bg: light-dark(#f2cfc3, #6b3b2e);
-  --p1-ink: light-dark(#7c2c1c, #fbd3c7);
-  --p2-bg: light-dark(#f3e2bc, #574723);
-  --p2-ink: light-dark(#664708, #f2dba6);
-  --p3-bg: light-dark(#e8e6dc, #4a4945);
-  --p3-ink: light-dark(#3d3d3a, #e8e6dc);
+  /* 중요도 상·중·하. 글자를 늘 함께 쓴다 */
+  --high: light-dark(#f2cfc3, #6b3b2e);
+  --high-ink: light-dark(#7c2c1c, #fbd3c7);
+  --mid: light-dark(#f3e2bc, #574723);
+  --mid-ink: light-dark(#664708, #f2dba6);
+  --low: light-dark(#e8e6dc, #4a4945);
+  --low-ink: light-dark(#3d3d3a, #e8e6dc);
 
   --sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
   --serif: "Noto Serif KR Variable", "Noto Serif KR", Georgia, AppleMyungjo, serif;
@@ -186,23 +180,80 @@
     padding-left: 24px;
     font-family: var(--serif);
   }
-  ol {
-    counter-reset: n;
-  }
-  li {
+  li > [data-line] {
     padding-left: 34px;
     &::before {
       position: absolute;
       left: 13px;
       color: var(--muted);
-      content: "·";
+      content: attr(data-mark);
     }
   }
-  ol > li {
-    counter-increment: n;
-    &::before {
-      content: counter(n);
+  /* 두 자리 번호도 글과 떨어지게 오른쪽을 맞춘다 */
+  ol > li > [data-mark]::before {
+    left: 6px;
+    min-width: 20px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  li > :is(ol, ul) {
+    padding-left: 22px;
+  }
+  /* 업무 가이드처럼 다른 화면에 끼운 조각 */
+  &.prose-part {
+    font-size: 1em;
+    line-height: 1.55;
+    :where([data-line]) {
+      padding-block: 2px;
     }
+    h2 {
+      margin-block: 10px 2px;
+      font: 600 15px/1.4 var(--sans);
+    }
+  }
+  .callout {
+    display: flex;
+    gap: 10px;
+    margin: 14px 0 18px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--warn-soft);
+    font-weight: 500;
+  }
+  .callout[data-level] {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  /* 좁은 화면에서 넘치면 표만 옆으로 민다 */
+  .table-wrap {
+    margin: 6px -12px 10px;
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95em;
+    line-height: 1.55;
+  }
+  th,
+  td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    word-break: keep-all;
+    overflow-wrap: normal;
+  }
+  th {
+    border-color: var(--line-strong);
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  [data-right] {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   strong {
     font-weight: 600;
@@ -236,7 +287,8 @@
     user-select: none;
     translate: 0 -50%;
   }
-  [data-active] {
+  [data-active],
+  [data-fresh]:not(.callout) {
     background: var(--accent-soft);
   }
   [data-picked] {

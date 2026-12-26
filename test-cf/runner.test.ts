@@ -37,7 +37,7 @@ describe("claude 부르기", () => {
     for (const flag of ["-p", "--restricted", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]) expect(call.args).toContain(flag);
     expect(value("--tools")).toBe("");
     expect(value("--permission-prompts")).toBe("none");
-    expect(value("--model")).toBe("claude-opus-5-5");
+    expect(value("--model")).toBe("opus");
     expect(call.args).not.toContain("--allowedTools");
     expect(JSON.parse(value("--json-schema"))).toMatchObject({ type: "object", required: expect.arrayContaining(["cleaned", "events"]) });
     // 진짜 claude는 이 칸이 있으면 실행하지 않는다
@@ -133,11 +133,10 @@ describe("claude 부르기", () => {
 describe("메모 결과 다듬기", () => {
   const raw = { ...MEMO_ANSWER, events: [{ title: " 회의 ", date: "13일", time: "25:00", location: " ", from: null }, { title: " ", date: "2026-12-13", time: null, location: null, from: null }] };
   it("틀린 날짜·시각·없는 위키·빈 제목을 거르고 20개까지만", () => {
-    const plan = toPlan({ ...raw, asks: Array(30).fill("질문"), wiki: [{ slug: "corporate-card", line: "첫\n# 둘" }, { slug: "없음", line: "x" }] }, INPUT);
+    const plan = toPlan({ ...raw, tasks: Array(30).fill({ title: "일", start: null, end: null, from: null }), wiki: [{ slug: "corporate-card", title: null, line: "첫\n# 둘" }, { slug: "없음", title: null, line: "x" }] }, INPUT);
     expect(plan.events).toEqual([{ title: "회의", date: "2026-12-12", time: undefined, location: undefined, from: undefined }]);
-    expect(plan.asks).toHaveLength(20);
+    expect(plan.tasks).toHaveLength(20);
     expect(plan.wiki).toEqual([{ slug: "corporate-card", line: "첫 # 둘" }]);
-    expect(plan.cautions[0].wikiSlug).toBeUndefined();
   });
 });
 
@@ -247,7 +246,7 @@ describe("화면", () => {
     expect(at("2026-12-22T23:00:00.000Z")).toEqual({ text: expect.stringContaining("12월 23일"), working: true, canSubmit: true });
     for (const [state, why] of [["off", "연결"], ["login", "로그인"], ["limit", "한도"]] as const) {
       expect(at(null, state)).toEqual({ text: expect.stringContaining(why), working: false, canSubmit: true });
-      expect(at(null, state).text).toContain("저장");
+      expect(at(null, state).text).toContain("남아");
     }
   });
 

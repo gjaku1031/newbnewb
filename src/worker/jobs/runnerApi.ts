@@ -1,8 +1,8 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { JOB_ERRORS, RUNNER_STATES } from "@/lib/jobs";
+import { announce } from "../announce";
 import type { Ctx } from "../context";
-import { HttpError, json, rawJson, readJson } from "../http";
+import { assertToken, HttpError, json, rawJson, readJson } from "../http";
 import { claimJob, reportJob } from "./queue";
 
 /**
@@ -10,15 +10,6 @@ import { claimJob, reportJob } from "./queue";
  * 로그인 쿠키와 다른 길이다: 여기서는 쿠키를 보지 않고, 실행기 토큰은 여기서만 통한다 (index.ts가 로그인 확인보다 먼저 이리로 보낸다).
  * 브라우저가 붙여 보내는 값이 아니라서 출처 확인은 하지 않는다.
  */
-
-const MIN_TOKEN = 32;
-const digest = (s: string) => createHash("sha256").update(s).digest();
-
-function assertRunner(request: Request, token: string | undefined) {
-  const given = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
-  // 토큰을 넣지 않은 서버에서는 아무도 쓸 수 없다
-  if (!token || token.length < MIN_TOKEN || !given || !timingSafeEqual(digest(given), digest(token))) throw new HttpError(401, "실행기 토큰이 맞지 않아요");
-}
 
 const Claim = z.object({
   kinds: z.record(z.string().max(64), z.number().int().min(30).max(3600)),
@@ -33,7 +24,7 @@ const Report = z.union([
 ]);
 
 export async function runnerRoute(c: Ctx, path: string): Promise<Response> {
-  assertRunner(c.request, c.env.RUNNER_TOKEN);
+  assertToken(c.request, c.env.RUNNER_TOKEN);
   if (c.request.method !== "POST") throw new HttpError(404, "없는 주소예요");
   if (path === "claim") {
     const job = await claimJob(c.db, Claim.parse(await readJson(c.request, 10_000)));
@@ -43,6 +34,7 @@ export async function runnerRoute(c: Ctx, path: string): Promise<Response> {
   if (!id) throw new HttpError(404, "없는 주소예요");
   const { body, size } = await readSized(c.request);
   await reportJob(c.db, id, Report.parse(body), size);
+  announce(c);
   return json({ ok: true });
 }
 

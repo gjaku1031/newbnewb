@@ -2,6 +2,10 @@ import type { WikiPage } from "@/lib/types";
 
 /** 장(카테고리) 순서. 목록에 없는 카테고리는 뒤에 가나다순 */
 const CHAPTER_ORDER = ["보고·문서", "업무 시스템", "재무·경비", "커뮤니케이션", "거래처", "보안"];
+/** 업무 매뉴얼의 장 */
+const MANUAL = ["공통", "매일", "월초", "지급", "행사"];
+/** 매뉴얼이 아닌, 바뀌는 값과 기록 */
+export const REFERENCE = "자료";
 
 export interface WikiChapter {
   no: number;
@@ -17,8 +21,8 @@ export function wikiChapters(wikiPages: WikiPage[]): WikiChapter[] {
     byCat.set(p.category, list);
   }
   const rank = (c: string) => {
-    const i = CHAPTER_ORDER.indexOf(c);
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    const i = [...MANUAL, ...CHAPTER_ORDER].indexOf(c);
+    return c === REFERENCE ? Number.MAX_SAFE_INTEGER : i === -1 ? 1000 : i;
   };
   const cats = [...byCat.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "ko"));
   return cats.map((category, i) => ({
@@ -39,7 +43,7 @@ export function orderedPages(pages: WikiPage[]) {
 export interface NavChapter {
   no: number;
   category: string;
-  pages: { slug: string; title: string; number: string; hasIssue: boolean }[];
+  pages: { slug: string; title: string; number: string }[];
 }
 
 export function navData(pages: WikiPage[]): NavChapter[] {
@@ -50,7 +54,6 @@ export function navData(pages: WikiPage[]): NavChapter[] {
       slug: p.slug,
       title: p.title,
       number: `${c.no}.${i + 1}`,
-      hasIssue: !!p.issues?.length,
     })),
   }));
 }

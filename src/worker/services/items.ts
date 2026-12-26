@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import type { Tag } from "@/lib/items";
 import type { Item } from "@/lib/types";
-import { dtIn } from "@/server/db/convert";
+import { seoulToday } from "@/lib/today";
+import { dtIn } from "../db/convert";
 import { statement, type Db } from "../db/client";
 import { items, itemSubItems, itemTags, itemWikiRefs, tags, wikiPages } from "../db/schema";
 
@@ -19,20 +20,22 @@ export function writeItem(db: Db, item: Item) {
     startAt: dtIn(item.start),
     endAt: dtIn(item.end),
     allDay: item.allDay ?? false,
-    due: item.due ?? null,
     priority: item.priority ?? null,
     status: item.status ?? null,
+    points: item.points ?? null,
+    starred: item.starred ?? false,
     fromText: item.from ?? null,
     description: item.description ?? null,
     location: item.location ?? null,
-    waitingFor: item.waitingFor ?? null,
-    brief: item.brief ?? null,
+    guide: item.guide ?? null,
   };
+  const done = item.status === "done";
+  const today = seoulToday();
   return [
     db
       .insert(items)
-      .values({ id: item.id, createdOn: item.createdAt, ...update })
-      .onConflictDoUpdate({ target: items.id, set: update }),
+      .values({ id: item.id, createdOn: item.createdAt, doneOn: done ? today : null, ...update })
+      .onConflictDoUpdate({ target: items.id, set: { ...update, doneOn: done ? sql`coalesce(${items.doneOn}, ${today})` : null } }),
     db.delete(itemSubItems).where(eq(itemSubItems.itemId, item.id)),
     db.delete(itemTags).where(eq(itemTags.itemId, item.id)),
     db.delete(itemWikiRefs).where(eq(itemWikiRefs.itemId, item.id)),

@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { addVirtualAuthenticator } from "../e2e/passkey";
+import { addVirtualAuthenticator } from "./passkey";
 import { fakeClaude, MEMO_ANSWER } from "./fake";
 import { startServer, type Server } from "./server";
 
@@ -52,12 +52,13 @@ async function open(page: Page) {
 }
 const card = (page: Page, text: string) => page.locator("article").filter({ hasText: text });
 async function write(page: Page, text: string) {
-  await page.getByPlaceholder("대충 적어두기").first().fill(text);
-  await page.getByRole("button", { name: "메모", exact: true }).first().click();
+  await page.getByRole("button", { name: "빠른 메모" }).click();
+  await page.getByRole("dialog", { name: "빠른 메모" }).getByRole("textbox", { name: "메모" }).fill(text);
+  await page.keyboard.press("Control+Enter");
   await expect(card(page, text)).toContainText(/정리 중|나중에 정리돼요/);
 }
 
-test("메모를 쓰면 저절로 정리되어 일정과 위키 변경까지 보인다", async ({ page }) => {
+test("메모를 쓰면 저절로 정리되어 일정이 생기고 위키 글도 바뀐다", async ({ page }) => {
   test.setTimeout(240_000);
   startRunner();
   await open(page);
@@ -69,14 +70,9 @@ test("메모를 쓰면 저절로 정리되어 일정과 위키 변경까지 보�
   await page.screenshot({ path: `${SHOTS}/메모-정리${REAL ? "-진짜-claude" : ""}.png` });
   if (REAL) console.log(await memo.innerText(), `\n${log}`);
   else {
-    await expect(memo).toContainText("위키 갱신");
-    await expect(memo).toContainText("확인 필요");
+    await expect(memo).toContainText("위키에 추가 · 법인카드 사용 규정");
     await page.goto(`${server.origin}/wiki/corporate-card`);
-    // 검토를 안 한 변경을 '모순 0건'이라고 하지 않는다
-    await expect(page.getByRole("region", { name: "변경 확인" })).toContainText("모순 검토를 안 해서 아직 반영하지 않았어요");
-    await page.goto(`${server.origin}/wiki`);
-    await expect(page.getByRole("listitem").filter({ hasText: "메모 내용 반영" })).toContainText("검토 안 함");
-    await expect(page.locator("body")).not.toContainText("모순 0건");
+    await expect(page.locator("article")).toContainText("영수증은 쓴 날에 올린다");
   }
   await page.goto(`${server.origin}/memos`);
   await expect(card(page, TEXT)).toContainText("일정 추가");

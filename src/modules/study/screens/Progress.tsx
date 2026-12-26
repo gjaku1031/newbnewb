@@ -1,13 +1,18 @@
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
-import { ENOUGH, level, LEVELS, percent, score } from "../logic";
+import { ENOUGH, level, LEVELS, percent, score, subjectIn } from "../logic";
 import { leave } from "../nav";
 import { useStudy } from "../StudyApp";
-import type { Chapter } from "../types";
+import type { Chapter, Overview } from "../types";
 import { Bar, Dropdown, Head, Icon, primary, secondary } from "../ui";
 
 export function ScoreCard() {
-  const { overview } = useStudy();
+  const { overview, exam } = useStudy();
+  // 교시와 합격 점수는 사회복지사 1급의 것이다
+  return exam === 0 && <MainScore overview={overview} />;
+}
+
+function MainScore({ overview }: { overview: Overview }) {
   const { periods, all, missing } = score(overview.subjects, overview.chapters);
   return (
     <div className="card">
@@ -34,7 +39,7 @@ let last = 1;
 
 export function Progress() {
   const { overview } = useStudy();
-  const [subject, setSubject] = useState(last);
+  const [subject, setSubject] = useState(() => subjectIn(overview, last));
   const choose = (id: number) => setSubject((last = id));
   return (
     <main>
@@ -98,7 +103,7 @@ export function ChapterView({ chapter: c }: { chapter: Chapter }) {
         <span>{now ? `정답률 ${percent(c)}%` : `${Math.min(ENOUGH, c.total[0])}문제부터 단계를 매겨요`}</span>
       </div>
       <div className="grp fit">
-        <button type="button" className={primary} disabled={starting} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject: c.subject, chapter: c.no }, freq: 0, first: "new", count: Math.min(10, c.total[0]) })}>
+        <button type="button" className={primary} disabled={starting || !c.total[0]} onClick={() => start({ from: "pick", scope: { kind: "chapter", subject: c.subject, chapter: c.no }, freq: 0, first: "new", count: Math.min(10, c.total[0]) })}>
           이 단원 {Math.min(10, c.total[0])}문제 풀기
         </button>
         {c.hasNote && (

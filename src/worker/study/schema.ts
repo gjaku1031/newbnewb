@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { Detail, Note, Notice, Picks, SessionResult } from "@/modules/study/types";
+import type { Detail, Figure, Note, Notice, Picks, SessionResult } from "@/modules/study/types";
 import type { LastDaySheet } from "@/modules/study/lastday";
 import { NOW } from "../db/time";
 
@@ -7,7 +7,14 @@ import { NOW } from "../db/time";
  * 공부 모듈의 표. 떼어낼 수 있게 newb의 다른 표와 외래 키로 잇지 않는다.
  * 문제·해설·노트는 책 내용이라 저장소에 넣지 않는다 — 저장소 밖에서 만든 SQL로 D1에 넣는다 (tools/study).
  * who는 로그인 권한("study" | "owner"). 권한이 같으면 기록도 한 벌이다.
+ * 사회복지사 1급이 아닌 시험(NCS …)의 기록은 뒤에 시험 번호가 붙는다("owner:1"). 과목 번호는 시험 번호 × 100 + 과목이다 (src/modules/study/exams.ts).
  */
+
+/** 화면에서 올린 시험. 사회복지사 1급은 0번이고 여기에 없다 */
+export const studyExams = sqliteTable("study_exams", {
+  no: integer("no").primaryKey(),
+  title: text("title").notNull().unique(),
+});
 
 export const studySubjects = sqliteTable("study_subjects", {
   id: integer("id").primaryKey(),
@@ -46,6 +53,8 @@ export const studyQuestions = sqliteTable(
     detail: text("detail", { mode: "json" }).$type<Detail>(),
     /** 책의 오류와 지금 달라진 것 */
     notices: text("notices", { mode: "json" }).$type<Notice[]>().notNull().default([]),
+    /** 보기 아래의 표와 그림 */
+    figures: text("figures", { mode: "json" }).$type<Figure[]>(),
   },
   (t) => [index("study_questions_place").on(t.subject, t.chapter)],
 );
@@ -214,3 +223,36 @@ export const studySheets = sqliteTable("study_sheets", {
   id: text("id").primaryKey(),
   body: text("body", { mode: "json" }).$type<LastDaySheet>().notNull(),
 });
+
+/** 화면에서 올린 HTML 책. 챗봇이 찾아보는 이론 책(books)과는 다르다 */
+export const studyBooks = sqliteTable("study_books", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  parts: integer("parts").notNull(),
+  addedAt: text("added_at").notNull().default(NOW),
+});
+
+/** 책의 글자를 나눈 조각. 책보다 먼저 들어온다. 짝이 없는 조각은 다음 책을 올릴 때 지운다 */
+export const studyBookParts = sqliteTable(
+  "study_book_parts",
+  {
+    book: text("book").notNull(),
+    part: integer("part").notNull(),
+    createdAt: text("created_at").notNull().default(NOW),
+    text: text("text").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.book, t.part] })],
+);
+
+/** 읽던 자리: 몇 번째 문단인지와 몇 %인지 */
+export const studyBookPlaces = sqliteTable(
+  "study_book_places",
+  {
+    who: text("who").notNull(),
+    book: text("book").notNull(),
+    block: integer("block").notNull(),
+    percent: integer("percent").notNull(),
+    at: text("at").notNull().default(NOW),
+  },
+  (t) => [primaryKey({ columns: [t.who, t.book] })],
+);

@@ -1,18 +1,16 @@
 import { addDays, differenceInCalendarDays, format, isSameMonth, parseISO, startOfMonth, startOfWeek } from "date-fns";
 import type { Item } from "@/lib/types";
 
-/** 캘린더에 놓인 항목 (start/end가 있는 항목) */
-export type CalItem = Item & { start: string; end: string };
+/** 캘린더에 그릴 항목. 업무의 한쪽 날짜가 '모름'이면 아는 날 하루로 그리고, 모르는 쪽 끝을 점선으로 둔다 */
+export type CalItem = Item & { start: string; end: string; openStart: boolean; openEnd: boolean };
 
-export const isPlaced = (i: Item): i is CalItem => !!i.start;
-
-/** start만 있고 end가 없으면 start로 채워서 캘린더용으로 */
-export const asCal = (i: Item): CalItem => ({ ...i, start: i.start!, end: i.end ?? i.start! });
+/** 날짜를 둘 다 모르면 캘린더에 나오지 않는다 */
+export const asCal = (i: Item): CalItem[] => {
+  const [start, end] = [i.start ?? i.end, i.end ?? i.start];
+  return start && end ? [{ ...i, start, end, openStart: i.kind === "task" && !i.start, openEnd: i.kind === "task" && !i.end }] : [];
+};
 
 export const dateKey = (d: Date) => format(d, "yyyy-MM-dd");
-
-/** "10/3" */
-export const shortDate = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 
 /** 달력에 그릴 주들 (일요일 시작, 이 달이 걸치는 5~6주) */
 export function weeksOf(month: Date): string[][] {
@@ -25,7 +23,7 @@ export function weeksOf(month: Date): string[][] {
 export const itemsOn = (items: CalItem[], day: string) =>
   items.filter((i) => startDay(i) <= day && endDay(i) >= day).sort((a, b) => Number(!!b.allDay) - Number(!!a.allDay) || a.start.localeCompare(b.start));
 
-/** 드래그 id: item:i6 (여러 주에 걸친 막대는 item:i6:w2), 드롭 id: day:2026-10-30 / tray */
+/** 드래그 id: item:i6 (여러 주에 걸친 막대는 item:i6:w2), 드롭 id: day:2026-10-30 */
 export const dragItemId = (dragId: string) => dragId.split(":")[1];
 
 export function parseDropDate(overId: string): string | null {
@@ -50,9 +48,9 @@ export function applyResize<T extends { start: string; end: string }>(i: T, edge
   return { ...i, end: d + i.end.slice(10) };
 }
 
-/** 기간은 유지한 채 n일 이동 */
-export function shiftItem<T extends { start: string; end: string }>(i: T, days: number): T {
-  const mv = (iso: string) => format(addDays(parseISO(iso.slice(0, 10)), days), "yyyy-MM-dd") + iso.slice(10);
+/** 기간은 유지한 채 n일 이동. 모르는 날짜는 모르는 채로 */
+export function shiftItem(i: Item, days: number): Item {
+  const mv = (iso: string | null) => iso && format(addDays(parseISO(iso.slice(0, 10)), days), "yyyy-MM-dd") + iso.slice(10);
   return { ...i, start: mv(i.start), end: mv(i.end) };
 }
 

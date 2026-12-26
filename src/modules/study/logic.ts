@@ -1,3 +1,4 @@
+import { examOfQuestion } from "./exams";
 import type { Addition, Chapter, Freq, Scope, Subject } from "./types";
 
 /** 화면의 계산 (DOM과 서버를 모르는 것만) */
@@ -72,8 +73,11 @@ export function bookLines(explanation: string, order: number[]) {
   return sorted;
 }
 
-/** "24-06-06" → "24회 6번" */
-export const roundOf = (id: string) => `${Number(id.slice(0, 2))}회 ${Number(id.slice(6))}번`;
+/** "24-06-06" → "24회 6번", 올린 시험의 "x1-2-3-15" → "15번" */
+export const roundOf = (id: string) => (examOfQuestion(id) ? `${id.split("-")[3]}번` : `${Number(id.slice(0, 2))}회 ${Number(id.slice(6))}번`);
+
+/** 고른 과목. 시험을 바꿔 없는 과목이 되었으면 첫 과목 */
+export const subjectIn = ({ subjects }: { subjects: Subject[] }, id: number | undefined) => (subjects.find((s) => s.id === id) ?? subjects[0]).id;
 
 /* ───────── 내가 더한 설명 ───────── */
 

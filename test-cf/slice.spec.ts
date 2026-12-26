@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addVirtualAuthenticator } from "../e2e/passkey";
+import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 
 /** 얇은 한 줄기: Passkey 로그인 → 작업공간 → 할 일 저장 → 새로고침해도 남음. 정적 화면 + 로컬 workerd + D1 */
@@ -17,7 +17,7 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${n
 test("로그인 전에는 어느 화면을 열어도 로그인 화면뿐이고, 받은 파일에 개인 데이터가 없다", async ({ page }) => {
   const urls = new Set<string>();
   page.on("request", (r) => r.method() === "GET" && r.url().startsWith(server.origin) && urls.add(r.url()));
-  for (const path of ["/", "/tasks", "/wiki", "/wiki/corporate-card", "/questions/q1", "/settings"]) {
+  for (const path of ["/", "/tasks", "/wiki", "/wiki/corporate-card", "/alerts", "/settings"]) {
     await page.goto(server.origin + path);
     await expect(page.getByRole("button", { name: "Passkey로 로그인" })).toBeVisible();
   }
@@ -45,18 +45,18 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
   await expect(page.getByRole("link", { name: "설정" }).first()).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
-  await shot(page, "2-등록-뒤-오늘");
+  await shot(page, "2-등록-뒤");
 
   const title = "workerd에서 만든 할 일";
-  await page.getByRole("link", { name: "작업", exact: true }).first().click();
-  await page.getByRole("button", { name: "새 항목", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "새 항목" });
-  await dialog.getByLabel("제목").fill(title);
+  await page.getByRole("link", { name: "업무", exact: true }).first().click();
+  await page.getByRole("button", { name: "새 업무", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "새 업무" });
+  await dialog.getByLabel("업무 내용").fill(title);
+  await dialog.getByRole("button", { name: "끝날 모름" }).click();
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/rpc/saveItem"));
-  await dialog.getByRole("button", { name: "만들기" }).click();
+  await dialog.getByRole("button", { name: "만들기", exact: true }).click();
   expect((await saved).status()).toBe(200);
-  const panel = page.getByRole("dialog", { name: title });
-  await expect(panel).toBeVisible();
+  const panel = page.getByRole("dialog", { name: "업무", exact: true });
   const workspace = await (await page.request.get(`${server.origin}/api/workspace`)).json();
   const item = workspace.items.find((i: { title: string }) => i.title === title);
   expect(item).toBeDefined();
@@ -69,7 +69,6 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
 
   await page.goto(`${server.origin}/settings`);
   await expect(page.getByRole("listitem").filter({ hasText: "지금 이 로그인" })).toHaveCount(1);
-  await expect(page.getByText("준비 중", { exact: true })).toBeVisible();
   await shot(page, "4-설정");
   // 화면에는 로그아웃이 없다. 로그인이 끝난 것은 남겨 둔 API로 만든다
   await expect(page.getByRole("button", { name: "로그아웃" })).toHaveCount(0);
@@ -103,14 +102,10 @@ test("초대로 Passkey 등록 → 할 일 저장 → 새로고침 → 로그아
   await expect(page).toHaveURL(/\/memos$/);
   await expect(page).not.toHaveTitle(/위키/);
 
-  for (const path of ["/", "/tasks", "/wiki/cautions", "/memos", "/questions", "/reschedule"]) {
+  for (const path of ["/", "/tasks", "/memos", "/alerts"]) {
     expect((await page.goto(server.origin + path))?.status()).toBe(200);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   }
-  await page.goto(`${server.origin}/questions`);
-  await page.locator('a[href^="/questions/"]').first().click();
-  await expect(page).toHaveURL(/\/questions\/[\w-]+$/);
-  await expect(page.getByText("확신도")).toHaveCount(1);
 
   expect(errors).toEqual([]);
 });

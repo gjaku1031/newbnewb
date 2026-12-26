@@ -4,6 +4,7 @@
  */
 const CACHE = "study-1";
 const DATA = ["/api/auth/me", "/api/study/overview", "/api/study/lastday"];
+/* 다른 시험(?exam=1)의 것은 받아 두지 않는다. 주소가 같아 사회복지사 것을 덮는다 */
 /** 신호가 약한 곳에서 오래 기다리지 않게 */
 const WAIT_MS = 5000;
 
@@ -30,7 +31,7 @@ self.addEventListener("fetch", (e) => {
   if (request.method !== "GET" || url.origin !== location.origin) return;
   if (request.mode === "navigate") {
     if (url.pathname === "/study") e.respondWith(newest(request, "/study"));
-  } else if (DATA.includes(url.pathname)) e.respondWith(newest(request, url.pathname));
+  } else if (DATA.includes(url.pathname) && !url.search) e.respondWith(newest(request, url.pathname));
   else if (url.pathname.startsWith("/_next/static/")) e.respondWith(caches.match(request).then((old) => old ?? fetch(request).then((response) => keep(request, response))));
 });
 

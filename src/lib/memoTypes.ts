@@ -1,13 +1,13 @@
 /**
  * 빠른 메모 — 급하게 대충(오타 포함) 적으면 Claude가 읽고 항목·위키를 갱신한다.
- * DB memos 테이블 + Claude 처리 (src/server/ai/memo.ts).
+ * DB memos 테이블 + 실행기의 newb.memo 작업.
  */
 
 /** failed: 처리 중 오류 — 화면에서 다시 정리할 수 있다 */
 export type MemoStatus = "processing" | "done" | "failed";
 
 /** Claude가 메모를 보고 한 일 */
-export type MemoActionKind = "create_event" | "create_task" | "ask" | "update_wiki" | "add_caution";
+export type MemoActionKind = "create_event" | "create_task" | "update_wiki";
 
 export interface MemoAction {
   kind: MemoActionKind;
@@ -15,8 +15,6 @@ export interface MemoAction {
   label: string;
   /** 반영된 대상 링크 */
   href?: string;
-  /** 위키 갱신이면 변경 요청 id (검토 상태는 위키 스토어에서 실시간으로 확인) */
-  revisionId?: string;
 }
 
 export interface MemoResult {

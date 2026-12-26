@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test as base, type Page } from "@playwright/test";
-import { strFromU8, unzipSync } from "fflate";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
-import { addVirtualAuthenticator } from "../e2e/passkey";
+import { addVirtualAuthenticator } from "./passkey";
 import { bomb, cp949, docx, endless, hwp, hwpParagraphs, hwpx, pptx, xlsx } from "./files";
 import { startServer, type Server } from "./server";
 
@@ -52,8 +51,8 @@ test("형식마다 글자를 뽑아 저장하고, 새로고침 뒤에도 보이�
   await dialog(page).getByRole("button", { name: /^자료 종류/ }).click();
   await page.getByRole("option", { name: "동료 조언" }).click();
   await dialog(page).getByRole("button", { name: "7개 저장" }).click();
-  await expect(dialog(page)).toContainText("문서 7개의 글자를 저장했어요");
-  await expect(dialog(page)).toContainText("아직 위키로 정리하지는 않았어요");
+  await expect(dialog(page)).toContainText("문서 7개를 저장했어요");
+  await expect(dialog(page)).toContainText("Claude가 읽고 위키로 정리하고 있어요");
   await page.screenshot({ path: `${SHOTS}/14-문서-저장-뒤.png` });
   await dialog(page).getByRole("button", { name: "닫기" }).last().click();
 
@@ -61,13 +60,13 @@ test("형식마다 글자를 뽑아 저장하고, 새로고침 뒤에도 보이�
   const saved = (await workspace(page)).wiki.sources;
   for (const [name, [, text]] of Object.entries(files)) {
     const title = name.replace(/\.\w+$/, "");
-    expect(saved.find((s) => s.title === title)).toMatchObject({ type: "peer_advice", hasText: true, wiki: { status: "waiting" } });
+    expect(saved.find((s) => s.title === title)).toMatchObject({ type: "peer_advice", hasText: true, wiki: { status: "processing" } });
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: title, exact: true }).click();
     expect(readFileSync(await (await download).path(), "utf8")).toBe(text);
   }
-  await expect(page.getByText("아직 위키로 정리하지 않았어요")).toHaveCount(7);
-  await page.getByText("아직 위키로 정리하지 않았어요").last().scrollIntoViewIfNeeded();
+  await expect(page.getByText("Claude가 위키로 정리하는 중")).toHaveCount(7);
+  await page.getByText("Claude가 위키로 정리하는 중").last().scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/15-문서-새로고침-뒤.png` });
 });
 
@@ -90,7 +89,7 @@ test("못 올리는 파일은 까닭을 보여 주고, 저장된 것처럼 보�
   // 멀쩡한 파일과 섞여 있으면 멀쩡한 것만 저장하고, 나머지는 저장하지 않았다고 남긴다
   await choose(page, { "같이 올린 것.docx": docx("본문") });
   await dialog(page).getByRole("button", { name: "저장", exact: true }).click();
-  await expect(dialog(page)).toContainText("문서 1개의 글자를 저장했어요");
+  await expect(dialog(page)).toContainText("문서 1개를 저장했어요");
   await expect(dialog(page)).toContainText("저장하지 않은 파일");
   await expect(row(page, "매뉴얼.pdf")).toContainText("PDF는 아직");
   expect((await workspace(page)).wiki.sources).toHaveLength(before + 1);
@@ -105,7 +104,7 @@ test("글자가 너무 많으면 앞부분만 저장한다고 먼저 알리고, 
   await expect(row(page, "두꺼운 매뉴얼.txt")).toContainText("앞 300,000자만 저장돼요 (전체 310,000자)");
   await page.screenshot({ path: `${SHOTS}/17-글자가-많은-파일.png` });
   await dialog(page).getByRole("button", { name: "저장", exact: true }).click();
-  await expect(dialog(page)).toContainText("문서 1개의 글자를 저장했어요");
+  await expect(dialog(page)).toContainText("문서 1개를 저장했어요");
   await page.reload();
   await expect(page.getByText("앞 30만 자만 저장했어요 (전체 310,000자)")).toBeVisible();
   const { id } = (await workspace(page)).wiki.sources.find((s) => s.title === "두꺼운 매뉴얼")!;
@@ -146,43 +145,6 @@ test("저장이 실패하면 알리고, 다시 누르면 하나만 남는다", a
   await expect(dialog(page)).not.toContainText("저장했어요");
   await page.unroute("**/api/rpc/addSource");
   await dialog(page).getByRole("button", { name: "저장", exact: true }).click();
-  await expect(dialog(page)).toContainText("문서 1개의 글자를 저장했어요");
+  await expect(dialog(page)).toContainText("문서 1개를 저장했어요");
   expect((await workspace(page)).wiki.sources.filter((s) => s.title === "끊긴 문서")).toHaveLength(1);
-});
-
-test("위키 내보내기: 저장된 문서가 모두 들어 있는 zip을 내려받는다", async ({ app: page }) => {
-  await page.goto(`${server.origin}/settings`);
-  await expect(page.getByText("글자만 저장하고 원본 파일은 보관하지 않아요")).toBeVisible();
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "내보내기" }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toMatch(/^newb-wiki-\d{4}-\d{2}-\d{2}\.zip$/);
-  const files = unzipSync(new Uint8Array(readFileSync(await file.path())));
-  const { pages } = (await workspace(page)).wiki;
-  expect(Object.keys(files).sort()).toEqual(["README.md", ...pages.map((p) => `${p.category}/${p.slug}.md`)].sort());
-  for (const p of pages) expect(strFromU8(files[`${p.category}/${p.slug}.md`])).toContain(`# ${p.title}\n\n> ${p.summary}\n\n- 분류: ${p.category}\n- 마지막 수정: ${p.updatedAt}`);
-
-  await page.route("**/api/workspace", (r) => r.fulfill({ status: 500, json: { error: "x" } }));
-  await page.getByRole("button", { name: "내보내기" }).click();
-  await expect(page.getByText("내보내지 못했어요")).toBeVisible();
-});
-
-test("저장하지 않는 것을 저장했다고 적지 않는다: 문서의 확인 버튼, 알아온 답", async ({ app: page }) => {
-  const ws = await workspace(page);
-  const conflicted = ws.wiki.pages.find((p) => p.issues?.some((i) => i.kind === "conflict"))!;
-  await page.goto(`${server.origin}/wiki/${conflicted.slug}`);
-  await page.getByRole("button", { name: "확인했어요" }).click();
-  await expect(page.getByText("저장되지 않아 다시 열면 또 보여요")).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/18-확인했어요-문구.png` });
-  await page.reload();
-  await page.getByRole("button", { name: "수정할게요" }).click();
-  await expect(page.getByText("수정 요청은 저장되지 않아요")).toBeVisible();
-
-  const q = ws.questions.find((x) => x.status === "open" && x.missing.some((m) => !m.done))!;
-  await page.goto(`${server.origin}/questions/${q.id}`);
-  await page.getByLabel("알아온 답 입력").first().fill("된대요");
-  await page.getByRole("button", { name: "답 저장" }).first().click();
-  await expect(page.getByText("이 질문 기록에 저장했어요. 위키에는 반영하지 않았어요.").first()).toBeVisible();
-  await expect(page.getByText("위키에 반영됨")).toHaveCount(0);
-  await page.screenshot({ path: `${SHOTS}/19-알아온-답-문구.png` });
 });

@@ -1,8 +1,15 @@
 "use client";
 
-import type { Caution, Item, Source, WikiReview } from "@/lib/types";
+import type { Item, Source } from "@/lib/types";
+import type { DraftKind, DraftKinds } from "@/lib/draftTypes";
 import type { Tag } from "@/lib/items";
-import type { Revision, WikiComment } from "@/lib/wikiTypes";
+import type { RunnerView } from "@/lib/jobs";
+import type { Note, Report } from "@/lib/kakaoTypes";
+import { SCREEN_HEADER } from "@/lib/live";
+import { runnerNotice } from "@/lib/runnerNotice";
+import type { KeptWiki, WikiDraft } from "@/lib/wikiDraft";
+import type { WikiComment } from "@/lib/wikiTypes";
+import type { LogEntry, LogSend, WorkLogDay } from "@/lib/workLog";
 
 /**
  * 서버 API 부르기. 화면은 정적 파일이라 데이터는 모두 여기(/api/…)로만 오간다.
@@ -25,9 +32,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** 이 화면(탭)의 번호 */
+export const SCREEN = crypto.randomUUID();
+
 export const get = <T>(path: string) => request<T>(path);
 export const post = <T>(path: string, body: unknown = {}) =>
-  request<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  request<T>(path, { method: "POST", headers: { "Content-Type": "application/json", [SCREEN_HEADER]: SCREEN }, body: JSON.stringify(body) });
+export const remove = (path: string) => request<unknown>(path, { method: "DELETE" });
 
 const rpc =
   <A extends unknown[], R = void>(name: string) =>
@@ -46,22 +57,17 @@ export const removeTag = rpc<[id: string]>("removeTag");
 export const removePasskey = rpc<[id: string], Result>("removePasskey");
 
 /* ───────── 위키 ───────── */
-/** 이번에 반영했으면 true. 그 사이 문서가 바뀌었으면 false (변경은 확인 대기로 돌아간다) */
-export const applyRevision = rpc<[id: string], boolean>("applyRevision");
-export const cancelRevision = rpc<[id: string]>("cancelRevision");
 export const addComment = rpc<[c: { id: string; slug: string; anchor: WikiComment["anchor"]; text: string }]>("addComment");
 export const updateComment = rpc<[id: string, text: string]>("updateComment");
 export const deleteComment = rpc<[id: string]>("deleteComment");
-export const markReviewed = rpc<[slug: string], { prev: WikiReview; next: WikiReview }>("markReviewed");
-export const setReview = rpc<[slug: string, review: WikiReview]>("setReview");
 
 /* ───────── 원본 문서 ───────── */
 type NewSource = Pick<Source, "id" | "title" | "type" | "fileType"> & { total: number };
 const addSourceText = rpc<[id: string, part: number, text: string]>("addSourceText");
-const finishSource = rpc<[source: NewSource & { parts: number }]>("addSource");
+const finishSource = rpc<[source: NewSource & { parts: number; keepOnly?: boolean }]>("addSource");
 
 /** 뽑은 글자를 4만 자씩 나눠 보내고(서버의 요청당 CPU 한도), 다 보낸 뒤 문서를 만든다 */
-export async function addSource(source: NewSource, text: string) {
+export async function addSource(source: NewSource & { keepOnly?: boolean }, text: string) {
   let parts = 0;
   for (let at = 0; at < text.length; ) {
     // 이모지처럼 두 칸짜리 글자의 가운데서 나누지 않는다
@@ -72,27 +78,58 @@ export async function addSource(source: NewSource, text: string) {
   await finishSource({ ...source, parts });
 }
 
-/* ───────── 질문 · 재배치 · 주의할 점 · 설정 ───────── */
-export const setQuestionFeedback = rpc<[id: string, feedback: "up" | "down" | null]>("setQuestionFeedback");
-export const answerMissing = rpc<[id: string, index: number, answer: string]>("answerMissing");
-export const applyReschedule = rpc<[id: string, acceptedItemIds: string[]], number>("applyReschedule");
-export const saveCaution = rpc<[c: Caution]>("saveCaution");
-export const deleteCaution = rpc<[id: string]>("deleteCaution");
-export const reviewCaution = rpc<[id: string], Caution["review"] | null>("reviewCaution");
-export const setCautionArchived = rpc<[id: string, archived: boolean]>("setCautionArchived");
-export const saveDashboardSettings = rpc<[s: { morningTime: string; days: number[] }]>("saveDashboardSettings");
+/* ───────── 노트 · 카톡 알림 · 채팅방 · 보고 ───────── */
+export const addNote = rpc<[note: Note]>("addNote");
+export const deleteNote = rpc<[id: string]>("deleteNote");
+export const orderNotes = rpc<[ids: string[]]>("orderNotes");
+/** item: 고쳐서 넣을 때 */
+export const acceptAlert = rpc<[id: string, item?: Item], { itemId?: string; slug?: string }>("acceptAlert");
+export const rejectAlert = rpc<[id: string]>("rejectAlert");
+export const reopenAlert = rpc<[id: string]>("reopenAlert");
+export const seeAlerts = rpc<[]>("seeAlerts");
+export const syncRooms = rpc<[], { ok: true; added: number } | { ok: false; error: string }>("syncRooms");
+export const setRoom = rpc<[id: string, set: { registered: boolean; readDaily: boolean }]>("setRoom");
+export const readRooms = rpc<[], { ok: true; count: number } | { ok: false; error: string }>("readRooms");
+/** 같은 id로 다시 불러도 두 번 나가지 않는다 */
+export const sendReport = rpc<[report: { id: string; text: string; roomIds: string[] }], Result<Report>>("sendReport");
+export const retryReport = rpc<[id: string], Report | null>("retryReport");
 
-/*
- * ───────── 아래는 서버 쪽을 아직 옮기지 않았다 (docs/CLOUDFLARE.md의 C·D) ─────────
- * 지금은 서버가 501을 돌려주고, 화면은 저장 실패로 되돌린다.
- */
-export const requestClaudeEdit = rpc<[slug: string], Revision | null>("requestClaudeEdit");
+/* ───────── 업무일지 ───────── */
+export const loadLog = (day: string) => get<WorkLogDay>(`worklogs/${day}`);
+export const saveLogEntry = rpc<[day: string, entry: LogEntry]>("saveLogEntry");
+export const deleteLogEntry = rpc<[id: string]>("deleteLogEntry");
+export const orderLog = rpc<[ids: string[]]>("orderLog");
+export const saveLogWriter = rpc<[writer: string]>("saveLogWriter");
+/** 나와의 채팅으로 보낸다. 같은 id로 다시 부르면 못 보낸 것만 나간다. content는 base64 */
+export const sendWorkLog = rpc<[log: { id: string; day: string; text: string; file: { name: string; content: string } }], LogSend>("sendWorkLog");
+
+/* ───────── 창에서 Claude에게 부탁 ───────── */
+const askDraft = rpc<[draft: { kind: DraftKind; id: string; input: unknown }]>("askDraft");
+/** 화면에 보인 초안 그대로 위키에 넣는다 */
+export const keepWiki = rpc<[draft: WikiDraft], Result<KeptWiki>>("keepWiki");
+export const undoWikiKeep = rpc<[id: string], boolean>("undoWikiKeep");
+
+/** 답이 올 때까지 묻는다. 실행기가 멈춰 있으면 notice로 알리고 계속 기다린다. signal로 그만둔다 */
+export async function askClaude<K extends DraftKind>(kind: K, input: DraftKinds[K]["input"], signal: AbortSignal, notice?: (text: string | null) => void): Promise<DraftKinds[K]["result"]> {
+  const id = `d${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
+  await askDraft({ kind, id, input });
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1200));
+    signal.throwIfAborted();
+    const { draft, runner } = await get<{ draft: { status: "processing" | "done" | "failed"; result: DraftKinds[K]["result"] }; runner: RunnerView }>(`drafts/${id}`);
+    signal.throwIfAborted();
+    if (draft.status === "done") return draft.result;
+    if (draft.status === "failed") throw new Error("Claude가 답하지 못했어요. 다시 해 주세요.");
+    notice?.(runnerNotice(runner).text);
+  }
+}
+
+/* ───────── 설정 ───────── */
+export const saveSettings = rpc<[s: { readTime: string }]>("saveSettings");
+
+/* ───────── Claude에게 맡기는 일 ───────── */
+export const starPage = rpc<[slug: string, on: boolean]>("starPage");
 export const addMemo = rpc<[memo: { id: string; text: string }]>("addMemo");
 export const retryMemo = rpc<[id: string]>("retryMemo");
 export const deleteMemo = rpc<[id: string]>("deleteMemo");
-export const retryOrganizeSource = rpc<[id: string]>("retryOrganizeSource");
-const makeBriefing = rpc<[], { ok: true; rescheduled: boolean } | { ok: false; error: string }>("generateBriefingNow");
-/** 부르는 화면이 오류를 문구로 보여주므로 던지지 않고 돌려준다 */
-export const generateBriefingNow = () =>
-  makeBriefing().catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "브리핑을 만들지 못했어요" }));
-export const disconnectClaude = rpc<[grantId: string]>("disconnectClaude");
+export const organizeSource = rpc<[id: string]>("organizeSource");

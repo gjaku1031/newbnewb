@@ -1,76 +1,21 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { BookOpen, CalendarPlus, CircleQuestionMark, Hourglass, ListPlus, Loader2, RotateCcw, ShieldAlert, Trash2, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarPlus, Hourglass, ListPlus, Loader2, RotateCcw, Trash2, type LucideIcon } from "lucide-react";
 import type { Memo, MemoAction, MemoActionKind } from "@/lib/memoTypes";
 import { fmt } from "@/lib/date";
-import { useWiki } from "@/components/wiki/store";
+import { toShown } from "@/lib/listText";
 import { ItemLink } from "@/components/item/ItemPeek";
-import { Button, EmptyState, fieldClass, IconButton, Pill, smallClass } from "@/components/ui";
+import { Button, EmptyState, IconButton, smallClass } from "@/components/ui";
 import { MemoNotice, useRunnerNotice } from "./MemoNotice";
-import { addMemo, deleteMemo, retryMemo, useMemos } from "./store";
+import { deleteMemo, retryMemo, useMemos } from "./store";
 
 const ACTION_ICON: Record<MemoActionKind, LucideIcon> = {
   create_event: CalendarPlus,
   create_task: ListPlus,
-  ask: CircleQuestionMark,
   update_wiki: BookOpen,
-  add_caution: ShieldAlert,
 };
-
-/** 메모 입력창 (메모 화면 위 · 빠른 메모 공용) */
-export function MemoComposer({ onSaved, autoFocus }: { onSaved?: () => void; autoFocus?: boolean }) {
-  const [text, setText] = useState("");
-  const save = () => {
-    const t = text.trim();
-    if (!t) return;
-    addMemo(t);
-    setText("");
-    onSaved?.();
-  };
-  return (
-    <div className="flex flex-col gap-2.5">
-      <textarea
-        autoFocus={autoFocus}
-        data-autofocus={autoFocus || undefined}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            save();
-          }
-        }}
-        rows={3}
-        aria-label="메모"
-        placeholder="대충 적어두기"
-        className={clsx(fieldClass, "resize-y")}
-      />
-      <div className="flex items-center justify-end gap-3">
-        <span className="mr-auto text-[14px] text-muted max-md:hidden">Ctrl + Enter</span>
-        <Button variant="primary" onClick={save} disabled={!text.trim()} className={clsx(onSaved && "max-md:w-full")}>
-          메모
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-const WIKI_STATUS = {
-  reviewing: ["검토 중", undefined],
-  pending: ["확인 필요", "warn"],
-  applied: ["반영됨", "ok"],
-  cancelled: ["취소됨", undefined],
-} as const;
-
-function WikiStatus({ revisionId }: { revisionId: string }) {
-  const revision = useWiki().revisions.find((x) => x.id === revisionId);
-  if (!revision) return null;
-  const [label, tone] = WIKI_STATUS[revision.status];
-  return <Pill tone={tone}>{label}</Pill>;
-}
 
 function ActionRow({ a }: { a: MemoAction }) {
   const Icon = ACTION_ICON[a.kind];
@@ -78,10 +23,7 @@ function ActionRow({ a }: { a: MemoAction }) {
   const inner = (
     <>
       <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-muted" strokeWidth={1.6} />
-      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        {a.label}
-        {a.revisionId && <WikiStatus revisionId={a.revisionId} />}
-      </span>
+      <span className="min-w-0 flex-1">{a.label}</span>
     </>
   );
   // 항목으로 가는 링크는 사이드 패널로 연다 (저장된 예전 주소 /items/… 도 그대로 처리)
@@ -122,7 +64,7 @@ function Result({ memo }: { memo: Memo }) {
   const { cleaned, actions } = memo.result;
   return (
     <>
-      <p className="leading-[1.7] whitespace-pre-wrap">{cleaned}</p>
+      <p className="leading-[1.7] whitespace-pre-wrap">{toShown(cleaned)}</p>
       {actions.length > 0 ? (
         <ul className="-mx-2.5 mt-2">
           {actions.map((a, i) => (
@@ -132,7 +74,7 @@ function Result({ memo }: { memo: Memo }) {
           ))}
         </ul>
       ) : (
-        <p className={clsx(smallClass, "mt-2")}>반영할 내용 없음</p>
+        <p className={clsx(smallClass, "mt-2")}>따로 만든 것은 없어요</p>
       )}
     </>
   );
@@ -150,7 +92,7 @@ function MemoCard({ memo }: { memo: Memo }) {
             <Trash2 />
           </IconButton>
         </div>
-        <p className="leading-[1.7] whitespace-pre-wrap">{memo.text}</p>
+        <p className="leading-[1.7] whitespace-pre-wrap">{toShown(memo.text)}</p>
       </div>
       <div className="px-4.5 py-4">
         <div className={top}>Claude 정리</div>
@@ -165,7 +107,6 @@ export function MemoBoard() {
   return (
     <div className="flex flex-col gap-6">
       <MemoNotice />
-      <MemoComposer />
       {memos.length === 0 && <EmptyState title="아직 메모가 없어요" />}
       <div className="flex flex-col gap-4">
         {memos.map((m) => (

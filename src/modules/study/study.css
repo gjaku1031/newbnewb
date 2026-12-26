@@ -2,7 +2,7 @@
  * 공부 화면의 모양. 값은 Claude 디자인 시스템을 따른다 (그림자 없음, 강조색은 Clay 하나, 제목은 명조).
  * 모두 .study 안에만 걸린다. 색과 글꼴 값은 globals.css의 공용 값을 쓴다.
  * components 층에 두어 공용 부품(Tailwind utilities)의 모양을 덮어쓰지 않는다.
- * 폰이 기본이고, 1000px부터 iPad 가로 화면(왼쪽 메뉴, 두 단)이다.
+ * 폰이 기본이고, 768px부터 왼쪽 메뉴(일 화면과 같은 부품), 1000px부터 iPad 가로 화면(두 단)이다.
  */
 @layer components {
   .study {
@@ -56,6 +56,7 @@
     }
 
     /* ───────── 틀 ───────── */
+    .pane,
     .screen {
       flex: 1;
       min-height: 0;
@@ -74,10 +75,10 @@
         flex: none;
       }
     }
-    nav {
+    .tabs {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
-      padding: 6px 10px max(8px, env(safe-area-inset-bottom));
+      padding: 6px 8px max(8px, env(safe-area-inset-bottom));
       border-top: 1px solid var(--line);
       a {
         min-height: 54px;
@@ -114,13 +115,6 @@
       display: flex;
       flex-direction: column;
       gap: 2px;
-    }
-    .corner:empty {
-      display: none;
-    }
-    .corner {
-      flex: none;
-      align-self: flex-start;
     }
     .row {
       display: flex;
@@ -685,6 +679,34 @@
       border-top: 1px solid var(--line);
     }
 
+    /* 그림은 밝은 바탕에 그려진 것이라 어두운 화면에서도 밝은 종이 위에 둔다 */
+    .fig {
+      width: 100%;
+      max-width: 560px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #ffffff;
+    }
+    figure figcaption:first-child {
+      margin-bottom: 6px;
+    }
+
+    /* ───────── HTML 책 ───────── */
+    .book {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      border: 0;
+      border-top: 1px solid var(--line);
+    }
+    .top .name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     /* ───────── 노트 ───────── */
     .split,
     .note {
@@ -894,6 +916,13 @@
         background: var(--sunken);
       }
     }
+    /* 맨 윗줄(newb, 일 / 공부 전환)이 위쪽 여백을 대신한다 */
+    @media (max-width: 767px) {
+      &:has(> [data-top-bar]) main {
+        padding-top: 12px;
+      }
+    }
+
     /* ───────── iPad 세로 ───────── */
     @media (min-width: 620px) {
       main,
@@ -907,11 +936,19 @@
       }
     }
 
+    @media (min-width: 768px) {
+      flex-direction: row;
+      .pane {
+        position: relative;
+      }
+      .status {
+        position: absolute;
+        inset: auto 0 0;
+      }
+    }
+
     /* ───────── iPad 가로 ───────── */
     @media (min-width: 1000px) {
-      flex-direction: row;
-      position: relative;
-
       .wide {
         display: revert;
       }
@@ -930,43 +967,11 @@
       main {
         padding: 40px 44px;
       }
-      nav {
-        order: -1;
-        width: 96px;
-        flex: none;
-        grid-template: repeat(5, 72px) / 1fr;
-        align-content: start;
-        gap: 8px;
-        padding: 36px 10px;
-        border-top: 0;
-        border-right: 1px solid var(--line);
-      }
-      .status {
-        position: absolute;
-        inset: auto 0 0;
-      }
       .cols {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 48px;
         align-items: start;
-      }
-      /* 일 / 공부 전환은 단과 상관없이 화면 오른쪽 위에. 오른쪽 단은 그 아래에서 시작한다 */
-      main {
-        position: relative;
-      }
-      .corner {
-        position: absolute;
-        top: 36px;
-        right: 44px;
-      }
-      main:has(.corner:not(:empty)) {
-        > .head {
-          padding-right: 160px;
-        }
-        > .cols > div:nth-child(2) {
-          padding-top: 60px;
-        }
       }
       .cols.side {
         grid-template-columns: 320px 1fr;
@@ -1039,7 +1044,7 @@
       /* 왼쪽에 단원, 가운데 노트, 오른쪽에 주석 */
       .split {
         display: grid;
-        grid-template-columns: 320px 1fr;
+        grid-template-columns: minmax(220px, 20vw) 1fr;
         grid-template-rows: minmax(0, 1fr);
         > aside {
           display: flex;
@@ -1073,7 +1078,7 @@
       .note {
         flex-direction: row;
         > .foot {
-          width: 300px;
+          width: 264px;
           flex: none;
           padding: 40px 24px;
           border-top: 0;

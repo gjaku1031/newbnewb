@@ -109,8 +109,8 @@ function UploadSheet({ onClose }: { onClose: () => void }) {
     return (
       <Sheet title="위키에 문서 추가" closeButton onClose={onClose}>
         <div className="flex flex-col gap-4">
-          <Note tone="ok" icon={CircleCheck} title={`문서 ${savedCount}개의 글자를 저장했어요`}>
-            <p>아직 위키로 정리하지는 않았어요.</p>
+          <Note tone="ok" icon={CircleCheck} title={`문서 ${savedCount}개를 저장했어요`}>
+            <p>Claude가 읽고 위키로 정리하고 있어요.</p>
           </Note>
           {refused.length > 0 && (
             <div className="flex flex-col gap-2">

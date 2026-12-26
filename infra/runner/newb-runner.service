@@ -7,7 +7,7 @@ StartLimitIntervalSec=0
 [Service]
 ExecStart=%h/.local/bin/node %h/.local/share/newb-runner/runner.mjs
 # NEWB_URL, RUNNER_TOKEN (권한 600)
-EnvironmentFile=%h/.config/newb-runner/env
+EnvironmentFile=%h/.config/newb-newb/runner.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LANG=C.UTF-8
 WorkingDirectory=%h/.local/share/newb-runner

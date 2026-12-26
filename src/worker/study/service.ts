@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { DONT_KNOW, type Addition, type AddPlace, type Answer, type Chapter, type Favorite, type Freq, type NotePage, type Overview, type PlanRequest, type Question, type Scope, type Session, type SessionResult, type StartRequest, type Subject } from "@/modules/study/types";
+import { examOfWhose, SPAN } from "@/modules/study/exams";
 import { HttpError } from "../http";
 import { marathonQuery, weekQueries } from "./lastWeek";
 import { koreaDate, nextReview, shuffle } from "./review";
@@ -7,10 +8,16 @@ import { nextStreak } from "./streak";
 
 /**
  * 공부 모듈의 읽기·쓰기. 무료 플랜의 요청당 CPU(10ms)를 아끼려고 SQL을 직접 쓰고, 세는 일은 DB에 맡긴다.
+ * who는 누구의 어느 시험 기록인지다 (exams.ts의 whoseOf). 과목과 문제는 그 시험의 것만 본다.
  * D1 규칙: 값은 문장당 100개까지라 목록은 JSON 하나로 넘겨 json_each로 푼다 (docs/CLOUDFLARE.md).
  */
 
 const NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
+
+/** 이 기록이 속한 시험의 과목 번호 (처음과 끝) */
+const subjectsOf = (who: string) => [examOfWhose(who) * SPAN, examOfWhose(who) * SPAN + SPAN - 1] as const;
+/** 회독 계획은 사회복지사 1급에만 있다 */
+const MAIN = `q.subject < ${SPAN}`;
 
 /* ───────── 한눈에 보기 ───────── */
 
@@ -35,8 +42,8 @@ type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote" | "noteDone" | "qu
 
 export async function overview(db: D1Database, who: string, now = new Date()): Promise<Overview> {
   const today = koreaDate(now);
-  const [subjects, chapters, mine, current, plans, mocks, hard] = await db.batch([
-    db.prepare("select id, period, title from study_subjects order by id"),
+  const [subjects, chapters, mine, current, plans, extra, mocks, hard] = await db.batch([
+    db.prepare("select id, period, title from study_subjects where id between ? and ? order by id").bind(...subjectsOf(who)),
     db
       .prepare(
         `select c.subject, c.no, c.title,
@@ -50,9 +57,10 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
          left join study_states s on s.who = ?1 and s.question_id = q.id
          left join study_plans p on p.who = ?1
          left join study_steps t on t.who = ?1 and t.subject = c.subject and t.chapter = c.no
+         where c.subject between ?2 and ?3
          group by c.subject, c.no order by c.subject, c.no`,
       )
-      .bind(who),
+      .bind(who, ...subjectsOf(who)),
     db.prepare("select count(*) due from study_states where who = ? and due <= ?").bind(who, today),
     db
       .prepare(
@@ -63,11 +71,15 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
     db
       .prepare(`select started_on startedOn, round, (select count(*) from study_states where who = ?1 and round_on = ?2) doneToday, ${REVIEWS} review from study_plans p where who = ?1`)
       .bind(who, today, startOfDay(today)),
+    db.prepare("select (select json_group_array(json_object('no', no, 'title', title) order by no) from study_exams) exams, (select count(*) from study_books) books"),
     ...weekQueries(db, who),
   ]);
   const { cells, ...marathon } = (hard.results as (Omit<Overview["hard"], "cells"> & { cells: string })[])[0];
+  const { exams, books } = (extra.results as { exams: string; books: number }[])[0];
   return {
     today,
+    exams: JSON.parse(exams),
+    books,
     plan: (plans.results as unknown as Overview["plan"][])[0] ?? null,
     subjects: subjects.results as unknown as Subject[],
     chapters: (chapters.results as unknown as ChapterRow[]).map(({ t0, t3, t4, w0, w3, w4, note, noteOn, quizOn, ...c }) => ({ ...c, total: [t0, t3, t4], wrong: [w0, w3, w4], hasNote: !!note, noteDone: !!noteOn, quizDone: !!quizOn })),
@@ -100,7 +112,7 @@ function planQuery(db: D1Database, who: string, step: PlanRequest, now: Date) {
   if (step.kind === "chapter") return db.prepare(`${from} where ${left} and q.subject = ?3 and q.chapter = ?4 order by ${due}, q.freq desc, random()`).bind(who, today, step.subject, step.chapter);
   // 오늘 푼 것은 맨 뒤로. 2회독은 앞 사흘 안에 푼 것도 뒤로, 3회독은 못 맞힌 문제와 자주 나온 유형을 앞으로
   const order = step.round === 2 ? `coalesce(s.round_on >= ?4, 0), ${due}` : `${due}, coalesce(s.last_ok, 0), q.freq >= 3 desc, ?4`;
-  return db.prepare(`${from} where ${left} and p.round = ?3 order by coalesce(s.round_on = ?2, 0), ${order}, random() limit ?5`).bind(who, today, step.round, koreaDate(now, -2), step.count);
+  return db.prepare(`${from} where ${left} and ${MAIN} and p.round = ?3 order by coalesce(s.round_on = ?2, 0), ${order}, random() limit ?5`).bind(who, today, step.round, koreaDate(now, -2), step.count);
 }
 
 /** 앞 회독을 다 풀었으면 다음 회독으로. 두 기기에서 함께 눌러도 한 번만 오른다 */
@@ -108,7 +120,7 @@ const nextRound = (db: D1Database, who: string, round: number) =>
   db
     .prepare(
       `update study_plans set round = ?2 where who = ?1 and round = ?2 - 1
-       and not exists (select 1 from study_questions q left join study_states s on s.who = ?1 and s.question_id = q.id where coalesce(s.round, 0) < ?2 - 1)`,
+       and not exists (select 1 from study_questions q left join study_states s on s.who = ?1 and s.question_id = q.id where ${MAIN} and coalesce(s.round, 0) < ?2 - 1)`,
     )
     .bind(who, round)
     .run();
@@ -118,15 +130,15 @@ function pickQuery(db: D1Database, who: string, req: Exclude<StartRequest, { fro
   if (req.from === "due") return db.prepare(`${PICK} where s.due <= ? order by s.due, random()`).bind(who, koreaDate(now));
   if (req.from === "ids") return db.prepare(`${PICK} join json_each(?) j on j.value = q.id order by j.key`).bind(who, JSON.stringify(req.ids));
   const { scope, freq, first, count } = req;
-  const [where, values] = inScope(scope, freq);
+  const [where, values] = inScope(who, scope, freq);
   if (first === "wrong") where.push("s.last_ok = 0");
   const order = first === "new" ? "coalesce(s.tries, 0) > 0, random()" : "random()";
   return db.prepare(`${PICK} where ${where.join(" and ")} order by ${order} limit ?`).bind(who, ...values, count);
 }
 
-function inScope(scope: Scope, freq: Freq): [string[], number[]] {
-  const where = ["q.freq >= ?"];
-  const values: number[] = [freq];
+function inScope(who: string, scope: Scope, freq: Freq): [string[], number[]] {
+  const where = ["q.freq >= ?", "q.subject between ? and ?"];
+  const values: number[] = [freq, ...subjectsOf(who)];
   if (scope.kind !== "all") {
     where.push("q.subject = ?");
     values.push(scope.subject);
@@ -195,7 +207,7 @@ export const finishStep = (db: D1Database, who: string, s: { subject: number; ch
 
 /* ───────── 문제 ───────── */
 
-type QuestionRow = Omit<Question, "choices" | "detail" | "notices" | "adds" | "favorite" | "reported"> & { choices: string; detail: string | null; notices: string; adds: string; favorite: number; reported: number };
+type QuestionRow = Omit<Question, "choices" | "detail" | "notices" | "figures" | "adds" | "favorite" | "reported"> & { choices: string; detail: string | null; notices: string; figures: string | null; adds: string; favorite: number; reported: number };
 
 /** 더한 설명을 넣은 순서대로 모은 JSON */
 const addsOf = (where: string) =>
@@ -205,7 +217,7 @@ const addsOf = (where: string) =>
 export async function loadQuestions(db: D1Database, who: string, ids: string[]): Promise<Question[]> {
   const { results } = await db
     .prepare(
-      `select q.id, q.subject, q.chapter, q.stem, q.box, q.choices, q.answer, q.explanation, q.detail, q.notices, q.freq, q.rate,
+      `select q.id, q.subject, q.chapter, q.stem, q.box, q.choices, q.answer, q.explanation, q.detail, q.notices, q.figures, q.freq, q.rate,
          s.favorite_at is not null favorite, s.reported_at is not null reported, ${addsOf("?2 and question_id = q.id")}
        from json_each(?1) j join study_questions q on q.id = j.value left join study_states s on s.who = ?2 and s.question_id = q.id order by j.key`,
     )
@@ -216,6 +228,7 @@ export async function loadQuestions(db: D1Database, who: string, ids: string[]):
     choices: JSON.parse(q.choices),
     detail: q.detail && JSON.parse(q.detail),
     notices: JSON.parse(q.notices),
+    figures: q.figures && JSON.parse(q.figures),
     adds: JSON.parse(q.adds),
     favorite: !!q.favorite,
     reported: !!q.reported,

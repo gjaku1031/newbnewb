@@ -1,0 +1,17 @@
+# 채팅 서버(127.0.0.1:23380)와 Worker를 잇는 Cloudflare Tunnel. 공개 주소는 없다 (Workers VPC로만 닿는다)
+[Unit]
+Description=newb 채팅 터널
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate tunnel run --token-file %h/.config/newb-newb/chat-tunnel.token
+Restart=always
+RestartSec=5
+CPUWeight=20
+CPUQuota=50%
+MemoryMax=512M
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,27 @@
+# newb 채팅 서버 — systemd 사용자 서비스. 넣는 법은 docs/JOBS.md
+[Unit]
+Description=newb 채팅 서버
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/node %h/.local/share/newb-chatd/chatd.mjs
+# CHAT_TOKEN, CHAT_DIR, NEWB_URL (권한 600)
+EnvironmentFile=%h/.config/newb-newb/chatd.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LANG=C.UTF-8
+WorkingDirectory=%h/.local/share/newb-chatd
+Restart=always
+RestartSec=5
+# 돌던 claude를 끝내고 세션 파일을 마저 쓸 시간을 준다
+KillMode=mixed
+TimeoutStopSec=20
+# 다른 일과 같이 쓰는 서버라 자리를 덜 차지하게 한다 (까닭은 newb-runner.service). 답을 기다리는 일이라 조금 넉넉하게
+CPUWeight=30
+CPUQuota=100%
+MemoryMax=3G
+OOMPolicy=continue
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

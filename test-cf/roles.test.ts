@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "@/lib/role";
 import { AUTH_PATHS } from "@/worker/authRoutes";
@@ -51,10 +50,11 @@ const me = async (c: Client) => (await c.call("/api/auth/me")).data.user?.role;
 const STUDY_AUTH = ["auth/login/start", "auth/login/finish", "auth/logout"];
 const isOpen = (path: string) => path === "auth/me" || path.startsWith("study/") || STUDY_AUTH.includes(path);
 
-/** 예전 서버 주소(src/app/api)와 화면이 부르는 이름(src/lib/api.ts)까지 — 아직 안 옮긴 것도 나중에 샐 수 없게 */
+/** 예전 서버에 있던 주소. 이제 없지만, 다시 생겨도 새지 않게 함께 부른다 */
+const OLD_PATHS = ["agentation/x", "health", "mcp", "oauth/register", "oauth/token", "sources", "sources/x/file", "wiki/export", "workspace"];
+
+/** 지금 주소와 화면이 부르는 이름(src/lib/api.ts), 예전 주소까지 */
 function allPaths() {
-  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
-  const old = files("src/app/api").filter((f) => f.endsWith("route.ts")).map((f) => f.slice("src/app/api/".length, -"/route.ts".length).replace(/\[[^\]]+\]/g, "x"));
   const names = [...readFileSync("src/lib/api.ts", "utf8").matchAll(/rpc<.*>\("(\w+)"\)/g)].map((m) => m[1]);
   expect(names.length).toBeGreaterThan(20);
   return [
@@ -62,14 +62,14 @@ function allPaths() {
       ...ROUTES.map((r) => r.path.replace(/:\w+/g, "corporate-card").replace(/\*$/, "x")),
       ...AUTH_PATHS.map((p) => `auth/${p}`),
       ...[...RPC_NAMES, ...names].map((n) => `rpc/${n}`),
-      ...old, "", "study", "Study/x", "study/../workspace", "study/%2e%2e/workspace", "study%2f../workspace", "/workspace", "workspace/", "workspace?x=study/", "%77orkspace", "oauth/authorize", "oauth/decide", "없는주소",
+      ...OLD_PATHS, "", "study", "Study/x", "study/../workspace", "study/%2e%2e/workspace", "study%2f../workspace", "/workspace", "workspace/", "workspace?x=study/", "%77orkspace", "oauth/authorize", "oauth/decide", "없는주소",
     ]),
   ];
 }
 
 describe("study", () => {
   it("권한 표에서 study에게 열린 주소는 자기 확인과 공부 모듈, 말풍선 챗봇뿐이다", () => {
-    expect(ROUTES.filter((r) => r.roles?.includes("study")).map((r) => r.path)).toEqual(["auth/me", "study/*", "chat"]);
+    expect(ROUTES.filter((r) => r.roles?.includes("study")).map((r) => r.path)).toEqual(["auth/me", "study/*"]);
   });
 
   it("모든 API 주소를 모든 방법으로 불러도 막히고, 응답에 newb 데이터가 없다", async () => {
@@ -88,9 +88,6 @@ describe("study", () => {
         if (isOpen(real)) {
           if (real.startsWith("study/")) expect(res.status, `${method} ${path}`).toBe(404);
           if (real === "auth/me") expect(res.status).toBe(method === "GET" ? 200 : 403);
-        } else if (real === "chat" && method === "POST") {
-          // 빈 질문이라 Claude를 부르기 전에 막힌다
-          expect(res.status).toBe(400);
         } else {
           expect(res.status, `${method} ${path}`).toBe(403);
           blocked++;

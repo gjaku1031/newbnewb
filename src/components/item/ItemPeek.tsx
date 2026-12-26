@@ -1,16 +1,19 @@
 "use client";
 
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { deleteItem, updateItem, useItem, useTags } from "@/lib/itemStore";
+import { deleteItem, restoreItem, toggleStar, updateItem, useItem } from "@/lib/itemStore";
+import { edited } from "@/lib/items";
 import { goBack, isPlainClick, setSearch, useTrail } from "@/lib/trail";
 import { toast } from "@/components/Toast";
-import { DetailPanel } from "./DetailPanel";
+import { EventWindow } from "./EventWindow";
+import { TaskWindow, type NewItem } from "./TaskWindow";
+import { readGuide, toRecord, type Guide } from "@/lib/guide";
 
 const PARAM = "item";
 
-/** 항목 링크: 다른 화면으로 넘어가지 않고 지금 화면 위에 패널로 연다 */
+/** 항목 링크: 다른 화면으로 넘어가지 않고 지금 화면 위에 창으로 연다 */
 export function ItemLink({
   id,
   className,
@@ -51,7 +54,7 @@ export function openItem(id: string) {
 /** 주소의 ?item=… (열려 있는 항목) */
 export const useOpenItem = () => useSearchParams().get(PARAM);
 
-/** 주소에 ?item=… 이 있으면 그 항목을 사이드 패널로 보여준다. 루트 레이아웃에 하나만 둔다 */
+/** 주소에 ?item=… 이 있으면 그 항목의 창을 연다. 루트 레이아웃에 하나만 둔다 */
 export function ItemPeek() {
   const params = useSearchParams();
   // 주소의 ?item=… 은 브라우저에서 읽으므로 패널은 브라우저에서만 그린다 (서버 HTML과 어긋나지 않게)
@@ -66,7 +69,8 @@ export function ItemPeek() {
 
 function Peek({ id }: { id: string }) {
   const item = useItem(id);
-  const tags = useTags();
+  /** 창을 열 때의 값. 다른 기기에서 바뀌어도 창에 적던 것은 그대로다 */
+  const [opened, setOpened] = useState(item);
   const pathname = usePathname();
   const { from } = useTrail();
   const closing = useRef(false);
@@ -83,18 +87,29 @@ function Peek({ id }: { id: string }) {
   };
 
   if (!item) return null;
-  return (
-    <DetailPanel
-      key={id}
-      item={item}
-      tags={tags}
-      onUpdate={(fn) => updateItem(id, fn)}
-      onDelete={() => {
-        deleteItem(id);
-        toast(`‘${item.title}’ 삭제`);
-        close();
-      }}
-      onClose={close}
-    />
-  );
+  const props = {
+    item,
+    onSave: (next: NewItem) => {
+      const before = item;
+      updateItem(id, (now) => edited(now, opened ?? now, next));
+      // 방금 마친 업무면 이번에 정한 것을 위키에 남길지 묻는다
+      if (before.status !== "done" && toRecord(readGuide(next.guide), next.status === "done")) toast("마쳤어요. 이번에 정한 것을 위키에 남길까요?", { label: "기록하기", href: `/tasks?item=${encodeURIComponent(id)}` });
+      else toast("저장했어요", { label: "되돌리기", onClick: () => updateItem(id, () => before) });
+      close();
+    },
+    onGuide: (guide: Guide) => {
+      updateItem(id, (now) => ({ ...now, guide }));
+      setOpened((o) => o && { ...o, guide });
+    },
+    onStar: () => updateItem(id, toggleStar),
+    onDelete: () => {
+      deleteItem(id);
+      toast(`‘${item.title}’ 지움`, { label: "되돌리기", onClick: () => restoreItem(item) });
+      close();
+    },
+    onClose: close,
+    // 뒤로 가기는 주소(?item=)가 맡는다
+    ownsHistory: false,
+  };
+  return item.kind === "event" ? <EventWindow key={id} {...props} /> : <TaskWindow key={id} {...props} />;
 }

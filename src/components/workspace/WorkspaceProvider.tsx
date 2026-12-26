@@ -4,7 +4,8 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "@/components/ui";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
-import { SnapshotContext, checkServerWork, clearSaveError, refresh, seed, useSaveError } from "./store";
+import { listen } from "./live";
+import { SnapshotContext, changedElsewhere, checkServerWork, clearSaveError, refresh, seed, seeded, useSaveError } from "./store";
 
 const POLL_MS = 1500;
 const FOCUS_REFRESH_MS = 5000;
@@ -14,21 +15,29 @@ export function WorkspaceProvider({ initial, children }: { initial: WorkspaceSna
   // 자식이 읽기 전에 스토어를 채운다. 서버가 더 새 스냅샷을 내려주면(다시 렌더된 경우) 그것으로 바꾼다
   seed(initial);
 
+  useEffect(seeded, []);
   useEffect(() => {
     // 숨겨진 탭에서는 폴링하지 않는다 (돌아오면 포커스 때 다시 불러옴)
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void checkServerWork();
     }, POLL_MS);
-    // 다른 기기·Claude Desktop에서 바뀐 내용은 창으로 돌아올 때 가져온다
+    // 다른 기기에서 바뀌면 바로 다시 받는다. 숨어 있을 때 바뀐 것은 돌아올 때 가져온다
+    let stale = false;
+    const deaf = listen(() => {
+      if (document.visibilityState === "visible") changedElsewhere();
+      else stale = true;
+    });
     let last = Date.now();
     const onFocus = () => {
-      if (document.visibilityState !== "visible" || Date.now() - last < FOCUS_REFRESH_MS) return;
+      if (document.visibilityState !== "visible" || (!stale && Date.now() - last < FOCUS_REFRESH_MS)) return;
       last = Date.now();
+      stale = false;
       void refresh();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
+      deaf();
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);

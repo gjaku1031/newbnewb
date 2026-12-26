@@ -1,6 +1,11 @@
+import type { StoredGuide } from "./guide";
 // 앱 전체에서 쓰는 도메인 타입. 지금은 목데이터용이지만 DB 스키마의 기준이 된다.
 
-export type Priority = "P0" | "P1" | "P2" | "P3" | "P4" | "P5";
+/** 중요도: 상 · 중 · 하 */
+export type Priority = "high" | "mid" | "low";
+
+/** 스토리 포인트: 1 잠깐, 2 반나절, 3 하루, 5 2~3일, 8 4일 이상 */
+export type Points = 1 | 2 | 3 | 5 | 8;
 
 /**
  * 항목(Item) — 일정과 할 일을 하나로 합친 단위.
@@ -10,11 +15,8 @@ export type Priority = "P0" | "P1" | "P2" | "P3" | "P4" | "P5";
  */
 export type ItemKind = "event" | "task";
 
-/** 화면에 보이는 유형 (task는 하위 항목 유무로 simple/task 자동 결정) */
-export type DisplayKind = "event" | "simple" | "task";
-
-/** 할 일 상태 */
-export type ItemStatus = "todo" | "doing" | "waiting" | "done";
+/** 작업 상태: 대기 · 진행 · 리뷰(내 몫은 끝났고 확인을 받는 중) · 완료 */
+export type ItemStatus = "todo" | "doing" | "review" | "done";
 
 /** 하위 항목 = 달성률을 만드는 체크리스트 (1단계만) */
 export interface SubItem {
@@ -28,30 +30,33 @@ export interface Item {
   title: string;
   kind: ItemKind;
   /**
-   * 캘린더에 놓인 시간 (ISO "YYYY-MM-DDTHH:mm"). 일정은 필수,
-   * 할 일은 "작업할 날·기간"으로 선택 (없으면 미배치 보관함)
+   * 시작과 끝 (ISO "YYYY-MM-DDTHH:mm"). 일정은 시작이 꼭 있다.
+   * 작업은 날짜만 쓰고(00:00 ~ 23:59) 끝날이 마감일이다. null은 '모름'을 고른 것
    */
-  start?: string;
-  end?: string;
+  start: string | null;
+  end: string | null;
   allDay?: boolean;
-  /** 할 일 마감일 (YYYY-MM-DD) */
-  due?: string;
-  /** 할 일만 */
+  /** 아래 넷은 작업만 */
   priority?: Priority;
   status?: ItemStatus;
+  points?: Points;
+  /** 완료로 바꾼 날 (YYYY-MM-DD). 서버가 적는다 */
+  doneOn?: string;
+  /** 즐겨찾기 */
+  starred?: boolean;
   /** 자유 태그 id (회의·개인·커스텀…) */
   tags: string[];
   subItems: SubItem[];
   /** 누가/어디서 받은 일인지 (이름 대신 직책) */
   from?: string;
+  /** 작업은 업무 상세, 일정은 상세 내용 */
   description?: string;
   location?: string;
   /** 관련 위키 페이지 slug */
   wikiRefs: string[];
-  /** status가 waiting일 때 무엇을 기다리는지 */
+  /** 기다리는 것. 상태와 상관없이 적어 두면 '알아올 것'에 나온다 */
   waitingFor?: string;
-  /** Claude Desktop에 줄 작업 지침 */
-  brief?: string;
+  guide?: StoredGuide;
   createdAt: string;
 }
 
@@ -67,6 +72,8 @@ export type SourceWikiStatus = "waiting" | "processing" | "done" | "failed";
 
 /** 원본을 위키로 정리한 결과 */
 export interface SourceWikiResult {
+  /** 글자가 많아 앞부분만 저장했다는 말 */
+  cut?: string;
   /** 새로 만든 페이지 slug */
   created: string[];
   /** 고치려고 변경을 올린 페이지 slug (모순 검토를 거쳐 반영) */
@@ -85,15 +92,6 @@ export interface Source {
   wiki?: { status: SourceWikiStatus } & Partial<SourceWikiResult>;
 }
 
-/** 복습 노출 일정. 간격 계산(망각 곡선)은 내부에서만 하고, 화면엔 "N일마다 · 다음 복습일"만 보여준다 */
-export interface WikiReview {
-  /** YYYY-MM-DD */
-  nextReview: string;
-  /** 몇 일마다 다시 보여줄지 */
-  intervalDays: number;
-  reviewCount: number;
-}
-
 export interface WikiPage {
   slug: string;
   title: string;
@@ -101,37 +99,12 @@ export interface WikiPage {
   summary: string;
   /** 마크다운 본문 */
   body: string;
+  /** 즐겨찾기 */
+  starred?: boolean;
   sourceIds: string[];
   links: string[];
   updatedAt: string;
   createdAt: string;
-  review: WikiReview;
-  /** 위키 점검(lint)에서 걸린 문제 */
-  issues?: { kind: "conflict" | "stale" | "orphan"; message: string }[];
-}
-
-/**
- * 주의할 점 — 실수·지적받은 것을 모아 두고, 비슷한 일을 할 때 먼저 알려준다.
- * 사람 이름은 남기지 않고 직책만 (by).
- */
-export interface Caution {
-  id: string;
-  /** 주의할 점 한 줄 (맞는 방법 중심) */
-  point: string;
-  /** 무엇이 문제였는지 */
-  wrong?: string;
-  /** 지적한 사람의 직책 (팀장님·선임님 등) */
-  by?: string;
-  /** 어디서 나왔는지 */
-  source: { kind: "memo" | "question" | "wiki" | "manual"; id?: string };
-  /** 이 위키를 쓰는 일에 알려준다 */
-  wikiRefs: string[];
-  /** 이 태그가 붙은 일에 알려준다 */
-  tags: string[];
-  createdAt: string;
-  review: { nextReview: string; intervalDays: number };
-  /** 충분히 익혀서 더는 알려주지 않음 */
-  archived?: boolean;
 }
 
 export type Verdict = "ANSWER" | "ANSWER_WITH_CAVEAT" | "NEED_INFO";
@@ -162,48 +135,4 @@ export interface QuestionRecord {
   itemId?: string;
   feedback?: "up" | "down";
   modelId: string;
-}
-
-export interface RescheduleItem {
-  itemId: string;
-  fromDate?: string;
-  toDate: string;
-  fromPriority: Priority;
-  toPriority: Priority;
-  reason: string;
-  accepted?: boolean;
-}
-
-export interface RescheduleProposal {
-  id: string;
-  createdAt: string;
-  summary: string;
-  items: RescheduleItem[];
-  /** 반영한 시각 (반영 전이면 없음) */
-  appliedAt?: string;
-}
-
-/** 아침 브리핑 (대시보드) */
-export interface MorningBriefing {
-  date: string;
-  generatedAt: string;
-  greeting: string;
-  focus: string[];
-  /** 망각곡선 기반 오늘 복습할 위키 */
-  reviews: { slug: string; reason: string }[];
-  heads_up: string[];
-}
-
-/** 저녁 브리핑 (다음 날 대시보드의 "어제 정리") */
-export interface EveningBriefing {
-  date: string;
-  generatedAt: string;
-  done: string[];
-  progressed: { itemId: string; from: number; to: number }[];
-  wikiAdded: string[];
-  wikiUpdated: string[];
-  learned: string[];
-  pendingInfo: { questionId: string; what: string }[];
-  tomorrow: string[];
-  note: string;
 }

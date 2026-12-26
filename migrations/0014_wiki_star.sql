@@ -1,0 +1,1 @@
+ALTER TABLE `wiki_pages` ADD `starred` integer DEFAULT false NOT NULL;

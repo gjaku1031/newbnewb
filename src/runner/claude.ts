@@ -13,7 +13,8 @@ import type { AnyRunnerKind } from "./kinds/types";
  * Read는 작업 폴더 밖을 읽지 못하고, 밖을 가리키는 링크도 거절된다 (test-cf/runner.test.ts가 넘기는 값을 확인한다).
  */
 
-const DEFAULT_MODEL = "claude-opus-5-5";
+/** 버전을 적지 않는다: Claude Code를 올리면 최신 Opus로 따라간다 */
+const DEFAULT_MODEL = "opus";
 const MAX_OUTPUT = 10_000_000;
 
 export type Outcome =

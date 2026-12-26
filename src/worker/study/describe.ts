@@ -1,5 +1,5 @@
 import { bookLines, placeAdds, plain, renumber, roundOf } from "@/modules/study/logic";
-import { DONT_KNOW, type Cite, type NotePage, type Question } from "@/modules/study/types";
+import { DONT_KNOW, type Cite, type Figure, type NotePage, type Question } from "@/modules/study/types";
 
 /**
  * 지금 보는 문제를 말풍선 챗봇이 읽을 글로 (src/worker/chat.ts). 선택지 번호는 모두 화면에 놓인 순서다.
@@ -9,16 +9,17 @@ export function describeQuestion(q: Question, order: number[], picked: number | 
   const place = (choice: number) => `${order.indexOf(choice) + 1}번`;
   const parts = [`${roundOf(q.id)} 문제`, `# 문제\n${q.stem}`];
   if (q.box) parts.push(`# 보기\n${q.box}`);
+  for (const f of q.figures ?? []) parts.push(`# 자료\n${figureText(f)}`);
   parts.push(`# 선택지\n${order.map((choice, i) => `${i + 1}번: ${q.choices[choice]}`).join("\n")}`);
   if (picked === null) parts.push("# 상태\n아직 정답 확인 전. 정답과 해설은 여기에 없다.");
   else {
     parts.push(`# 정답\n${place(q.answer)}`, `# 사용자의 답\n${picked === DONT_KNOW ? "모르겠다고 하고 해설을 봤다" : place(picked)}`);
     if (q.detail) {
       const { why, choices, tip, cites } = q.detail;
-      parts.push(`# 해설\n${why.join("\n")}`, `# 선택지마다\n${order.map((choice, i) => `${i + 1}번: ${choices[choice]}`).join("\n")}`, `# 외우기\n${tip}`);
+      parts.push(`# 해설\n${why.join("\n")}`, ...(choices.some(Boolean) ? [`# 선택지마다\n${order.map((choice, i) => `${i + 1}번: ${choices[choice]}`).join("\n")}`] : []), ...(tip ? [`# 외우기\n${tip}`] : []));
       for (const [id, cite] of Object.entries(cites)) parts.push(`# 책 발췌 [${id}]: ${cite.book} ${cite.page}쪽, ${cite.title}\n${citeText(cite)}`);
     }
-    parts.push(`# 책에 실린 해설\n${bookLines(q.explanation, order).join("\n")}`);
+    if (q.explanation) parts.push(`# 책에 실린 해설\n${bookLines(q.explanation, order).join("\n")}`);
     for (const n of q.notices) parts.push(n.kind === "error" ? `# 책의 오류\n책에는: ${renumber(n.book, order)}\n맞는 내용: ${renumber(n.right, order)}` : `# ${n.title}\n${renumber(n.text, order)}`);
     if (q.adds.length) {
       const { at, rest } = placeAdds(q.adds, q.choices.map((text, i) => ({ id: `${i}`, text })));
@@ -33,6 +34,8 @@ const unmark = (text: string) => text.replace(/==(.+?)==/g, "$1").replace(/\[\[(
 
 const citeText = ({ lines = [], head, rows = [] }: Cite) => [...lines, ...[...(head ? [head] : []), ...rows].map((cells) => cells.join(" | "))].join("\n");
 
+const figureText = (f: Figure) => (f.kind === "svg" ? `(그림) ${f.alt}` : [...(f.title ? [f.title] : []), ...[f.head, ...f.rows].map((cells) => cells.join(" | "))].join("\n"));
+
 /** 지금 보는 정리 노트를 챗봇이 읽을 글로. 줄 앞의 [l5]는 설명을 넣을 자리를 고를 때 쓰는 번호. line: 사용자가 누른 줄 */
 export function describeNote({ title, note, adds }: NotePage, line: string | null): string {
   const { at, rest } = placeAdds(adds, note.lines.filter((l) => l.kind === "text"));
@@ -40,6 +43,7 @@ export function describeNote({ title, note, adds }: NotePage, line: string | nul
   const parts = note.lines.flatMap((l) => {
     if (l.kind === "title") return [`\n## ${l.text}`];
     if (l.kind === "cite") return [`책 발췌, ${note.cites[l.cite].book} ${note.cites[l.cite].page}쪽:\n${unmark(citeText(note.cites[l.cite]))}`];
+    if (l.kind === "figure") return [figureText(l.figure)];
     if (l.kind === "error") return [`책 오류 주의: ${plain(l.text)}`];
     return [`[${l.id}] ${plain(l.text)}`, ...(at[l.id] ?? []).map((a) => mine(a.text))];
   });

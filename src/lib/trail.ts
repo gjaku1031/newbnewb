@@ -38,6 +38,8 @@ const watchers = new Set<() => void>();
 
 /** 주소가 바뀔 때마다 부른다 */
 function arrive() {
+  // 첫 주소(/)는 곧바로 업무 화면으로 바뀌므로 들어온 곳이 아니다
+  if (window.location.pathname === "/") return;
   const now = here();
   const known = mark()?.trail;
   if (known) trail = known;
@@ -82,6 +84,8 @@ export const isPlainClick = (e: React.MouseEvent) => e.button === 0 && !e.metaKe
 
 /** 떠 있는 것들, 아래부터 */
 const layers: { id: string; close: () => void }[] = [];
+/** 닫혔지만 그 위에 다른 것이 떠서 칸이 남은 것 → 그 아래에 떠 있던 수 */
+const buried = new Map<string, number>();
 
 /**
  * 떠 있는 동안 화면이 '지금 칸'에 적은 것(공부 화면이 남기는 고른 조건)은 시트의 칸에 적힌다.
@@ -106,7 +110,7 @@ if (typeof window !== "undefined") {
     poppedTo = here();
     const id = mark()?.layer;
     // 지금 칸보다 위에 떠 있던 것을 닫는다
-    const keep = layers.findIndex((l) => l.id === id) + 1;
+    const keep = (id === undefined ? undefined : buried.get(id)) ?? layers.findIndex((l) => l.id === id) + 1;
     for (const layer of layers.splice(keep).reverse()) layer.close();
     if (skipClosedLayer()) return;
     if (carried?.href === window.location.href) stamp(carried.state);
@@ -152,7 +156,7 @@ export function useBackCloses(onBack: () => void, enabled = true) {
       if (leaving.current) return;
       // 닫으면서 주소를 옮겼으면(새 항목 → 그 항목) 맨 위가 이 칸이 아니다
       window.setTimeout(() => {
-        if (mark()?.layer !== id) return;
+        if (mark()?.layer !== id) return void buried.set(id, i);
         carry();
         goBack();
       });

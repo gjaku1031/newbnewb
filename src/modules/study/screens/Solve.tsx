@@ -4,11 +4,12 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { ChatButton, useSeen } from "@/components/chat/Chat";
 import { Added } from "../Added";
 import { api, reason, saveAnswer, watchAdds } from "../client";
+import { examOfQuestion } from "../exams";
 import { bookLines, placeAdds, renumber, roundOf } from "../logic";
 import { go, leave, under } from "../nav";
 import { chapterTitle, useStudy } from "../StudyApp";
 import { DONT_KNOW, type Answer, type Question, type Session, type SessionResult } from "../types";
-import { Bar, CiteList, citesIn, Failed, Icon, Rich, Table, Warn, WithCites, primary, secondary } from "../ui";
+import { Bar, CiteList, citesIn, Failed, FigureView, Icon, Rich, Table, Warn, WithCites, primary, secondary } from "../ui";
 
 /** 앞으로 낼 문제를 몇 개씩 미리 받을지 */
 const AHEAD = 10;
@@ -175,10 +176,12 @@ export function Card({ question: q, order, last, given, at, onMark, onNext }: Ca
               <Rich text={t} />
             </p>
           ))}
-          <div className="tip">
-            <small>외우기</small>
-            <p>{q.detail.tip}</p>
-          </div>
+          {q.detail.tip && (
+            <div className="tip">
+              <small>외우기</small>
+              <p>{q.detail.tip}</p>
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -214,7 +217,7 @@ export function Card({ question: q, order, last, given, at, onMark, onNext }: Ca
             </p>
           ),
       )}
-      {q.detail && (
+      {q.detail && q.explanation && (
         <details>
           <summary>책 해설 그대로 보기</summary>
           <div className="bx">
@@ -240,8 +243,13 @@ export function Card({ question: q, order, last, given, at, onMark, onNext }: Ca
               <br />
               {q.chapter}장 {title.chapter}
               <br />
-              {roundOf(q.id)}, 정답률 {q.rate}%<br />
-              최근 5회 중 {q.freq}회 나온 유형
+              {roundOf(q.id)}
+              {!examOfQuestion(q.id) && (
+                <>
+                  , 정답률 {q.rate}%<br />
+                  최근 5회 중 {q.freq}회 나온 유형
+                </>
+              )}
             </span>
             <div className="row marks">
               <StarButton on={q.favorite} onClick={() => mark({ favorite: !q.favorite })} />
@@ -257,6 +265,7 @@ export function Card({ question: q, order, last, given, at, onMark, onNext }: Ca
             {q.stem}
           </h1>
           {q.box && <Box text={q.box} />}
+          {q.figures?.map((f, i) => <FigureView key={i} figure={f} />)}
           <ol className="opts">
             {order.map((choice, i) => {
               const state = !answer ? "" : choice === q.answer ? "ok" : choice === picked ? "no" : "";

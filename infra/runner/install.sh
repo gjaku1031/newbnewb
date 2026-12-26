@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 app="$HOME/.local/share/newb-runner"
-env_file="$HOME/.config/newb-runner/env"
+env_file="$HOME/.config/newb-newb/runner.env"
 units="$HOME/.config/systemd/user"
 
 npm run --silent runner:build

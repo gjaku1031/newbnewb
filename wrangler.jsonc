@@ -8,11 +8,19 @@
   "assets": { "directory": "out", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
   // 실제 D1. 로컬(wrangler dev, --local)은 이 DB에 닿지 않고 .wrangler 폴더의 사본을 쓴다
   "d1_databases": [{ "binding": "DB", "database_name": "newb", "database_id": "145da634-1b7b-45cd-9762-099e018e215c", "migrations_dir": "migrations" }],
-  // 'server-only'는 Next 빌드용 표시라 Worker 번들에서는 빈 모듈로
-  "alias": { "server-only": "./scripts/server-only-stub.mjs" },
+  // 다른 기기에서 바뀐 것을 바로 알리는 연결 (src/worker/live.ts). 저장하는 것은 없다
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "Live" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Live"] }],
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "newb.maekr.cloud", "custom_domain": true }],
   "vars": { "APP_ORIGIN": "https://newb.maekr.cloud" },
+  // 공개 주소가 없는 곳으로 가는 길 (Cloudflare Tunnel): 카톡이 도는 PC의 Beeper, 이 서버의 업무 채팅(src/chatd)
+  "vpc_services": [
+    { "binding": "BEEPER", "service_id": "01a29e96-4e9a-7ca0-8eda-d28b57f193f4" },
+    { "binding": "CHATD", "service_id": "01a29ef1-4c68-7be1-858b-17cc569d6e8f" }
+  ],
+  // 매일 카톡 읽기. 정한 시각이 지났는지 5분마다 본다 (services/kakaoRead.ts의 readDaily)
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true }
 }
