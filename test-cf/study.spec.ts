@@ -149,6 +149,11 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await open(page, errors, "owner");
       const toggle = page.getByRole("group", { name: "일과 공부 전환" });
       const wide = name === "iPad";
+      /** 화면이 넘어갈 때까지. 넘어가는 중에는 떠나는 화면의 메뉴를 재게 된다 */
+      const arrived = async (menu: "메뉴" | "공부 메뉴") => {
+        await expect(page.getByRole("navigation", { name: menu, exact: true }).filter({ visible: true })).toHaveCount(1);
+        await expect(toggle).toHaveCount(1);
+      };
       /** 전환과 메뉴의 자리와 모양 */
       const look = async () => ({
         toggle: await toggle.boundingBox(),
@@ -182,9 +187,11 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
         expect(folded.menu![0]).toBe(76);
         await toggle.getByRole("link", { name: "일", exact: true }).click();
         await expect(page).toHaveURL(/\/tasks$/);
+        await arrived("메뉴");
         expect(await look()).toEqual(folded);
         await page.keyboard.press("Control+\\");
         await toggle.getByRole("link", { name: "공부" }).click();
+        await arrived("공부 메뉴");
         await expect(page.getByRole("button", { name: "메뉴 접기" })).toBeVisible();
         // 세로로 돌려도 메뉴는 왼쪽에 남는다
         const size = page.viewportSize()!;
@@ -194,6 +201,7 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
         expect(await noOverflow(page)).toBe(true);
         await toggle.getByRole("link", { name: "일", exact: true }).click();
         await expect(page).toHaveURL(/\/tasks$/);
+        await arrived("메뉴");
         expect(await look()).toEqual(upright);
         await page.setViewportSize(size);
         await toggle.getByRole("link", { name: "공부" }).click();
