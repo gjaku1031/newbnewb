@@ -281,13 +281,16 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
   });
 }
 
-/** 한국 날짜로 오늘에서 days일 뒤 */
-const koreaDay = (days = 0) => new Date(Date.now() + 9 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
-
 test.describe("회독 계획", () => {
   test.use(phone);
-  // 시작하는 카드는 세 회독이 끝나는 날(1월 9일)까지만 나온다
-  test.skip(koreaDay() > "2027-01-09");
+
+  /** 쉬는 날은 몫이 많으므로, 언제 돌려도 평일(1월 5일 화요일)에 보는 것으로 한다 */
+  const onTuesday = (page: Page, startedOn: string) =>
+    page.route("**/api/study/overview", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, today: "2027-01-05", plan: body.plan && { ...body.plan, startedOn } } });
+    });
 
   /** 문제 n개를 모두 맞힌다 */
   const solveAll = async (page: Page, n: number) => {
@@ -301,6 +304,7 @@ test.describe("회독 계획", () => {
 
   test("시작하면 버튼 하나로 노트 → OX 퀴즈 → 문제 → 다음 것으로 이어지고, 나가면 늘 홈이다", async ({ page }) => {
     const errors: string[] = [];
+    await onTuesday(page, "2027-01-05");
     await open(page, errors);
     await page.screenshot({ path: `${SHOTS}/공부-계획-시작.png` });
     await page.getByRole("button", { name: "오늘부터 시작" }).click();
@@ -333,10 +337,11 @@ test.describe("회독 계획", () => {
 
   test("밀린 것은 그대로 남아 오래된 것부터 하고, 건너뛰고 문제부터 풀 수 있다", async ({ page }) => {
     const errors: string[] = [];
-    server.sql(`insert into study_plans (who, started_on) values ('study', '${koreaDay(-1)}')`);
+    server.sql(`insert into study_plans (who, started_on) values ('study', '2027-01-04')`);
+    await onTuesday(page, "2027-01-04");
     await open(page, errors);
     await expect(page.getByRole("heading", { name: "밀린 것까지 7문제예요" })).toBeVisible();
-    await expect(page.getByText(/^.요일 것 5문제가 밀렸어요\. 오래된 것부터 이어서 해요\.$/)).toBeVisible();
+    await expect(page.getByText(/^월요일 것 5문제가 밀렸어요\. 오래된 것부터 이어서 해요\.$/)).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/공부-계획-밀림.png` });
     await page.getByRole("link", { name: "날마다 할 것 보기" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "날마다 할 것" })).toBeVisible();
@@ -359,24 +364,24 @@ test.describe("회독 계획", () => {
   });
 });
 
-test.describe("마지막 주", () => {
+test.describe("최종 복습", () => {
   test.use(phone);
 
   test("모의고사를 풀고 채점하고 틀린 문제의 해설을 본다. 나갔다 와도 인터넷이 끊겨도 고른 답이 남는다. 이어서 마라톤을 칸이 다 찰 때까지 푼다", async ({ page, context }) => {
     test.setTimeout(300_000);
     const errors: string[] = [];
-    // 세 회독을 끝낸 1월 11일: 1월 10일의 모의고사가 밀려 있다
-    server.sql(`insert into study_plans (who, started_on, round) values ('study', '2026-12-16', 3);
-      insert into study_states (who, question_id, tries, last_ok, round, answer_at) select 'study', id, 3, 1, 3, 0 from study_questions`);
+    // 2회독이 다 남은 채로 1월 14일이 되어도 모의고사가 열린다
+    server.sql(`insert into study_plans (who, started_on, round) values ('study', '2026-12-26', 2);
+      insert into study_states (who, question_id, tries, last_ok, round, answer_at) select 'study', id, 1, 1, 1, 0 from study_questions`);
     await page.route("**/api/study/overview", async (r) => {
       const response = await r.fetch();
-      await r.fulfill({ response, json: { ...(await response.json()), today: "2027-01-11" } });
+      await r.fulfill({ response, json: { ...(await response.json()), today: "2027-01-14" } });
     });
     await open(page, errors);
     await expect(page.getByRole("heading", { name: "모의고사 1회 1교시" })).toBeVisible();
-    await expect(page.getByText("1월 10일 일요일 것이 밀렸어요. 그것부터 해요.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "오늘 계획" })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/공부-마지막주-홈.png` });
-    await page.getByRole("button", { name: "시작하기" }).click();
+    await page.getByRole("button", { name: "시작하기" }).first().click();
     await expect(page.getByRole("heading", { name: "7문제, 7분" })).toBeVisible();
     await page.getByRole("button", { name: "시작하기" }).click();
 
@@ -422,7 +427,7 @@ test.describe("마지막 주", () => {
     await page.getByRole("button", { name: "홈으로" }).click();
 
     // 모의고사에서 틀린 두 문제가 마라톤에 들어와 있다
-    await expect(page.getByRole("heading", { name: "모의고사 2회는 1월 12일 화요일이에요" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "모의고사를 모두 봤어요" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "2문제 중 0문제 완료" })).toBeVisible();
     await page.getByRole("button", { name: "칸 보기" }).click();
     await page.getByRole("button", { name: "시작하기" }).click();

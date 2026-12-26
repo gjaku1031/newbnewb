@@ -50,7 +50,7 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
            count(q.id) t0, coalesce(sum(q.freq >= 3), 0) t3, coalesce(sum(q.freq >= 4), 0) t4,
            coalesce(sum(s.last_ok = 0), 0) w0, coalesce(sum(s.last_ok = 0 and q.freq >= 3), 0) w3, coalesce(sum(s.last_ok = 0 and q.freq >= 4), 0) w4,
            coalesce(sum(s.tries > 0), 0) seen, coalesce(sum(s.last_ok = 1), 0) "right",
-           coalesce(sum(q.id is not null and coalesce(s.round, 0) < p.round), 0) "left", t.note_on noteOn, t.quiz_on quizOn,
+           coalesce(sum(q.id is not null and coalesce(s.round, 0) < p.round), 0) "left", coalesce(p.before ->> ('$."' || c.subject || '-' || c.no || '"'), 0) before, t.note_on noteOn, t.quiz_on quizOn,
            exists (select 1 from study_notes n where n.subject = c.subject and n.chapter = c.no) note
          from study_chapters c
          left join study_questions q on q.subject = c.subject and q.chapter = c.no
@@ -110,9 +110,8 @@ function planQuery(db: D1Database, who: string, step: PlanRequest, now: Date) {
   const left = "coalesce(s.round, 0) < p.round";
   const due = "coalesce(s.due <= ?2, 0) desc";
   if (step.kind === "chapter") return db.prepare(`${from} where ${left} and q.subject = ?3 and q.chapter = ?4 order by ${due}, q.freq desc, random()`).bind(who, today, step.subject, step.chapter);
-  // 오늘 푼 것은 맨 뒤로. 2회독은 앞 사흘 안에 푼 것도 뒤로, 3회독은 못 맞힌 문제와 자주 나온 유형을 앞으로
-  const order = step.round === 2 ? `coalesce(s.round_on >= ?4, 0), ${due}` : `${due}, coalesce(s.last_ok, 0), q.freq >= 3 desc, ?4`;
-  return db.prepare(`${from} where ${left} and ${MAIN} and p.round = ?3 order by coalesce(s.round_on = ?2, 0), ${order}, random() limit ?5`).bind(who, today, step.round, koreaDate(now, -2), step.count);
+  // 오늘 푼 것은 맨 뒤로, 앞 사흘 안에 푼 것도 뒤로. 마지막 회독이라 못 맞힌 문제와 자주 나온 유형이 앞
+  return db.prepare(`${from} where ${left} and ${MAIN} and p.round = ?3 order by coalesce(s.round_on = ?2, 0), coalesce(s.round_on >= ?4, 0), ${due}, coalesce(s.last_ok, 0), q.freq >= 3 desc, random() limit ?5`).bind(who, today, step.round, koreaDate(now, -2), step.count);
 }
 
 /** 앞 회독을 다 풀었으면 다음 회독으로. 두 기기에서 함께 눌러도 한 번만 오른다 */

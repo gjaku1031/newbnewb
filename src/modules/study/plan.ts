@@ -2,20 +2,23 @@ import type { Chapter, Overview, PlanStep } from "./types";
 
 /**
  * 회독 계획의 계산 (DOM과 서버를 모르는 것만). 규칙은 docs/STUDY_PLAN.md '회독 계획'.
- * 날마다의 몫은 시작한 날과 단원의 문제 수만으로 정해지고 바뀌지 않는다. 못 한 것은 그날 것으로 남아 오래된 것부터 한다.
+ * 날마다의 몫은 시작한 날, 단원의 문제 수, 시작할 때 이미 푼 수(before)로 정해지고 바뀌지 않는다. 못 한 것은 그날 것으로 남아 오래된 것부터 한다.
  */
 
-/** 세 회독을 끝내는 날 (시험 7일 전) */
-export const PLAN_ENDS = "2027-01-09";
-export const ROUNDS = 3;
-/** 회독마다 쓰는 날의 비율. 12월 16일에 시작하면 그대로 12일, 7일, 6일 */
-const SHARE = [12, 7, 6];
+/** 두 회독을 끝내는 날. 다음 날부터 시험까지는 최종 복습 (lastWeek.ts) */
+export const PLAN_ENDS = "2027-01-13";
+export const ROUNDS = 2;
+/** 주말 말고 많이 하는 날 */
+const DAYS_OFF = ["2026-12-30", "2027-01-01"];
+/** 쉬는 날은 평일의 세 배. 1회독이면 적어도 150문제 */
+const OFF_WEIGHT = 3;
+const OFF_LEAST = 150;
+/** 1회독이 차지하는 몫. 12월 26일에 시작하면 1월 2일까지. 노트와 OX가 있어 2회독보다 조금 크다 */
+const FIRST_SHARE = 0.55;
 /** 1회독의 과목 순서 */
 const ORDER = [4, 3, 5, 8, 1, 2, 6, 7];
-/** 이날 시작한 계획만 첫날의 몫을 그 과목의 이 단원까지로 정해 둔다. 나머지는 다음 날부터 고르게 나눈다 */
-const FIRST_DAY = { date: "2026-12-13", subject: 4, until: 6 };
 /** 회독마다 한 문제에 걸리는 시간(분)의 어림. 노트 5분, OX 2분, 다시 볼 문제 0.7분 */
-const MINUTES = [1.2, 0.9, 0.75];
+const MINUTES = [1.2, 0.9];
 /** 섞어 풀 때 한 묶음 */
 const BUNDLE = 20;
 
@@ -27,6 +30,9 @@ const WEEK = "일월화수목금토";
 /** "12월 21일 월요일" */
 export const dateName = (date: string) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 ${WEEK[new Date(date).getUTCDay()]}요일`;
 
+/** 많이 하는 날인가 */
+const isOff = (date: string) => [0, 6].includes(new Date(date).getUTCDay()) || DAYS_OFF.includes(date);
+
 const sum = <T>(list: T[], of: (x: T) => number) => list.reduce((n, x) => n + of(x), 0);
 
 export interface PlanDay {
@@ -34,7 +40,7 @@ export interface PlanDay {
   round: number;
   /** 1회독: 그날의 단원 */
   chapters: Chapter[];
-  /** 2·3회독: 그 회독의 몇 번째 문제부터 몇 번째 앞까지 */
+  /** 2회독: 그 회독의 몇 번째 문제부터 몇 번째 앞까지 */
   from: number;
   to: number;
 }
@@ -43,29 +49,31 @@ export interface PlanDay {
 export function schedule(chapters: Chapter[], startedOn: string): PlanDay[] {
   const all = sum(chapters, (c) => c.total[0]);
   // 늦게 시작해도 회독마다 하루는 있다
-  const days = Math.max(ROUNDS, daysBetween(startedOn, PLAN_ENDS) + 1);
-  const first = Math.max(1, Math.min(days - 2, Math.round((days * SHARE[0]) / 25)));
-  const second = Math.max(1, Math.min(days - first - 1, Math.round((days * SHARE[1]) / 25)));
+  const dates = Array.from({ length: Math.max(ROUNDS, daysBetween(startedOn, PLAN_ENDS) + 1) }, (_, i) => addDays(startedOn, i));
+  const weights = (list: string[]) => sum(list, (d) => (isOff(d) ? OFF_WEIGHT : 1));
+  // 1회독의 몫에 가장 가까운 날에서 나눈다
+  const gap = (n: number) => Math.abs(weights(dates.slice(0, n)) - weights(dates) * FIRST_SHARE);
+  const first = dates.slice(1).reduce((best, _, i) => (gap(i + 1) < gap(best) ? i + 1 : best), 1);
   const result: PlanDay[] = [];
-  const date = () => addDays(startedOn, result.length);
 
   // 단원은 끊지 않는다. 남은 문제를 남은 날로 나눈 몫에 가장 가까운 단원까지 담는다
-  const queue = chapters.filter((c) => c.total[0]).sort((a, b) => ORDER.indexOf(a.subject) - ORDER.indexOf(b.subject) || a.no - b.no);
-  const fixed = startedOn === FIRST_DAY.date ? queue.filter((c) => c.subject === FIRST_DAY.subject && c.no <= FIRST_DAY.until).length : 0;
-  for (let left = all, day = first; day > 0; day--) {
-    const share = left / day;
+  const mineOf = (c: Chapter) => c.total[0] - c.before;
+  const queue = chapters.filter((c) => mineOf(c) > 0).sort((a, b) => ORDER.indexOf(a.subject) - ORDER.indexOf(b.subject) || a.no - b.no);
+  for (const [i, date] of dates.slice(0, first).entries()) {
+    const off = isOff(date);
+    const share = (sum(queue, mineOf) * weights([date])) / weights(dates.slice(i, first));
     const mine: Chapter[] = [];
     let n = 0;
-    const fits = () => (day === first && fixed ? mine.length < fixed : day === 1 || !mine.length || n + queue[0].total[0] / 2 <= share);
+    const fits = () => i === first - 1 || !mine.length || (off && n < OFF_LEAST) || n + mineOf(queue[0]) / 2 <= share;
     while (queue.length && fits()) {
-      n += queue[0].total[0];
+      n += mineOf(queue[0]);
       mine.push(queue.shift()!);
     }
-    result.push({ date: date(), round: 1, chapters: mine, from: 0, to: n });
-    left -= n;
+    result.push({ date, round: 1, chapters: mine, from: 0, to: n });
   }
-  for (const [round, count] of [[2, second], [3, days - first - second]])
-    for (let i = 0; i < count; i++) result.push({ date: date(), round, chapters: [], from: Math.ceil((all * i) / count), to: Math.ceil((all * (i + 1)) / count) });
+  const rest = dates.slice(first);
+  const until = (n: number) => Math.ceil((all * weights(rest.slice(0, n))) / weights(rest));
+  for (const [i, date] of rest.entries()) result.push({ date, round: 2, chapters: [], from: until(i), to: until(i + 1) });
   return result;
 }
 
@@ -93,7 +101,7 @@ export interface Agenda {
   minutes: number;
   /** 다음에 할 것. 오늘까지의 것을 다 했으면 null */
   next: PlanStep | null;
-  /** 오늘 것을 다 하고 더 할 때의 다음 것. 세 회독이 모두 끝났으면 null */
+  /** 오늘 것을 다 하고 더 할 때의 다음 것. 두 회독이 모두 끝났으면 null */
   more: PlanStep | null;
   /** 회독마다 푼 문제 수와 시작하는 날 */
   rounds: { done: number; from: string }[];

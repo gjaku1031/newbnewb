@@ -120,6 +120,13 @@
       "when": 1798227318424,
       "tag": "0016_study_exams_books",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798265774472,
+      "tag": "0017_study_plan_before",
+      "breakpoints": true
     }
   ]
 }

@@ -39,10 +39,9 @@ describe("마지막 주의 계산", () => {
   const seen = (...keys: string[]) => ({ subjects, mocks: keys.map((k) => ({ no: Number(k[0]), period: Number(k[1]), size: 50, finished: !k[2], correct: 1 })) });
 
   it("모의고사는 밀린 교시부터 차례로. 시작만 한 것은 아직 남은 것이다", () => {
-    expect(nextMock(seen())).toEqual({ no: 1, period: 1, date: "2027-01-10" });
-    expect(nextMock(seen("11", "12?"))).toEqual({ no: 1, period: 2, date: "2027-01-10" });
-    expect(nextMock(seen("11", "12", "13"))).toEqual({ no: 2, period: 1, date: "2027-01-12" });
-    expect(nextMock(seen("11", "12", "13", "21", "22", "23", "31", "32", "33"))).toBeNull();
+    expect(nextMock(seen())).toEqual({ no: 1, period: 1, date: "2027-01-14" });
+    expect(nextMock(seen("11", "12?"))).toEqual({ no: 1, period: 2, date: "2027-01-14" });
+    expect(nextMock(seen("11", "12", "13"))).toBeNull();
   });
 
   it("점수, 과락, 많이 틀린 단원, 넘긴 시간을 낸다. 채점하지 않은 교시는 넣지 않는다", () => {
@@ -115,10 +114,10 @@ describe("모의고사", () => {
   });
 
   it("채점하면 푼 기록과 복습, 회독에 남는다. 다시 보내도 한 번만이고 그 뒤에는 답을 바꿀 수 없다", async () => {
-    await d1.prepare("insert into study_plans (who, started_on, round) values (?, '2026-12-16', 3)").bind(ME).run();
+    await d1.prepare("insert into study_plans (who, started_on, round) values (?, '2026-12-16', 2)").bind(ME).run();
     const [first, second] = (await startMock(d1, ME, key, T0)).parts[0].ids;
     // 다른 문제의 기록은 건드리지 않는다
-    await d1.prepare("insert into study_states (who, question_id, tries, last_ok, streak, answered_at, round) values (?, ?, 4, 0, 1, '2027-01-08T00:00:00.000Z', 3), (?, '22-03-01', 7, 1, null, null, 2)").bind(ME, first, ME).run();
+    await d1.prepare("insert into study_states (who, question_id, tries, last_ok, streak, answered_at, round) values (?, ?, 4, 0, 1, '2027-01-08T00:00:00.000Z', 2), (?, '22-03-01', 7, 1, null, null, 1)").bind(ME, first, ME).run();
     const picks: Picks = { "0": 2, "1": 0, "2": 2 };
     const [done] = await Promise.all([finishMock(d1, ME, { ...key, picks }, t(50)), finishMock(d1, ME, { ...key, picks }, t(50))]);
     expect(done.parts[0]).toMatchObject({ picks, finishedAt: t(50).toISOString() });
@@ -130,9 +129,9 @@ describe("모의고사", () => {
       { picked: 0, ok: 0, n: 1 },
       { picked: 2, ok: 1, n: 2 },
     ]);
-    expect(await all(`select tries, last_ok, streak, round, round_on from study_states where question_id = '${first}'`)).toEqual([{ tries: 5, last_ok: 1, streak: 2, round: 3, round_on: null }]);
-    expect(await all(`select tries, last_ok, stage, due, streak, round, round_on from study_states where question_id = '${second}'`)).toEqual([{ tries: 1, last_ok: 0, stage: 0, due: "2027-01-11", streak: 0, round: 3, round_on: "2027-01-10" }]);
-    expect(await all("select tries, last_ok, streak, round from study_states where question_id = '22-03-01'")).toEqual([{ tries: 7, last_ok: 1, streak: null, round: 2 }]);
+    expect(await all(`select tries, last_ok, streak, round, round_on from study_states where question_id = '${first}'`)).toEqual([{ tries: 5, last_ok: 1, streak: 2, round: 2, round_on: null }]);
+    expect(await all(`select tries, last_ok, stage, due, streak, round, round_on from study_states where question_id = '${second}'`)).toEqual([{ tries: 1, last_ok: 0, stage: 0, due: "2027-01-11", streak: 0, round: 2, round_on: "2027-01-10" }]);
+    expect(await all("select tries, last_ok, streak, round from study_states where question_id = '22-03-01'")).toEqual([{ tries: 7, last_ok: 1, streak: null, round: 1 }]);
     await expect(savePicks(d1, ME, { ...key, picks: { "1": 2 } })).rejects.toMatchObject({ status: 409 });
     expect((await study.overview(d1, ME, t(60))).mocks).toEqual([{ no: 1, period: 1, size: 50, finished: true, correct: 2 }]);
     expect((await study.overview(d1, "study", t(60))).mocks).toEqual([]);

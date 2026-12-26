@@ -117,7 +117,7 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
       await page.screenshot({ path: `${SHOTS}/ncs-note-${name}.png` });
       await page.goto(`${server.origin}/study`);
       await pick("NCS", "사회복지사 1급");
-      await expect(page.getByText("1월 9일까지 3회독")).toBeVisible();
+      await expect(page.getByText("1월 13일까지 2회독")).toBeVisible();
       server.sql("delete from study_attempts; delete from study_states; delete from study_sessions");
       expect(errors).toEqual([]);
     });

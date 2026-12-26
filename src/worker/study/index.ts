@@ -3,6 +3,7 @@ import { ROLES } from "@/lib/role";
 import { examOfQuestion, examOfSubject, whoseOf } from "@/modules/study/exams";
 import { ADD_MAX, DONT_KNOW } from "@/modules/study/types";
 import { LINE_ID } from "@/modules/study/lastday";
+import { ROUNDS } from "@/modules/study/plan";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { QuestionId } from "./ids";
@@ -36,7 +37,7 @@ const Start = z.discriminatedUnion("from", [
     step: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("review") }),
       z.object({ kind: z.literal("chapter"), subject: Subject, chapter: Chapter }),
-      z.object({ kind: z.literal("mix"), round: z.number().int().min(2).max(3), count: z.number().int().min(1).max(50) }),
+      z.object({ kind: z.literal("mix"), round: z.number().int().min(2).max(ROUNDS), count: z.number().int().min(1).max(50) }),
     ]),
   }),
   z.object({ from: z.literal("ids"), ids: z.array(QuestionId).min(1).max(MAX_QUESTIONS) }),

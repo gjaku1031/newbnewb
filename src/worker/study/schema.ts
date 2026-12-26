@@ -177,6 +177,8 @@ export const studyPlans = sqliteTable("study_plans", {
   startedOn: text("started_on").notNull(),
   /** 지금 회독. 앞 회독을 다 풀어야 올라간다 */
   round: integer("round").notNull().default(1),
+  /** 계획을 다시 시작할 때 이미 푼 문제 수 {"과목-단원": 수}. 1회독의 몫에서 뺀다. 처음 시작한 계획은 비어 있다 */
+  before: text("before", { mode: "json" }).$type<Record<string, number>>(),
 });
 
 /** 계획의 1회독에서 단원의 노트를 다 읽은 날과 OX 퀴즈를 끝낸 날 (한국 날짜) */

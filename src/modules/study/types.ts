@@ -26,6 +26,8 @@ export interface Chapter {
   hasNote: boolean;
   /** 회독 계획: 이번 회독에서 아직 안 푼 문제 수 (계획이 없으면 0) */
   left: number;
+  /** 계획을 시작할 때 이미 푼 것으로 친 문제 수. 1회독의 몫에서 뺀다 */
+  before: number;
   /** 회독 계획에서 노트를 다 읽었는지, OX 퀴즈를 끝까지 했는지 */
   noteDone: boolean;
   quizDone: boolean;
@@ -34,7 +36,7 @@ export interface Chapter {
 export interface Plan {
   /** 시작한 날 (한국 날짜) */
   startedOn: string;
-  /** 지금 회독 (1~3) */
+  /** 지금 회독 (1~2) */
   round: number;
   /** 오늘 센 문제 수. 회독마다 한 문제를 한 번만 센다 */
   doneToday: number;

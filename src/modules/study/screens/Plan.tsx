@@ -1,8 +1,8 @@
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api, reason } from "../client";
-import { agenda, dateName, lateText, PLAN_ENDS, timeText, type Agenda, type Part } from "../plan";
-import { EVE } from "../lastday";
+import { agenda, dateName, lateText, PLAN_ENDS, ROUNDS, timeText, type Agenda, type Part } from "../plan";
+import { EVE, EXAM } from "../lastday";
 import { MOCK_DAYS, nextMock, periodLeft, WEEK_ENDS } from "../lastWeek";
 import { go, jump, leave } from "../nav";
 import { MarathonCard } from "./Marathon";
@@ -12,6 +12,7 @@ import { Bar, Head, Icon, primary, secondary } from "../ui";
 
 /** 회독 계획: 홈의 카드와, 다음 할 것을 여는 일 */
 
+const GOAL = `${dateName(PLAN_ENDS).replace(/ .요일$/, "")}까지 ${ROUNDS}회독`;
 const shortName = (title: string) => title.replace(/^사회복지(?=실천|조사|정책|행정|법제)/, "");
 const placeName = ({ subjects }: Overview, c: { subject: number; no: number }) => `${shortName(subjects.find((s) => s.id === c.subject)?.title ?? "")} ${c.no}장`;
 
@@ -39,7 +40,9 @@ export function PlanCard() {
   if (!plan) return overview.today <= PLAN_ENDS ? <StartCard /> : null;
   return (
     <>
-      <Today plan={plan} />
+      {/* 회독이 밀려 있어도 최종 복습은 정한 날에 연다 */}
+      {(!plan.more || overview.today > PLAN_ENDS) && <LastWeek done={!plan.more} />}
+      {plan.more && <Today plan={plan} more={plan.more} />}
       <Rounds plan={plan} />
     </>
   );
@@ -59,9 +62,9 @@ function StartCard() {
     <div className="card">
       <div>
         <small>회독 계획</small>
-        <h2>1월 9일까지 3회독</h2>
+        <h2>{GOAL}</h2>
       </div>
-      <p>처음에는 단원마다 노트, OX 퀴즈, 문제를 하고, 두 번째부터는 문제만 풀어요. 누른 날부터 날마다 할 것이 정해져요.</p>
+      <p>처음에는 단원마다 노트, OX 퀴즈, 문제를 하고, 두 번째에는 문제만 풀어요. 누른 날부터 날마다 할 것이 정해져요.</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" className={primary} disabled={busy} onClick={begin}>
         오늘부터 시작
@@ -72,14 +75,12 @@ function StartCard() {
 
 const SHOWN = 3;
 
-function Today({ plan }: { plan: Agenda }) {
+function Today({ plan, more }: { plan: Agenda; more: PlanStep }) {
   const { overview, starting } = useStudy();
   const { run, nameOf } = usePlan();
   const [open, setOpen] = useState(false);
-  const { next, more, late, due, left, total } = plan;
+  const { next, late, due, left, total } = plan;
   const { review, doneToday, round } = overview.plan!;
-  if (!more)
-    return <LastWeek />;
   const rows = due.flatMap((part): { part: Part; c?: Chapter }[] => (part.chapters.length ? part.chapters.map((c) => ({ part, c })) : [{ part }]));
   const shown = open ? rows : rows.slice(0, SHOWN);
   const behind = lateText(late, overview.today);
@@ -130,8 +131,8 @@ function Today({ plan }: { plan: Agenda }) {
   );
 }
 
-/** 세 회독을 끝낸 뒤: 모의고사가 먼저, 남는 시간에 마라톤 */
-function LastWeek() {
+/** 최종 복습: 모의고사가 먼저, 남는 시간에 마라톤 */
+function LastWeek({ done }: { done: boolean }) {
   const { overview } = useStudy();
   const { today, mocks } = overview;
   if (today > WEEK_ENDS) return null;
@@ -143,7 +144,7 @@ function LastWeek() {
     <>
       <div className="card">
         <div>
-          <small>{today < MOCK_DAYS[0] ? "3회독을 모두 끝냈어요" : "마지막 주"}</small>
+          <small>{done && today < MOCK_DAYS[0] ? `${ROUNDS}회독을 모두 끝냈어요` : "최종 복습"}</small>
           <h2>{due ? `모의고사 ${due.no}회 ${due.period}교시` : mock ? `모의고사 ${mock.no}회는 ${dateName(mock.date)}이에요` : "모의고사를 모두 봤어요"}</h2>
         </div>
         {due && due.date < today && <p className="late">{dateName(due.date)} 것이 밀렸어요. 그것부터 해요.</p>}
@@ -200,7 +201,7 @@ function Rounds({ plan }: { plan: Agenda }) {
   const fresh = round === 1 && !plan.rounds[0].done;
   return (
     <div className="card">
-      <h2>1월 9일까지 3회독</h2>
+      <h2>{GOAL}</h2>
       {plan.rounds.map(({ done, from }, i) => (
         <div key={i}>
           <div className="row sp part">
@@ -279,8 +280,8 @@ export function PlanView() {
         </section>
       ))}
       {plan && (
-        <section className="grp" aria-label="마지막 주">
-          <h2>마지막 주</h2>
+        <section className="grp" aria-label="최종 복습">
+          <h2>최종 복습</h2>
           <ul className="card steps">
             {MOCK_DAYS.map((date, i) => {
               const done = !periodLeft(overview, i + 1);
@@ -293,13 +294,17 @@ export function PlanView() {
                     </b>
                     {done ? "끝" : date < today && "밀림"}
                   </span>
-                  <small>모의고사 {i + 1}회{i < 2 && ". 다음 날은 약한 단원과 마라톤"}</small>
+                  <small>모의고사 {i + 1}회와 어려운 문제 마라톤</small>
                 </li>
               );
             })}
             <li ref={EVE === today ? now : undefined} aria-current={EVE === today ? "date" : undefined}>
               <b>{dateName(EVE)}</b>
               <small>시험 전날. 이것만 봐요</small>
+            </li>
+            <li ref={EXAM === today ? now : undefined} aria-current={EXAM === today ? "date" : undefined}>
+              <b>{dateName(EXAM)}</b>
+              <small>시험 날. 전날 본 것을 한 번 더 봐요</small>
             </li>
           </ul>
         </section>
@@ -332,7 +337,7 @@ export function NextStep({ ready }: { ready: boolean }) {
       <>
         <p className="row">
           <Icon as={Check} />
-          {plan?.more ? "오늘 것을 다 했어요." : "3회독을 모두 끝냈어요. 이제 마지막 주예요."}
+          {plan?.more ? "오늘 것을 다 했어요." : `${ROUNDS}회독을 모두 끝냈어요. 이제 최종 복습이에요.`}
         </p>
         {plan?.more && (
           <button type="button" className={secondary} disabled={starting} onClick={() => run(plan.more!)}>
