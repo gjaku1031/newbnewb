@@ -10,11 +10,10 @@ export const PLAN_ENDS = "2027-01-13";
 export const ROUNDS = 2;
 /** 주말 말고 많이 하는 날 */
 const DAYS_OFF = ["2026-12-30", "2027-01-01"];
-/** 쉬는 날은 평일의 세 배. 1회독이면 적어도 150문제 */
-const OFF_WEIGHT = 3;
-const OFF_LEAST = 150;
-/** 1회독이 차지하는 몫. 12월 26일에 시작하면 1월 2일까지. 노트와 OX가 있어 2회독보다 조금 크다 */
-const FIRST_SHARE = 0.55;
+/** 쉬는 날에 적어도 이만큼. 나머지를 평일에 고르게 나눈다 */
+const OFF_LEAST = 200;
+/** 회독을 나눌 날을 정할 때 쉬는 날 하루를 평일 며칠로 치나 */
+const OFF_WEIGHT = 4;
 /** 1회독의 과목 순서 */
 const ORDER = [4, 3, 5, 8, 1, 2, 6, 7];
 /** 회독마다 한 문제에 걸리는 시간(분)의 어림. 노트 5분, OX 2분, 다시 볼 문제 0.7분 */
@@ -35,6 +34,14 @@ const isOff = (date: string) => [0, 6].includes(new Date(date).getUTCDay()) || D
 
 const sum = <T>(list: T[], of: (x: T) => number) => list.reduce((n, x) => n + of(x), 0);
 
+/** 남은 문제를 남은 날에 나눌 때 첫날의 몫. 쉬는 날의 200문제를 먼저 떼어 두고 평일을 정한다. 그래도 많으면 모든 날에 고르게 */
+function shareOf(left: number, dates: string[]) {
+  const even = left / dates.length;
+  if (even >= OFF_LEAST) return even;
+  const off = dates.filter(isOff).length;
+  return isOff(dates[0]) ? OFF_LEAST : Math.max(0, left - OFF_LEAST * off) / (dates.length - off);
+}
+
 export interface PlanDay {
   date: string;
   round: number;
@@ -50,30 +57,32 @@ export function schedule(chapters: Chapter[], startedOn: string): PlanDay[] {
   const all = sum(chapters, (c) => c.total[0]);
   // 늦게 시작해도 회독마다 하루는 있다
   const dates = Array.from({ length: Math.max(ROUNDS, daysBetween(startedOn, PLAN_ENDS) + 1) }, (_, i) => addDays(startedOn, i));
+  const mineOf = (c: Chapter) => c.total[0] - c.before;
+  const queue = chapters.filter((c) => mineOf(c) > 0).sort((a, b) => ORDER.indexOf(a.subject) - ORDER.indexOf(b.subject) || a.no - b.no);
+  // 두 회독의 문제 수에 맞추어, 가장 가까운 날에서 나눈다
   const weights = (list: string[]) => sum(list, (d) => (isOff(d) ? OFF_WEIGHT : 1));
-  // 1회독의 몫에 가장 가까운 날에서 나눈다
-  const gap = (n: number) => Math.abs(weights(dates.slice(0, n)) - weights(dates) * FIRST_SHARE);
+  const goal = (weights(dates) * sum(queue, mineOf)) / (sum(queue, mineOf) + all || 1);
+  const gap = (n: number) => Math.abs(weights(dates.slice(0, n)) - goal);
   const first = dates.slice(1).reduce((best, _, i) => (gap(i + 1) < gap(best) ? i + 1 : best), 1);
   const result: PlanDay[] = [];
 
-  // 단원은 끊지 않는다. 남은 문제를 남은 날로 나눈 몫에 가장 가까운 단원까지 담는다
-  const mineOf = (c: Chapter) => c.total[0] - c.before;
-  const queue = chapters.filter((c) => mineOf(c) > 0).sort((a, b) => ORDER.indexOf(a.subject) - ORDER.indexOf(b.subject) || a.no - b.no);
+  // 단원은 끊지 않는다. 쉬는 날은 몫을 넘길 때까지, 평일은 넘기 전까지 담는다
   for (const [i, date] of dates.slice(0, first).entries()) {
-    const off = isOff(date);
-    const share = (sum(queue, mineOf) * weights([date])) / weights(dates.slice(i, first));
+    const share = shareOf(sum(queue, mineOf), dates.slice(i, first));
     const mine: Chapter[] = [];
     let n = 0;
-    const fits = () => i === first - 1 || !mine.length || (off && n < OFF_LEAST) || n + mineOf(queue[0]) / 2 <= share;
+    const fits = () => i === first - 1 || !mine.length || (isOff(date) ? n < share : n + mineOf(queue[0]) <= share);
     while (queue.length && fits()) {
       n += mineOf(queue[0]);
       mine.push(queue.shift()!);
     }
     result.push({ date, round: 1, chapters: mine, from: 0, to: n });
   }
-  const rest = dates.slice(first);
-  const until = (n: number) => Math.ceil((all * weights(rest.slice(0, n))) / weights(rest));
-  for (const [i, date] of rest.entries()) result.push({ date, round: 2, chapters: [], from: until(i), to: until(i + 1) });
+  for (let i = first, from = 0; i < dates.length; i++) {
+    const to = i === dates.length - 1 ? all : Math.min(all, from + Math.ceil(shareOf(all - from, dates.slice(i))));
+    result.push({ date: dates[i], round: 2, chapters: [], from, to });
+    from = to;
+  }
   return result;
 }
 

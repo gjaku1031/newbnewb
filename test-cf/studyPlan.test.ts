@@ -55,15 +55,20 @@ describe("날마다의 몫", () => {
     for (const round of [1, 2]) expect(days.filter((d) => d.round === round).reduce((n, d) => n + size(d), 0)).toBe(all);
   });
 
-  it("주말과 따로 정한 쉬는 날은 평일의 세 배이고 1회독이면 150문제 이상이다", () => {
+  it("주말과 따로 정한 쉬는 날은 200문제 이상이고, 나머지를 평일에 고르게 나눈다", () => {
     const found = schedule(chapters.map((c) => (c.subject === 4 ? { ...c, before: c.total[0] } : c)), "2026-12-26");
-    expect(found.filter((d) => d.round === 1).map((d) => d.date).at(-1)).toBe("2027-01-02");
-    const off = (d: (typeof found)[number]) => OFF.includes(d.date);
-    const [first, second] = [1, 2].map((r) => found.filter((d) => d.round === r));
-    for (const d of first.filter(off)) expect(size(d)).toBeGreaterThanOrEqual(150);
-    for (const d of first.filter((d) => !off(d))) expect(size(d)).toBeLessThan(80);
-    const weekday = all / (second.length + second.filter(off).length * 2);
-    for (const d of second) expect(Math.abs(size(d) - weekday * (off(d) ? 3 : 1))).toBeLessThanOrEqual(1);
+    expect(found.filter((d) => d.round === 1).at(-1)!.date).toBe("2027-01-01");
+    for (const d of found.filter((d) => OFF.includes(d.date))) expect(size(d)).toBeGreaterThanOrEqual(200);
+    for (const round of [1, 2]) {
+      const weekdays = found.filter((d) => d.round === round && !OFF.includes(d.date)).map(size);
+      expect(Math.max(...weekdays)).toBeLessThan(80);
+      expect(Math.max(...weekdays) - Math.min(...weekdays)).toBeLessThanOrEqual(round === 1 ? 28 : 1);
+    }
+  });
+
+  it("늦게 시작해 하루 200문제로도 모자라면 모든 날에 고르게 나눈다", () => {
+    const second = schedule(chapters, "2027-01-08").filter((d) => d.round === 2);
+    for (const d of second) expect(Math.abs(size(d) - all / second.length)).toBeLessThanOrEqual(1);
   });
 
   it("다시 시작하면 이미 푼 것은 1회독의 몫에서 빠지고 밀린 것이 없다. 2회독은 전부 푼다", () => {
