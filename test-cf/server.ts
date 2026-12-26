@@ -28,7 +28,7 @@ async function freePort(from: number): Promise<number> {
  */
 async function launch(port: number, state: string, args: string[]) {
   const origin = `http://localhost:${port}`;
-  const child = spawn("npx", ["wrangler", "dev", "--port", String(port), "--var", `APP_ORIGIN:${origin}`, "--infer-origin-from-routes=false", "--persist-to", state, ...args], {
+  const child = spawn("npx", ["wrangler", "dev", "--local", "--port", String(port), "--var", `APP_ORIGIN:${origin}`, "--infer-origin-from-routes=false", "--persist-to", state, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
     env: { ...process.env, CI: "1" },
@@ -68,7 +68,7 @@ export async function startServer(preferredPort: number, { seed = 0, prepare, ar
   const sql = (command: string) => wrangler("d1", "execute", "newb", "--local", "--command", command);
   wrangler("d1", "migrations", "apply", "newb", "--local");
   if (seed > 0) {
-    const { env, dispose } = await getPlatformProxy<Env>({ persist: { path: join(state, "v3") } });
+    const { env, dispose } = await getPlatformProxy<Env>({ remoteBindings: false, persist: { path: join(state, "v3") } });
     const db = connect(holdStatements(env.DB));
     await seedDemo(db, seed);
     await prepare?.(db);

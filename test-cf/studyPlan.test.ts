@@ -304,7 +304,7 @@ describe("기록", () => {
 
 // 0005: 지금 실제 DB(0004까지)에 책과 계획을 함께 올릴 때
 it.each(["0005", "0006"])("%s부터 적용해도 이미 푼 기록을 지우거나 바꾸지 않는다", async (from) => {
-  const { env, dispose } = await getPlatformProxy<Env>({ persist: false });
+  const { env, dispose } = await getPlatformProxy<Env>({ remoteBindings: false, persist: false });
   const d1 = holdStatements(env.DB);
   const files = readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort();
   const apply = async (list: string[]) => {

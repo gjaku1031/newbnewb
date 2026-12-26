@@ -48,7 +48,7 @@ export function holdStatements(d1: D1Database): D1Database {
 
 /** 시험 파일마다 빈 D1 (메모리) */
 export async function testDb() {
-  const { env, dispose } = await getPlatformProxy<Env>({ persist: false });
+  const { env, dispose } = await getPlatformProxy<Env>({ remoteBindings: false, persist: false });
   const d1 = holdStatements(env.DB);
   await migrate(d1);
   return { db: connect(d1), d1, close: dispose };
