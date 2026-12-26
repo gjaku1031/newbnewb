@@ -252,7 +252,7 @@ const addPast = (count: number) => {
 };
 
 test("지난 업무: 완료 칸에서 빠진 것을 달별로 나눠 보고, 제목으로 찾아 열고, 다시 꺼낸다", async ({ app: page }) => {
-  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.setViewportSize({ width: 1440, height: 2000 });
   addPast(10);
   await page.goto(`${server.origin}/tasks`);
   const past = board(page).getByRole("region", { name: "지난 업무" });
@@ -264,7 +264,8 @@ test("지난 업무: 완료 칸에서 빠진 것을 달별로 나눠 보고, 제
   await toggle.click();
   await expect(past.getByRole("listitem")).toHaveCount(8);
   await expect(past.getByRole("heading", { name: "2026년 9월" })).toBeVisible();
-  await shot(page, "t6-지난-업무");
+  // 화면 전체를 찍는 순간 창 폭이 잠깐 바뀌어 펼친 것이 접히기도 해서, 보이는 만큼만 찍는다
+  await page.screenshot({ path: `${SHOTS}/t6-지난-업무.png` });
   await past.getByRole("button", { name: "다음 쪽" }).click();
   await expect(past.getByRole("listitem")).toHaveCount(total - 8);
   await expect(past.getByText("지난 일 10번")).toBeVisible();

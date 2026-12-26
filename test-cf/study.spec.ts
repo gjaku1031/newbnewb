@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { devices, expect, test, type Page } from "@playwright/test";
+import { settled } from "./layers";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 
@@ -109,8 +110,10 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           await page.keyboard.press("Escape");
           await expect(page.getByRole("dialog")).toHaveCount(0);
           // 뒤로 가기는 발췌만 닫고, 풀던 문제는 그대로다
+          await settled(page, false);
           await page.getByRole("button", { name: "각주 1, 과일의 색 발췌 보기" }).first().click();
           await expect(page.getByRole("dialog")).toBeVisible();
+          await settled(page, true);
           await page.goBack();
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await expect(page.getByText(`${i} / 5`)).toBeVisible();

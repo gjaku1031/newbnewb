@@ -65,6 +65,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run cf:build
+      # 카톡·업무일지 시험은 진짜 실행기를 띄운다
+      - run: npm run runner:build
       - run: npm run test:cf:e2e
       - name: 실패 기록 올리기
         if: failure()
