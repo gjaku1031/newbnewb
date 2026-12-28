@@ -147,7 +147,7 @@ export const studyStates = sqliteTable(
     /** 틀리거나 모르거나 헷갈린 뒤로 사이를 두고 맞힌 횟수 (0~2). 그런 적이 없으면 비어 있다 */
     streak: integer("streak"),
     answeredAt: text("answered_at"),
-    /** 어려운 문제 마라톤에서 몇 번째 판에 들었는지. 가장 큰 번호가 지금 판이다 */
+    /** 옛 마라톤의 판 번호. 지금은 쓰지 않는다 */
     board: integer("board"),
   },
   (t) => [primaryKey({ columns: [t.who, t.questionId] })],
@@ -165,7 +165,7 @@ export const studySessions = sqliteTable(
     results: text("results", { mode: "json" }).$type<SessionResult[]>().notNull().default([]),
     createdAt: text("created_at").notNull().default(NOW),
     /** 회독 계획이나 마라톤에서 연 묶음이면 그 걸음 */
-    step: text("step").$type<"review" | "chapter" | "mix" | "marathon">(),
+    step: text("step").$type<"review" | "chapter" | "marathon">(),
   },
   (t) => [index("study_sessions_when").on(t.who, t.createdAt)],
 );
@@ -175,9 +175,9 @@ export const studyPlans = sqliteTable("study_plans", {
   who: text("who").primaryKey(),
   /** 한국 날짜 */
   startedOn: text("started_on").notNull(),
-  /** 지금 회독. 앞 회독을 다 풀어야 올라간다 */
+  /** 지금 회독. 지금 계획은 한 번뿐이라 늘 1이다 */
   round: integer("round").notNull().default(1),
-  /** 계획을 다시 시작할 때 이미 푼 문제 수 {"과목-단원": 수}. 1회독의 몫에서 뺀다. 처음 시작한 계획은 비어 있다 */
+  /** 계획을 다시 시작할 때 이미 푼 문제 수 {"과목-단원": 수}. 날마다의 몫에서 뺀다. 처음 시작한 계획은 비어 있다 */
   before: text("before", { mode: "json" }).$type<Record<string, number>>(),
 });
 

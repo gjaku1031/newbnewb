@@ -2,6 +2,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { MAIN_EXAM } from "../exams";
 import { countIn, daysLeft, percent, weakest } from "../logic";
+import { PLAN_ENDS } from "../plan";
 import { go } from "../nav";
 import { useStudy } from "../StudyApp";
 import { EXAM } from "../lastday";
@@ -45,6 +46,7 @@ export function Home() {
           },
         ]
       : []),
+    ...(plan && today > PLAN_ENDS && today <= EXAM ? [{ title: "모의고사 보기", about: "실제 시험처럼 세 교시", run: () => go("mock-1") }] : []),
     ...(quiz && !plan ? [{ title: "정리 노트 보기", about: quiz.title, run: () => go(`note-${quiz.subject}-${quiz.no}`) }] : []),
     ...(overview.books ? [{ title: "책 읽기", about: `${overview.books}권`, run: () => go("books") }] : []),
   ];

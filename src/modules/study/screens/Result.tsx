@@ -9,7 +9,7 @@ import { NextStep } from "./Plan";
 
 const SHOWN = 20;
 /** 들어온 화면마다 나가는 버튼의 글 */
-const BACK: Record<string, string> = { pick: "새로 고르기", saved: "즐겨찾기로 돌아가기", note: "노트로 돌아가기", chapter: "단원으로 돌아가기", marathon: "칸 보기" };
+const BACK: Record<string, string> = { pick: "새로 고르기", saved: "즐겨찾기로 돌아가기", note: "노트로 돌아가기", chapter: "단원으로 돌아가기" };
 
 export function Result({ session }: { session: Session }) {
   const { start, starting, trail, refresh } = useStudy();

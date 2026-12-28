@@ -130,11 +130,9 @@ describe("올린 시험", () => {
     expect(now).toEqual(after);
     expect((await call<Overview>("study", "GET", `overview?exam=${exam}`)).chapters[0]).toMatchObject({ seen: 1, wrong: [1, 0, 0] });
 
-    // 사회복지사 문제를 다 풀면 올린 시험의 문제가 남아 있어도 2회독으로 넘어간다
+    // 올린 시험의 문제가 남아 있어도 사회복지사 문제를 다 풀면 계획이 끝난다
     expect((await solve("study", 0, 2)).ids.sort()).toEqual(["24-01-01", "24-01-02"]);
-    const second = await call<Session>("study", "POST", "sessions", { from: "plan", step: { kind: "mix", round: 2, count: 50 } });
-    expect(second.ids.sort()).toEqual(["24-01-01", "24-01-02"]);
-    expect((await call<Overview>("study", "GET", "overview")).plan!.round).toBe(2);
+    expect((await call<Overview>("study", "GET", "overview")).chapters.map((c) => c.left)).toEqual(before.chapters.map(() => 0));
   });
 
   it("즐겨찾기와 주석도 시험마다 따로다. 계획과 모의고사는 없다", async () => {

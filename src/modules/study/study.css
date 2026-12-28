@@ -856,13 +856,9 @@
       color: var(--on-full);
     }
 
-    /* ───────── 마지막 주: 마라톤의 칸과 모의고사의 답안 ───────── */
+    /* ───────── 모의고사의 답안 ───────── */
     .cells {
       display: grid;
-      grid-template-columns: repeat(10, 1fr);
-      gap: 5px;
-    }
-    .cells.sheet {
       grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
       gap: 8px;
     }
@@ -878,30 +874,6 @@
     }
     .cell.c1 {
       background: color-mix(in srgb, var(--accent) 28%, var(--bg));
-    }
-    /* 색을 구별하기 어려워도 알 수 있게 점과 체크를 더한다 */
-    span.cell.c1::after {
-      content: "";
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--ink);
-    }
-    .cell.c2 {
-      border-color: var(--full);
-      background: var(--full);
-      color: var(--on-full);
-    }
-    .legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 18px;
-      font-size: 15px;
-      li {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
     }
     .exam + main {
       padding-top: 24px;

@@ -1,13 +1,13 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DONT_KNOW, type Answer, type Picks, type Session } from "@/modules/study/types";
-import { finishMock, loadMock, marathonAgain, savePicks, startMock } from "@/worker/study/lastWeek";
-import { clock, gradeMock, nextMock } from "@/modules/study/lastWeek";
+import { finishMock, loadMock, savePicks, startMock } from "@/worker/study/lastWeek";
+import { clock, gradeMock } from "@/modules/study/lastWeek";
 import { guess, next } from "@/modules/study/nav";
 import * as study from "@/worker/study/service";
 import { testDb } from "./d1";
 
-/** 마지막 주 — 모의고사와 어려운 문제 마라톤. 문제는 모두 지어낸 것이다 */
+/** 마지막 주 — 모의고사와 무한 마라톤. 문제는 모두 지어낸 것이다 */
 
 const ME = "owner";
 const T0 = new Date("2027-01-10T03:00:00Z");
@@ -34,16 +34,7 @@ beforeEach(async () => {
 
 const all = async (sql: string) => (await d1.prepare(sql).all()).results;
 
-describe("마지막 주의 계산", () => {
-  const subjects = [1, 2, 3].map((period) => ({ id: period, period, title: "" }));
-  const seen = (...keys: string[]) => ({ subjects, mocks: keys.map((k) => ({ no: Number(k[0]), period: Number(k[1]), size: 50, finished: !k[2], correct: 1 })) });
-
-  it("모의고사는 밀린 교시부터 차례로. 시작만 한 것은 아직 남은 것이다", () => {
-    expect(nextMock(seen())).toEqual({ no: 1, period: 1, date: "2027-01-14" });
-    expect(nextMock(seen("11", "12?"))).toEqual({ no: 1, period: 2, date: "2027-01-14" });
-    expect(nextMock(seen("11", "12", "13"))).toBeNull();
-  });
-
+describe("모의고사의 계산", () => {
   it("점수, 과락, 많이 틀린 단원, 넘긴 시간을 낸다. 채점하지 않은 교시는 넣지 않는다", () => {
     const part = (period: number, right: number, size: number, minutes: number | null) => ({
       period,
@@ -70,7 +61,7 @@ describe("마지막 주의 계산", () => {
     expect(next(["home", "mock-1"], "mock-1-3")).toEqual(["home", "mock-1-3"]);
     expect(next(["home", "mock-1"], "wrong-1")).toEqual(["home", "mock-1", "wrong-1"]);
     expect(guess("wrong-2")).toEqual(["home", "mock-2", "wrong-2"]);
-    expect([guess("mock-1-2"), guess("marathon"), guess("mock-4")]).toEqual([["home", "mock-1-2"], ["home", "marathon"], ["home"]]);
+    expect([guess("mock-1-2"), guess("mock-4")]).toEqual([["home", "mock-1-2"], ["home"]]);
   });
 });
 
@@ -138,88 +129,70 @@ describe("모의고사", () => {
   });
 });
 
-describe("어려운 문제 마라톤", () => {
-  let n = 0;
+describe("무한 마라톤", () => {
   const run = (now: Date) => study.startSession(d1, ME, { from: "marathon" }, now);
-  const solve = async (s: Session, now: Date, wrong: string[] = []) => {
+  const solve = async (s: Session, now: Date, wrong: (id: string) => boolean = () => false) => {
     for (const [pos, id] of s.ids.entries()) {
-      const a: Answer = { who: ME, id: crypto.randomUUID(), sessionId: s.id, pos, questionId: id, picked: wrong.includes(id) ? 0 : 2, unsure: false, ms: 1 };
+      const a: Answer = { who: ME, id: crypto.randomUUID(), sessionId: s.id, pos, questionId: id, picked: wrong(id) ? 0 : 2, unsure: false, ms: 1 };
       await study.saveAnswer(d1, ME, a, new Date(now.getTime() + pos * 1000));
     }
   };
-  const hard = async () => (await study.overview(d1, ME, T0)).hard;
-  /** streak마다 몇 문제씩 푼 것으로 해 둔다. 뒤의 것일수록 최근에 풀었다 */
-  const seed = async (...streaks: (number | null)[]) => {
-    n = 0;
-    const rows = streaks.map((streak) => ({ id: `24-01-${two(n++)}`, subject: 1, freq: n % 5, streak, at: new Date(T0.getTime() - 86_400_000 + n * 60_000).toISOString() }));
-    const big = rows.map((r, i) => ({ ...r, id: `${two(10 + Math.floor(i / 90))}-01-${two(i % 90)}` }));
-    await d1.batch([put(big), d1.prepare("insert into study_states (who, question_id, tries, last_ok, streak, answered_at) select ?, value ->> 'id', 1, 1, value ->> 'streak', value ->> 'at' from json_each(?)").bind(ME, JSON.stringify(big))]);
-    return big;
+  const count = async () => (await study.overview(d1, ME, T0)).marathon;
+  /** 아직 틀린 문제(w)와 맞힌 문제(r)를 풀어 둔다. 번호가 뒤일수록 최근에 풀었다 */
+  const seed = async (wrong: number, right: number) => {
+    const rows = [...Array(wrong).fill("w"), ...Array(right).fill("r")].map((k: string, i) => ({ id: `${k}${two(k === "w" ? i : i - wrong)}`, subject: 1, streak: k === "w" ? 0 : null, ok: k === "w" ? 0 : 1, at: t(i - 2000).toISOString() }));
+    await d1.batch([
+      put([...rows, { id: "안푼것", subject: 1 }]),
+      d1.prepare("insert into study_states (who, question_id, tries, last_ok, streak, answered_at) select ?, value ->> 'id', 1, value ->> 'ok', value ->> 'streak', value ->> 'at' from json_each(?)").bind(ME, JSON.stringify(rows)),
+    ]);
   };
+  const split = (s: Session) => [s.ids.filter((id) => id.startsWith("w")).toSorted(), s.ids.filter((id) => id.startsWith("r")).toSorted()];
+  const names = (k: string, from: number, to: number) => Array.from({ length: to - from }, (_, i) => `${k}${two(from + i)}`);
 
-  it("어려운 적이 없으면 낼 것이 없고, 틀린 문제가 생기면 판이 만들어진다", async () => {
-    await seed(null, null, 2);
-    expect(await hard()).toEqual({ all: 1, done: 1, board: 0, cells: [] });
-    await expect(run(T0)).rejects.toMatchObject({ status: 404 });
-    await d1.prepare("update study_states set streak = 0 where question_id = '10-01-00'").run();
-    const s = await run(T0);
-    expect(s.step).toBe("marathon");
-    expect(s.ids).toHaveLength(3);
-    expect(await hard()).toMatchObject({ all: 2, done: 1, board: 1 });
+  it("스무 문제마다 틀린 문제 열넷에 맞힌 문제 여섯을, 오래전에 푼 것부터 낸다. 안 푼 문제는 나오지 않는다", async () => {
+    await seed(30, 30);
+    expect(await count()).toEqual({ wrong: 30, tried: 60 });
+    const a = await run(T0);
+    expect(a.step).toBe("marathon");
+    expect(split(a)).toEqual([names("w", 0, 14), names("r", 0, 6)]);
+    // 푼 것은 맨 뒤로 가서 다음 묶음에는 다른 문제가 나온다
+    await solve(a, T0, (id) => id.startsWith("w"));
+    expect(split(await run(t(1)))).toEqual([names("w", 14, 28), names("r", 6, 12)]);
+    // 풀다 만 것이 홈의 '풀던 문제'로 나오지 않는다
     expect((await study.overview(d1, ME, T0)).current).toBeNull();
   });
 
-  it("백 칸씩, 못 끝낸 것과 자주 나온 유형부터 담고 하던 판은 바뀌지 않는다", async () => {
-    const rows = await seed(...Array(130).fill(0), ...Array(20).fill(2));
-    await Promise.all([run(T0), run(T0)]);
-    const board = async () => (await all("select question_id id from study_states where board = 1 order by 1")).map((r) => r.id);
-    const first = await board();
-    expect(first).toHaveLength(100);
-    const left = rows.slice(0, 130).filter((r) => !first.includes(r.id));
-    expect(Math.max(...left.map((r) => r.freq))).toBeLessThanOrEqual(Math.min(...rows.filter((r) => first.includes(r.id)).map((r) => r.freq)));
-    await d1.prepare("update study_states set streak = 0 where question_id = ?").bind(rows[149].id).run();
-    await run(t(1));
-    expect(await board()).toEqual(first);
-
-    // 판을 다 칠하면 남은 31개와, 자리가 비어 완료한 것도 들어온다
-    await d1.prepare("update study_states set streak = 2 where board = 1").run();
-    await run(t(2));
-    const now = await hard();
-    expect(now).toMatchObject({ board: 2, all: 150, done: 119 });
-    expect(now.cells.filter((c) => c === 0)).toHaveLength(31);
-    expect(now.cells).toHaveLength(50);
+  it("틀린 문제는 사이를 두고 두 번 맞히면 맞힌 문제가 되고, 맞힌 문제를 틀리면 틀린 문제가 된다", async () => {
+    await seed(2, 1);
+    await solve(await run(T0), T0, (id) => id === "r00");
+    expect(await count()).toEqual({ wrong: 3, tried: 3 });
+    await solve(await run(t(10)), t(10));
+    expect(await count()).toEqual({ wrong: 1, tried: 3 });
+    await solve(await run(t(20)), t(20));
+    expect(await count()).toEqual({ wrong: 0, tried: 3 });
   });
 
-  it("오래전에 푼 것부터 열 개씩. 틀린 문제는 맨 뒤로 가고 두 번 맞히면 완료다", async () => {
-    const ids = (await seed(...Array(14).fill(0))).map((r) => r.id);
-    const a = await run(T0);
-    expect(a.ids).toEqual(ids.slice(0, 10));
-    await solve(a, T0, [ids[0], ids[5]]);
-    const b = await run(t(1));
-    expect(b.ids).toEqual([...ids.slice(10), ...ids.slice(0, 6)]);
-    await solve(b, t(10));
-    expect((await hard()).cells.toSorted()).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]);
+  it("한쪽이 모자라면 다른 쪽으로 채우고, 틀린 문제가 없어도 끝나지 않는다", async () => {
+    await seed(2, 40);
+    expect(split(await run(T0)).map((x) => x.length)).toEqual([2, 18]);
+    await d1.prepare("update study_states set last_ok = 1, streak = 2").run();
+    const all = new Set<string>();
+    for (let i = 0; i < 4; i++) {
+      const s = await run(t(i * 10));
+      expect(s.ids).toHaveLength(20);
+      s.ids.forEach((id) => all.add(id));
+      await solve(s, t(i * 10));
+    }
+    expect(all.size).toBe(42);
+    await d1.prepare("update study_states set last_ok = 0, streak = 0").run();
+    expect((await run(t(60))).ids).toHaveLength(20);
   });
 
-  it("몇 개 안 남으면 완료한 칸과 다른 문제를 섞어 열 개를 채운다", async () => {
-    const ids = (await seed(2, 2, 2, 1, null, null, null, null, null, null, null, null)).map((r) => r.id);
-    const s = await run(T0);
-    expect(s.ids).toHaveLength(10);
-    expect(s.ids).toEqual(ids.slice(0, 10));
-    // 섞인 문제를 틀리면 그 칸도 다시 '아직'
-    await solve(s, T0, [ids[1]]);
-    expect((await hard()).cells.toSorted()).toEqual([0, 2, 2, 2]);
-  });
-
-  it("다 끝내면 멈추고, '한 바퀴 더'는 모든 칸을 한 번 맞힘으로 되돌린다", async () => {
-    await seed(2, 1, null);
-    await expect(marathonAgain(d1, ME)).rejects.toMatchObject({ status: 409 });
-    await solve(await run(T0), T0);
-    expect(await hard()).toMatchObject({ all: 2, done: 2, cells: [2, 2] });
-    await expect(run(t(5))).rejects.toMatchObject({ status: 404 });
-    await marathonAgain(d1, ME);
-    expect(await hard()).toEqual({ all: 2, done: 0, board: 0, cells: [] });
-    await run(t(6));
-    expect(await hard()).toEqual({ all: 2, done: 0, board: 1, cells: [1, 1] });
+  it("방금 푼 문제는 묶음의 뒤쪽에 놓고, 푼 것이 없으면 낼 것이 없다", async () => {
+    await expect(run(T0)).rejects.toMatchObject({ status: 404 });
+    await seed(3, 20);
+    await d1.prepare("update study_states set answered_at = ? where question_id like 'w%'").bind(T0.toISOString()).run();
+    expect((await run(t(1))).ids.slice(-3).toSorted()).toEqual(names("w", 0, 3));
+    expect((await study.overview(d1, "study", T0)).marathon).toEqual({ wrong: 0, tried: 0 });
   });
 });

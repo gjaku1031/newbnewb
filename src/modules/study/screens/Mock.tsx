@@ -97,7 +97,7 @@ export function MockView({ no }: { no: number }) {
               ))}
               {failed.length > 0 && <p>{failed.map((p) => `${p.period}교시`).join(", ")}는 과락이에요. 교시마다 40%는 맞혀야 해요.</p>}
               {!left.length && !failed.length && <p>{passed ? `합격선 ${Math.ceil(size * PASS)}개를 넘었어요.` : `합격선 ${Math.ceil(size * PASS)}개까지 ${Math.ceil(size * PASS) - right}개 모자라요.`}</p>}
-              <small>세 번 푼 문제라 실제 시험보다 높게 나와요.</small>
+              <small>풀어 본 문제라 실제 시험보다 높게 나와요.</small>
             </div>
           )}
           <div className="grp">
@@ -351,7 +351,7 @@ function Exam({ no, part, late, onMock, onStale }: { no: number; part: MockPart;
           <h1 tabIndex={-1}>답안</h1>
           <div className="grp fit">
             <p>{empty ? `안 고른 문제가 ${empty}개 있어요. 채점하면 틀린 것이 돼요.` : "모두 골랐어요."}</p>
-            <div className="cells sheet">
+            <div className="cells">
               {ids.map((id, i) => (
                 <button key={id} type="button" className={clsx("cell", picks[i] === undefined ? "c0" : "c1")} aria-label={`${i + 1}번, ${picks[i] === undefined ? "안 고름" : `${orders[i].indexOf(picks[i]!) + 1}번 고름`}`} onClick={() => move(i)}>
                   {i + 1}

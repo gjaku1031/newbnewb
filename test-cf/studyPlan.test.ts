@@ -8,7 +8,7 @@ import * as study from "@/worker/study/service";
 import type { Env } from "@/worker/env";
 import { holdStatements, testDb } from "./d1";
 
-/** 회독 계획 — 날마다의 몫, 밀림과 앞당김, 회독마다 한 번만 세기. 문제는 모두 지어낸 것이다 */
+/** 회독 계획 — 날마다의 몫, 밀림과 앞당김, 한 문제는 한 번만 세기. 문제는 모두 지어낸 것이다 */
 
 const ME = "owner";
 /** 한국 낮 12시 */
@@ -22,56 +22,53 @@ describe("날마다의 몫", () => {
     return { subject: Math.floor(i / 12) + 1, no: (i % 12) + 1, title: "", total: [total, 0, 0], wrong: [0, 0, 0], seen: 0, right: 0, hasNote: true, left: total, before: 0, noteDone: false, quizDone: false };
   });
   const all = chapters.reduce((n, c) => n + c.total[0], 0);
-  // 많이 하기로 한 주말(12/26, 27)이 지난 뒤에 시작한 계획
   const START = "2026-12-28";
   const days = schedule(chapters, START);
-  const size = (d: (typeof days)[number]) => d.to - d.from;
-  const sizes = days.map(size);
-  /** 1회독의 날 수 */
-  const R1 = days.filter((d) => d.round === 1).length;
+  const sizes = days.map((d) => d.size);
+  const sum = (n: number) => sizes.slice(0, n).reduce((a, b) => a + b, 0);
 
-  /** done: 두 회독을 이어 붙여 앞에서부터 몇 문제를 풀었나 */
+  /** done: 앞에서부터 몇 문제를 풀었나 */
   const at = (today: string, done: number, over: Partial<Parameters<typeof agenda>[0]["plan"]> = {}): Agenda => {
-    const round = Math.min(2, Math.floor(done / all) + 1);
-    let solved = done - (round - 1) * all;
-    const order = days.flatMap((d) => d.chapters);
+    let solved = done;
     const left = new Map<Chapter, number>();
-    for (const c of order) {
+    for (const c of days.flatMap((d) => d.chapters)) {
       const n = Math.min(c.total[0], solved);
       solved -= n;
       left.set(c, c.total[0] - n);
     }
-    return agenda({ today, chapters: chapters.map((c) => ({ ...c, left: left.get(c)! })), plan: { startedOn: START, round, doneToday: 0, review: 0, ...over } })!;
+    return agenda({ today, chapters: chapters.map((c) => ({ ...c, left: left.get(c)! })), plan: { startedOn: START, round: 1, doneToday: 0, review: 0, ...over } })!;
   };
-  const sum = (n: number) => sizes.slice(0, n).reduce((a, b) => a + b, 0);
 
-  const OFF = ["2026-12-26", "2026-12-27", "2026-12-30", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-09", "2027-01-10"];
+  const OFF = ["2026-12-26", "2026-12-27", "2026-12-30", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-09"];
 
-  it("두 회독을 1월 13일까지 나누고, 1회독은 단원을 끊지 않고 정한 과목 순서로 간다", () => {
+  it("1월 9일까지 모든 문제를 한 번씩, 단원을 끊지 않고 정한 과목 순서로 간다", () => {
     expect(days[0].date).toBe(START);
-    expect(days.at(-1)!.date).toBe("2027-01-13");
-    expect(days.map((d) => d.round)).toEqual(days.map((d) => d.round).toSorted());
+    expect(days.at(-1)!.date).toBe("2027-01-09");
     expect([...new Set(days.flatMap((d) => d.chapters.map((c) => c.subject)))]).toEqual([4, 3, 5, 8, 1, 2, 6, 7]);
-    for (const round of [1, 2]) expect(days.filter((d) => d.round === round).reduce((n, d) => n + size(d), 0)).toBe(all);
+    expect(sum(days.length)).toBe(all);
+    expect(days.flatMap((d) => d.chapters)).toHaveLength(chapters.length);
   });
 
-  it("주말과 따로 정한 쉬는 날은 200문제 이상이고, 나머지를 평일에 고르게 나눈다", () => {
-    const found = schedule(chapters.map((c) => (c.subject === 4 ? { ...c, before: c.total[0] } : c)), "2026-12-26");
-    expect(found.filter((d) => d.round === 1).at(-1)!.date).toBe("2027-01-01");
-    for (const d of found.filter((d) => OFF.includes(d.date))) expect(size(d)).toBeGreaterThanOrEqual(200);
-    for (const round of [1, 2]) {
-      const weekdays = found.filter((d) => d.round === round && !OFF.includes(d.date)).map(size);
-      expect(Math.max(...weekdays)).toBeLessThan(80);
-      expect(Math.max(...weekdays) - Math.min(...weekdays)).toBeLessThanOrEqual(round === 1 ? 28 : 1);
+  it("평일은 35문제쯤, 나머지는 주말과 따로 정한 쉬는 날에 고르게 나눈다", () => {
+    // 앞의 서른 단원을 푼 뒤 다시 시작한 계획
+    const order = days.flatMap((d) => d.chapters);
+    const found = schedule(chapters.map((c) => (order.indexOf(c) < 30 ? { ...c, before: c.total[0] } : c)), "2026-12-29");
+    const [off, weekdays] = [true, false].map((x) => found.filter((d) => OFF.includes(d.date) === x).map((d) => d.size));
+    expect([off.length, weekdays.length]).toEqual([5, 7]);
+    for (const n of weekdays) expect(Math.abs(n - 35)).toBeLessThanOrEqual(7);
+    const left = [...off, ...weekdays].reduce((a, b) => a + b, 0);
+    for (const n of off) expect(Math.abs(n - (left - 35 * 7) / 5)).toBeLessThanOrEqual(10);
+  });
+
+  it("쉬는 날이 없거나 평일 몫만으로 넉넉하면 모든 날에 고르게 나눈다", () => {
+    for (const c of [chapters.slice(0, 15), chapters.slice(0, 5)]) {
+      const found = schedule(c, "2027-01-04").map((d) => d.size);
+      expect(Math.max(...found) - Math.min(...found)).toBeLessThanOrEqual(14);
     }
+    expect(schedule(chapters, "2027-01-09").map((d) => d.size)).toEqual([all]);
   });
 
-  it("늦게 시작해 하루 200문제로도 모자라면 모든 날에 고르게 나눈다", () => {
-    const second = schedule(chapters, "2027-01-08").filter((d) => d.round === 2);
-    for (const d of second) expect(Math.abs(size(d) - all / second.length)).toBeLessThanOrEqual(1);
-  });
-
-  it("다시 시작하면 이미 푼 것은 1회독의 몫에서 빠지고 밀린 것이 없다. 2회독은 전부 푼다", () => {
+  it("다시 시작하면 이미 푼 것은 몫에서 빠지고 밀린 것이 없다. 시작하는 날이 내일이면 오늘은 할 것이 없다", () => {
     const order = days.flatMap((d) => d.chapters);
     // 앞의 스무 단원은 다 풀고 그다음 단원은 셋만 풀었다
     const again = chapters.map((c) => {
@@ -79,83 +76,75 @@ describe("날마다의 몫", () => {
       return { ...c, before, left: c.total[0] - before };
     });
     const solved = again.reduce((n, c) => n + c.before, 0);
-    const a = agenda({ today: "2026-12-26", chapters: again, plan: { startedOn: "2026-12-26", round: 1, doneToday: 0, review: 0 } })!;
+    const on = (today: string) => agenda({ today, chapters: again, plan: { startedOn: "2026-12-29", round: 1, doneToday: 0, review: 0 } })!;
+    const a = on("2026-12-29");
     expect(a.late).toEqual([]);
-    expect(a.left).toBe(size(a.days[0]));
+    expect(a.left).toBe(a.days[0].size);
     expect(a.next).toMatchObject({ kind: "chapter", subject: order[20].subject, chapter: order[20].no });
-    expect(a.rounds.map((r) => r.done)).toEqual([solved, 0]);
-    expect(a.days.filter((d) => d.round === 1).reduce((n, d) => n + size(d), 0)).toBe(all - solved);
-    expect(a.days.filter((d) => d.round === 2).reduce((n, d) => n + size(d), 0)).toBe(all);
-    for (const d of a.days) expect(d.left).toBe(size(d));
+    expect([a.done, a.all]).toEqual([solved, all]);
+    expect(a.days.reduce((n, d) => n + d.size, 0)).toBe(all - solved);
+    for (const d of a.days) expect(d.left).toBe(d.size);
+    expect(on("2026-12-28")).toMatchObject({ left: 0, late: [], next: null, more: a.next });
   });
 
-  it("계획 보기: 날마다 남은 수를 더하면 두 회독에서 남은 수와 같다", () => {
-    for (const done of [0, sizes[0], sum(2) + 5, all + 70, all * 2]) {
+  it("계획 보기: 날마다 남은 수를 더하면 모두 남은 수와 같다", () => {
+    for (const done of [0, sizes[0], sum(2) + 5, all]) {
       const a = at("2027-01-02", done);
-      expect(a.days.reduce((n, d) => n + d.left, 0)).toBe(all * 2 - done);
-      for (const d of a.days) expect(d.left).toBeLessThanOrEqual(d.to - d.from);
+      expect(a.days.reduce((n, d) => n + d.left, 0)).toBe(all - done);
+      for (const d of a.days) expect(d.left).toBeLessThanOrEqual(d.size);
       expect(a.days.filter((d) => d.left && d.date < "2027-01-02").map((d) => d.date)).toEqual(a.late.map((p) => p.date));
     }
   });
 
   it("몫은 푼 것과 노트에 따라 바뀌지 않는다", () => {
     const later = chapters.map((c, i) => ({ ...c, left: i % 3 ? 0 : c.left, hasNote: i % 2 === 0, seen: 5 }));
-    expect(schedule(later, START).map((d) => [d.date, d.from, d.to, d.chapters.map((c) => `${c.subject}-${c.no}`)])).toEqual(days.map((d) => [d.date, d.from, d.to, d.chapters.map((c) => `${c.subject}-${c.no}`)]));
+    const shape = (list: typeof days) => list.map((d) => [d.date, d.size, d.chapters.map((c) => `${c.subject}-${c.no}`)]);
+    expect(shape(schedule(later, START))).toEqual(shape(days));
   });
 
-  it("늦게 시작해도 회독마다 하루는 있고 두 회독이 다 들어간다", () => {
+  it("늦게 시작해도 하루는 있고 모든 문제가 들어간다", () => {
     for (let late = 0; late < 25; late++) {
       const found = schedule(chapters, plus(START, late));
-      expect(new Set(found.map((d) => d.round)).size).toBe(2);
-      expect(found.reduce((n, d) => n + size(d), 0)).toBe(all * 2);
-      expect(found).toHaveLength(Math.max(2, 17 - late));
+      expect(found.reduce((n, d) => n + d.size, 0)).toBe(all);
+      expect(found).toHaveLength(Math.max(1, 13 - late));
     }
   });
 
-  it("계획대로 17일: 날마다 그날 것만 남아 있고, 다 하면 밀린 것이 없다", () => {
-    for (let i = 0; i < 17; i++) {
+  it("계획대로 13일: 날마다 그날 것만 남아 있고, 다 하면 밀린 것이 없다", () => {
+    for (let i = 0; i < 13; i++) {
       const today = plus(START, i);
       const morning = at(today, sum(i));
       expect(morning).toMatchObject({ late: [], left: sizes[i] });
       expect(morning.next).not.toBeNull();
       const night = at(today, sum(i + 1));
       expect(night).toMatchObject({ late: [], left: 0, next: null });
-      expect(night.more === null).toBe(i === 16);
+      expect(night.more === null).toBe(i === 12);
     }
   });
 
   it("하루·사흘 밀리면 그대로 남아 가장 오래된 것부터 하고, 뒤의 몫은 늘지 않는다", () => {
-    const one = at(plus(START, 1), 40);
-    expect(one.late.map((p) => [p.date, p.left])).toEqual([[START, sizes[0] - 40]]);
+    const one = at(plus(START, 1), 20);
+    expect(one.late.map((p) => [p.date, p.left])).toEqual([[START, sizes[0] - 20]]);
     expect(one.due.map((p) => p.date)).toEqual([START, plus(START, 1)]);
-    expect(one.left).toBe(sizes[0] - 40 + sizes[1]);
-    expect(one.next).toMatchObject({ subject: days[0].chapters.find((c) => c.no > 3)!.subject });
-    expect(lateText(one.late, plus(START, 1))).toBe(`월요일 것 ${sizes[0] - 40}문제가 밀렸어요.`);
+    expect(one.left).toBe(sizes[0] - 20 + sizes[1]);
+    expect(lateText(one.late, plus(START, 1))).toBe(`월요일 것 ${sizes[0] - 20}문제가 밀렸어요.`);
 
     const three = at(plus(START, 5), sum(2));
     expect(three.late.map((p) => p.left)).toEqual(sizes.slice(2, 5));
     expect(three.due.at(-1)!.left).toBe(sizes[5]);
     expect(lateText(three.late, plus(START, 5))).toBe(`수요일 것부터 3일치 ${sizes[2] + sizes[3] + sizes[4]}문제가 밀렸어요.`);
     expect(lateText(at(plus(START, 9), sum(1)).late, plus(START, 9))).toContain("12월 29일 화요일 것부터 8일치");
-  });
-
-  it("회독이 밀려 넘어가도 앞 회독의 남은 것부터 하고, 끝나는 날이 지나도 남는다", () => {
-    const crossed = at(days[R1 + 1].date, sum(R1 - 1));
-    expect(crossed.due.map((p) => [p.round, p.left])).toEqual([[1, sizes[R1 - 1]], [2, sizes[R1]], [2, sizes[R1 + 1]]]);
-    expect(crossed.next).toMatchObject({ kind: "note" });
-    expect(at(days[R1 + 1].date, sum(R1)).next).toEqual({ kind: "mix", round: 2, count: 20 });
-    expect(at("2027-01-15", sum(16)).left).toBe(sizes[16]);
+    // 끝나는 날이 지나도 남는다
+    expect(at("2027-01-15", sum(12)).left).toBe(sizes[12]);
   });
 
   it("앞당겨 한 것은 뒤의 몫이 이미 된 것으로 센다", () => {
-    const ahead = at(START, sum(1) + 30);
+    const ahead = at(START, sum(1) + 10);
     expect(ahead).toMatchObject({ left: 0, next: null });
     expect(ahead.more).not.toBeNull();
-    expect(at(plus(START, 1), sum(1) + 30).left).toBe(sizes[1] - 30);
+    expect(at(plus(START, 1), sum(1) + 10).left).toBe(sizes[1] - 10);
     expect(at(plus(START, 1), sum(2))).toMatchObject({ left: 0, late: [] });
-    // 1회독을 일찍 끝내면 2회독으로 이어 갈 수 있다
-    expect(at(days[R1 - 2].date, all).more).toEqual({ kind: "mix", round: 2, count: 20 });
-    expect(at(days[R1 - 2].date, all).rounds.map((r) => r.done)).toEqual([all, 0]);
+    expect(at(plus(START, 5), all)).toMatchObject({ left: 0, more: null, done: all });
   });
 
   it("단원은 노트 → OX 퀴즈 → 문제. 문제를 풀기 시작했으면 노트와 OX는 지나간 것", () => {
@@ -215,7 +204,7 @@ describe("기록", () => {
     expect((await study.overview(d1, "study", noon(DAY))).plan).toBeNull();
   });
 
-  it("어디서 풀었든, 모르겠다고 했든 회독마다 한 번만 센다", async () => {
+  it("어디서 풀었든, 모르겠다고 했든 한 번만 센다", async () => {
     await study.startPlan(d1, ME, noon(DAY));
     await one(IDS[0], noon(DAY), { picked: DONT_KNOW });
     await one(IDS[0], noon(DAY));
@@ -253,29 +242,12 @@ describe("기록", () => {
     expect((await at(DAY)).current).toBeNull();
   });
 
-  it("앞 회독을 다 풀어야 다음 회독이 시작된다. 두 기기에서 함께 눌러도 한 번만 오른다", async () => {
+  it("다 풀면 더 낼 것이 없다", async () => {
     await study.startPlan(d1, ME, noon(DAY));
-    await solve(await open(chapter(1), noon(DAY)), noon(DAY));
-    const second = { kind: "mix", round: 2, count: 4 } as const;
-    await expect(open(second, noon(DAY))).rejects.toMatchObject({ status: 404 });
-    expect((await at(DAY)).plan!.round).toBe(1);
-    await solve(await open(chapter(2), noon("2026-12-19")), noon("2026-12-19"));
-    const [s] = await Promise.all([open(second, noon("2026-12-19")), open(second, noon("2026-12-19"))]);
-    expect((await at("2026-12-19")).plan!.round).toBe(2);
-    // 앞 사흘 안에 푼 것은 뒤로 간다
-    expect(s.ids.toSorted()).toEqual(IDS.slice(0, 4));
-    await solve(s, noon("2026-12-19"), { picked: 0 });
-    expect((await at("2026-12-19")).chapters.map((c) => c.left)).toEqual([0, 2, 0]);
-    await solve(await open(second, noon("2026-12-19")), noon("2026-12-19"));
-  });
-
-  it("2회독은 못 맞힌 문제부터 낸다", async () => {
-    await study.startPlan(d1, ME, noon(DAY));
-    await solve(await open(chapter(1), noon(DAY)), noon(DAY));
-    await solve(await open(chapter(2), noon(DAY)), noon(DAY), { picked: 0 });
-    // 복습할 날과 상관없이 못 맞힌 것이 앞이다
-    await d1.prepare("update study_states set due = null").run();
-    expect((await open({ kind: "mix", round: 2, count: 2 }, noon("2026-12-25"))).ids.toSorted()).toEqual(IDS.slice(4));
+    for (const no of [1, 2]) await solve(await open(chapter(no), noon(DAY)), noon(DAY));
+    expect((await at(DAY)).chapters.map((c) => c.left)).toEqual([0, 0, 0]);
+    expect(agenda(await at(DAY))!.more).toBeNull();
+    await expect(open(chapter(1), noon("2026-12-19"))).rejects.toMatchObject({ status: 404 });
   });
 
   it("다시 시작한 계획에 적어 둔 수가 그 단원에 나온다. 처음 시작한 계획은 0이다", async () => {
@@ -285,7 +257,7 @@ describe("기록", () => {
     expect((await at(DAY)).chapters.map((c) => c.before)).toEqual([2, 0, 0]);
   });
 
-  it("'다시 볼 문제'는 이번 회독에 푼 것만 하루 20개까지. 안 푼 것은 몫의 맨 앞에 나온다", async () => {
+  it("'다시 볼 문제'는 계획에서 센 것만 하루 20개까지. 안 푼 것은 몫의 맨 앞에 나온다", async () => {
     await one(IDS[3], noon("2026-12-15"), { picked: 0 });
     await study.startPlan(d1, ME, noon(DAY));
     expect((await at(DAY)).plan!.review).toBe(0);

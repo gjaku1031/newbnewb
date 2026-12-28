@@ -1,31 +1,7 @@
-import { EVE } from "./lastday";
-import type { Mock, MockPart, Overview } from "./types";
+import type { Mock, MockPart } from "./types";
 import { DONT_KNOW } from "./types";
 
-/** 최종 복습(1/14~16)의 계산. 두 회독을 끝냈거나 1월 14일이 되면 시작한다. 규칙은 docs/STUDY_PLAN.md '마지막 주' */
-
-/** 모의고사를 보는 날. 더하면 2회, 3회가 된다 */
-export const MOCK_DAYS = ["2027-01-14"];
-export const WEEK_ENDS = EVE;
-
-export interface MockStep {
-  no: number;
-  period: number;
-  date: string;
-}
-
-const periodsOf = ({ subjects }: Pick<Overview, "subjects">) => [...new Set(subjects.map((s) => s.period))].sort();
-/** 아직 채점하지 않은 첫 교시. 다 했으면 undefined */
-export const periodLeft = (o: Pick<Overview, "subjects" | "mocks">, no: number) => periodsOf(o).find((p) => !o.mocks.some((m) => m.no === no && m.period === p && m.finished));
-
-/** 다음에 볼 모의고사. 밀린 것부터이고, 하루에 다 못 한 교시는 다음 날 맨 앞에 온다. 모두 봤으면 null */
-export function nextMock(o: Pick<Overview, "subjects" | "mocks">): MockStep | null {
-  for (const [i, date] of MOCK_DAYS.entries()) {
-    const period = periodLeft(o, i + 1);
-    if (period) return { no: i + 1, period, date };
-  }
-  return null;
-}
+/** 모의고사의 계산. 날을 정해 두지 않고 마지막 주에 보고 싶을 때 본다. 규칙은 docs/STUDY_PLAN.md '마지막 주' */
 
 /** 문제 수와 같은 분. 1교시 50문항 50분, 2·3교시 75문항 75분 */
 export const limitOf = (part: Pick<MockPart, "ids">) => part.ids.length * 60_000;

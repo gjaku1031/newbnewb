@@ -30,7 +30,6 @@ export const api = {
   startPlan: () => post("study/plan", {}),
   cancelPlan: () => post("study/plan/cancel", {}),
   finishStep: (step: { subject: number; chapter: number; kind: "note" | "quiz" }) => post("study/plan/steps", step),
-  marathonAgain: () => post("study/marathon/again", {}),
   mock: (no: number) => get<Mock>(`study/mocks/${no}`),
   startMock: (no: number, period: number) => post<Mock>("study/mocks", { no, period }),
   savePicks: (no: number, period: number, picks: Picks) => post("study/mocks/picks", { no, period, picks }),

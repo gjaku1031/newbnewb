@@ -3,12 +3,11 @@ import { ROLES } from "@/lib/role";
 import { examOfQuestion, examOfSubject, whoseOf } from "@/modules/study/exams";
 import { ADD_MAX, DONT_KNOW } from "@/modules/study/types";
 import { LINE_ID } from "@/modules/study/lastday";
-import { ROUNDS } from "@/modules/study/plan";
 import type { Ctx, SessionUser } from "../context";
 import { HttpError, json, readJson } from "../http";
 import { QuestionId } from "./ids";
 import { loadLastDay, setLearned } from "./lastday";
-import { finishMock, loadMock, marathonAgain, savePicks, startMock } from "./lastWeek";
+import { finishMock, loadMock, savePicks, startMock } from "./lastWeek";
 import { deleteExam, NewExam, NewNote, NewQuestions, OldExam, saveExam, saveNote, saveQuestions } from "./packs";
 import { deleteBook, NewBook, NewPart, OldBook, Place, readPart, saveBook, savePart, savePlace, shelf } from "./shelf";
 import { addAddition, cancelPlan, editAddition, favorites, finishStep, loadNote, loadQuestions, loadSession, overview, saveAnswer, saveMemo, setFavorite, setReported, startPlan, startSession } from "./service";
@@ -37,7 +36,6 @@ const Start = z.discriminatedUnion("from", [
     step: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("review") }),
       z.object({ kind: z.literal("chapter"), subject: Subject, chapter: Chapter }),
-      z.object({ kind: z.literal("mix"), round: z.number().int().min(2).max(ROUNDS), count: z.number().int().min(1).max(50) }),
     ]),
   }),
   z.object({ from: z.literal("ids"), ids: z.array(QuestionId).min(1).max(MAX_QUESTIONS) }),
@@ -87,7 +85,7 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
     return json(await editFiles(c, path, () => body(2_000_000)));
   }
   // 계획, 모의고사, 마라톤, 시험 전날 화면은 사회복지사 1급에만 있다
-  if (exam && /^(plan|mocks|marathon|lastday)(\/|$)/.test(path)) throw new HttpError(404, "이 시험에는 없는 기능이에요");
+  if (exam && /^(plan|mocks|lastday)(\/|$)/.test(path)) throw new HttpError(404, "이 시험에는 없는 기능이에요");
 
   switch (`${c.request.method} ${path}`) {
     case "GET overview":
@@ -122,8 +120,6 @@ export async function studyApi(c: Ctx, path: string, user: SessionUser): Promise
       return json(await cancelPlan(db, who));
     case "POST plan/steps":
       return json(await finishStep(db, who, Step.parse(await body())));
-    case "POST marathon/again":
-      return json(await marathonAgain(db, who));
     case "POST mocks":
       return json(await startMock(db, who, MockKey.parse(await body())));
     case "POST mocks/picks":

@@ -20,7 +20,7 @@ export function guess(hash: string): Trail {
   if (/^book-/.test(hash) || hash === "upload") return [HOME, "notes", "books", hash];
   if (/^(solve|result)-/.test(hash) || /^mock-[1-3](-[1-3])?$/.test(hash)) return [HOME, hash];
   if (/^wrong-[1-3]$/.test(hash)) return [HOME, hash.replace("wrong", "mock"), hash];
-  return (TABS.includes(hash) || ["last", "plan", "marathon"].includes(hash)) && hash !== HOME ? [HOME, hash] : [HOME];
+  return (TABS.includes(hash) || ["last", "plan"].includes(hash)) && hash !== HOME ? [HOME, hash] : [HOME];
 }
 
 /** 지금 길에서 to로 갈 때의 새 길 */

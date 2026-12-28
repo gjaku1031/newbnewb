@@ -10,7 +10,6 @@ import { MAIN_EXAM } from "./exams";
 import { BookView, Books } from "./screens/Books";
 import { Home } from "./screens/Home";
 import { LastDayView } from "./screens/LastDay";
-import { MarathonView } from "./screens/Marathon";
 import { MockPeriod, MockView, MockWrong } from "./screens/Mock";
 import { NoteList, NoteView } from "./screens/Notes";
 import { Pick } from "./screens/Pick";
@@ -249,9 +248,6 @@ function Screens({ who, exam, switchExam }: { who: Role; exam: number; switchExa
     // 시험처럼 푸는 동안과 해설을 볼 때는 아래 메뉴가 없다
     tab = mock[3] || mock[1] === "wrong" ? null : "home";
     body = mock[1] === "wrong" ? <MockWrong no={no} /> : mock[3] ? <MockPeriod no={no} period={Number(mock[3])} /> : <MockView no={no} />;
-  } else if (hash === "marathon" && !exam) {
-    tab = "home";
-    body = <MarathonView />;
   } else if (hash === "plan" && !exam) {
     tab = "home";
     body = <PlanView />;

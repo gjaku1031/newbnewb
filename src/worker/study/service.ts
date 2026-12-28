@@ -16,12 +16,10 @@ const NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
 /** 이 기록이 속한 시험의 과목 번호 (처음과 끝) */
 const subjectsOf = (who: string) => [examOfWhose(who) * SPAN, examOfWhose(who) * SPAN + SPAN - 1] as const;
-/** 회독 계획은 사회복지사 1급에만 있다 */
-const MAIN = `q.subject < ${SPAN}`;
 
 /* ───────── 한눈에 보기 ───────── */
 
-/** 회독 계획이 도는 동안 하루에 내는 '다시 볼 문제'. 나머지는 다음 회독이 다시 보여 준다 */
+/** 회독 계획이 도는 동안 하루에 내는 '다시 볼 문제'. 나머지는 마지막 주의 마라톤이 다시 보여 준다 */
 const REVIEWS_A_DAY = 20;
 
 /** 한국 날짜의 0시를 DB의 시각(UTC)으로 */
@@ -29,7 +27,7 @@ const startOfDay = (date: string) => new Date(Date.parse(date) - 9 * 3_600_000).
 
 /**
  * 오늘 더 낼 '다시 볼 문제' 수 (?1 사람, ?2 오늘, ?3 오늘 0시. study_plans를 p로 읽는 조회 안에서).
- * 이번 회독에서 아직 안 푼 문제는 오늘 몫의 맨 앞에 나오므로 여기서는 뺀다 — 하루에 두 번 나오지 않게.
+ * 아직 안 푼 문제는 오늘 몫의 맨 앞에 나오므로 여기서는 뺀다 — 하루에 두 번 나오지 않게.
  */
 const REVIEW_DUE = "s.who = ?1 and s.due <= ?2 and s.round >= p.round";
 const REVIEWS = `max(0, min(${REVIEWS_A_DAY} - (select coalesce(sum(json_array_length(results)), 0) from study_sessions where who = ?1 and created_at >= ?3 and step = 'review'),
@@ -42,7 +40,7 @@ type ChapterRow = Omit<Chapter, "total" | "wrong" | "hasNote" | "noteDone" | "qu
 
 export async function overview(db: D1Database, who: string, now = new Date()): Promise<Overview> {
   const today = koreaDate(now);
-  const [subjects, chapters, mine, current, plans, extra, mocks, hard] = await db.batch([
+  const [subjects, chapters, mine, current, plans, extra, mocks, marathon] = await db.batch([
     db.prepare("select id, period, title from study_subjects where id between ? and ? order by id").bind(...subjectsOf(who)),
     db
       .prepare(
@@ -74,7 +72,6 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
     db.prepare("select (select json_group_array(json_object('no', no, 'title', title) order by no) from study_exams) exams, (select count(*) from study_books) books"),
     ...weekQueries(db, who),
   ]);
-  const { cells, ...marathon } = (hard.results as (Omit<Overview["hard"], "cells"> & { cells: string })[])[0];
   const { exams, books } = (extra.results as { exams: string; books: number }[])[0];
   return {
     today,
@@ -86,7 +83,7 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
     due: (mine.results as { due: number }[])[0].due,
     current: (current.results as unknown as Overview["current"][])[0] ?? null,
     mocks: (mocks.results as (Omit<Overview["mocks"][number], "finished"> & { finished: number })[]).map((m) => ({ ...m, finished: !!m.finished })),
-    hard: { ...marathon, cells: JSON.parse(cells) },
+    marathon: (marathon.results as unknown as Overview["marathon"][])[0],
   };
 }
 
@@ -107,22 +104,9 @@ function planQuery(db: D1Database, who: string, step: PlanRequest, now: Date) {
   const today = koreaDate(now);
   const from = `${PICK.replace("s.who = ?", "s.who = ?1")} join study_plans p on p.who = ?1`;
   if (step.kind === "review") return db.prepare(`${from} where ${REVIEW_DUE} order by s.due, random() limit (select ${REVIEWS} from study_plans p where who = ?1)`).bind(who, today, startOfDay(today));
-  const left = "coalesce(s.round, 0) < p.round";
-  const due = "coalesce(s.due <= ?2, 0) desc";
-  if (step.kind === "chapter") return db.prepare(`${from} where ${left} and q.subject = ?3 and q.chapter = ?4 order by ${due}, q.freq desc, random()`).bind(who, today, step.subject, step.chapter);
-  // 오늘 푼 것은 맨 뒤로, 앞 사흘 안에 푼 것도 뒤로. 마지막 회독이라 못 맞힌 문제와 자주 나온 유형이 앞
-  return db.prepare(`${from} where ${left} and ${MAIN} and p.round = ?3 order by coalesce(s.round_on = ?2, 0), coalesce(s.round_on >= ?4, 0), ${due}, coalesce(s.last_ok, 0), q.freq >= 3 desc, random() limit ?5`).bind(who, today, step.round, koreaDate(now, -2), step.count);
+  // 다시 볼 날이 된 것이 앞, 그다음은 자주 나온 유형
+  return db.prepare(`${from} where coalesce(s.round, 0) < p.round and q.subject = ?3 and q.chapter = ?4 order by coalesce(s.due <= ?2, 0) desc, q.freq desc, random()`).bind(who, today, step.subject, step.chapter);
 }
-
-/** 앞 회독을 다 풀었으면 다음 회독으로. 두 기기에서 함께 눌러도 한 번만 오른다 */
-const nextRound = (db: D1Database, who: string, round: number) =>
-  db
-    .prepare(
-      `update study_plans set round = ?2 where who = ?1 and round = ?2 - 1
-       and not exists (select 1 from study_questions q left join study_states s on s.who = ?1 and s.question_id = q.id where ${MAIN} and coalesce(s.round, 0) < ?2 - 1)`,
-    )
-    .bind(who, round)
-    .run();
 
 function pickQuery(db: D1Database, who: string, req: Exclude<StartRequest, { from: "marathon" }>, now: Date) {
   if (req.from === "plan") return planQuery(db, who, req.step, now);
@@ -151,8 +135,7 @@ function inScope(who: string, scope: Scope, freq: Freq): [string[], number[]] {
 
 export async function startSession(db: D1Database, who: string, req: StartRequest, now = new Date()): Promise<Session> {
   const step = req.from === "plan" ? req.step : null;
-  if (step?.kind === "mix" && step.round > 1) await nextRound(db, who, step.round);
-  const { results } = await (req.from === "marathon" ? await marathonQuery(db, who) : pickQuery(db, who, req, now)).all<Picked>();
+  const { results } = await (req.from === "marathon" ? marathonQuery(db, who, now) : pickQuery(db, who, req, now)).all<Picked>();
   if (results.length === 0) throw new HttpError(404, "조건에 맞는 문제가 없어요");
   const orders = results.map((q) => shuffle(q.size, q.answer, q.last ?? q.answer));
   const session: Session = { id: crypto.randomUUID(), ids: results.map((q) => q.id), orders, results: [], step: req.from === "marathon" ? "marathon" : (step?.kind ?? null) };

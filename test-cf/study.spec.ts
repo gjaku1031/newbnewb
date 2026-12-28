@@ -355,33 +355,33 @@ test.describe("회독 계획", () => {
     await solveAll(page, 5);
     await page.getByRole("button", { name: /^다음: .*2장 문제 2개/ }).click();
     await solveAll(page, 2);
-    await page.getByRole("button", { name: "조금 더 하기" }).click();
-    // 1회독을 다 풀었으니 2회독이 열린다
-    await expect(page.getByText(/^1 \/ \d$/)).toBeVisible();
-    await page.goBack();
-    await expect(page.getByText("오늘 계획, 2회독")).toBeVisible();
+    await expect(page.getByText("모든 문제를 풀었어요. 이제 무한 마라톤이에요.")).toBeVisible();
+    await page.getByRole("button", { name: "홈으로" }).click();
+    await expect(page.getByText("7문제 중 7")).toHaveCount(0);
+    await expect(page.getByText("무한 마라톤", { exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 });
 
-test.describe("최종 복습", () => {
+test.describe("마지막 주", () => {
   test.use(phone);
 
-  test("모의고사를 풀고 채점하고 틀린 문제의 해설을 본다. 나갔다 와도 인터넷이 끊겨도 고른 답이 남는다. 이어서 마라톤을 칸이 다 찰 때까지 푼다", async ({ page, context }) => {
+  test("모의고사를 풀고 채점하고 틀린 문제의 해설을 본다. 나갔다 와도 인터넷이 끊겨도 고른 답이 남는다. 마라톤은 끝없이 이어진다", async ({ page, context }) => {
     test.setTimeout(300_000);
     const errors: string[] = [];
-    // 2회독이 다 남은 채로 1월 14일이 되어도 모의고사가 열린다
-    server.sql(`insert into study_plans (who, started_on, round) values ('study', '2026-12-26', 2);
-      insert into study_states (who, question_id, tries, last_ok, round, answer_at) select 'study', id, 1, 1, 1, 0 from study_questions`);
+    // 안 푼 문제가 남은 채로 1월 10일이 되어도 마라톤이 열린다
+    server.sql(`insert into study_plans (who, started_on) values ('study', '2026-12-29');
+      insert into study_states (who, question_id, tries, last_ok, round, answer_at) select 'study', id, 1, 1, 1, 0 from study_questions where chapter = 1`);
     await page.route("**/api/study/overview", async (r) => {
       const response = await r.fetch();
-      await r.fulfill({ response, json: { ...(await response.json()), today: "2027-01-14" } });
+      await r.fulfill({ response, json: { ...(await response.json()), today: "2027-01-10" } });
     });
     await open(page, errors);
-    await expect(page.getByRole("heading", { name: "모의고사 1회 1교시" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "틀리는 문제가 없어요" })).toBeVisible();
     await expect(page.getByRole("region", { name: "오늘 계획" })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/공부-마지막주-홈.png` });
-    await page.getByRole("button", { name: "시작하기" }).first().click();
+    await page.getByRole("button", { name: /^모의고사 보기/ }).click();
+    await page.getByRole("button", { name: "1교시 보기" }).click();
     await expect(page.getByRole("heading", { name: "7문제, 7분" })).toBeVisible();
     await page.getByRole("button", { name: "시작하기" }).click();
 
@@ -427,32 +427,29 @@ test.describe("최종 복습", () => {
     await page.getByRole("button", { name: "홈으로" }).click();
 
     // 모의고사에서 틀린 두 문제가 마라톤에 들어와 있다
-    await expect(page.getByRole("heading", { name: "모의고사를 모두 봤어요" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "2문제 중 0문제 완료" })).toBeVisible();
-    await page.getByRole("button", { name: "칸 보기" }).click();
-    await page.getByRole("button", { name: "시작하기" }).click();
-    const lap = async (go: string) => {
+    await expect(page.getByRole("heading", { name: "아직 틀리는 문제 2개" })).toBeVisible();
+    const rest = () => server.sql("update study_states set answered_at = '2026-01-01T00:00:00.000Z'");
+    rest();
+    await page.getByRole("button", { name: "시작하기" }).first().click();
+    const lap = async (left: number) => {
       for (let i = 1; i <= 7; i++) {
         await expect(page.getByText(`${i} / 7`)).toBeVisible();
         await page.getByRole("button", { name: /정답 다/ }).click();
         await page.getByRole("button", { name: "정답 확인" }).click();
         await page.getByRole("button", { name: i === 7 ? "결과 보기" : "다음 문제" }).click();
       }
-      await expect(page.getByText(go)).toBeVisible();
+      await expect(page.getByText(`아직 틀리는 문제 ${left}개`)).toBeVisible();
+      rest();
     };
-    const rest = () => server.sql("update study_states set answered_at = '2026-01-01T00:00:00.000Z'");
-    rest();
-    await lap("2칸 중 0칸 완료");
-    rest();
-    await page.getByRole("button", { name: "이어서 10문제" }).click();
-    await lap("모두 완료했어요.");
-    await page.getByRole("button", { name: "칸 보기" }).click();
-    await expect(page.getByText("어려웠던 2문제를 모두 완료했어요.")).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/공부-마라톤-끝.png` });
-    await page.getByRole("button", { name: "한 바퀴 더" }).click();
-    await expect(page.getByText(/어려웠던 2문제 중 0문제를 완료했어요/)).toBeVisible();
-    await page.getByRole("button", { name: "뒤로" }).click();
-    await expect(page.getByRole("heading", { name: "2문제 중 0문제 완료" })).toBeVisible();
+    await lap(2);
+    await page.getByRole("button", { name: "계속 풀기" }).click();
+    await lap(0);
+    await page.screenshot({ path: `${SHOTS}/공부-마라톤.png` });
+    // 다 맞혀도 이어진다
+    await page.getByRole("button", { name: "계속 풀기" }).click();
+    await expect(page.getByText("1 / 7")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "틀리는 문제가 없어요" })).toBeVisible();
     expect(errors).toEqual([]);
   });
 

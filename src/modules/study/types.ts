@@ -24,9 +24,9 @@ export interface Chapter {
   seen: number;
   right: number;
   hasNote: boolean;
-  /** 회독 계획: 이번 회독에서 아직 안 푼 문제 수 (계획이 없으면 0) */
+  /** 회독 계획에서 아직 안 푼 문제 수 (계획이 없으면 0) */
   left: number;
-  /** 계획을 시작할 때 이미 푼 것으로 친 문제 수. 1회독의 몫에서 뺀다 */
+  /** 계획을 시작할 때 이미 푼 것으로 친 문제 수. 날마다의 몫에서 뺀다 */
   before: number;
   /** 회독 계획에서 노트를 다 읽었는지, OX 퀴즈를 끝까지 했는지 */
   noteDone: boolean;
@@ -36,7 +36,7 @@ export interface Chapter {
 export interface Plan {
   /** 시작한 날 (한국 날짜) */
   startedOn: string;
-  /** 지금 회독 (1~2) */
+  /** 지금 회독 */
   round: number;
   /** 오늘 센 문제 수. 회독마다 한 문제를 한 번만 센다 */
   doneToday: number;
@@ -45,7 +45,7 @@ export interface Plan {
 }
 
 /** 계획에서 문제를 푸는 걸음 */
-export type PlanRequest = { kind: "review" } | { kind: "chapter"; subject: number; chapter: number } | { kind: "mix"; round: number; count: number };
+export type PlanRequest = { kind: "review" } | { kind: "chapter"; subject: number; chapter: number };
 /** 계획에서 다음에 할 것 */
 export type PlanStep = PlanRequest | { kind: "note"; subject: number; chapter: number } | { kind: "quiz"; subject: number; chapter: number };
 
@@ -70,17 +70,8 @@ export interface Overview {
   current: { id: string; pos: number; size: number } | null;
   /** 시작한 모의고사 교시들. finished면 correct가 맞힌 수 */
   mocks: { no: number; period: number; size: number; finished: boolean; correct: number | null }[];
-  hard: Hard;
-}
-
-/** 어려운 문제 마라톤. 칸의 값은 사이를 두고 맞힌 횟수 (0 아직, 1 한 번 맞힘, 2 완료) */
-export interface Hard {
-  /** 한 번이라도 틀리거나 모르거나 헷갈린 문제 수와 그중 완료한 수 */
-  all: number;
-  done: number;
-  /** 지금 판의 번호 (아직 없으면 0)와 칸들 */
-  board: number;
-  cells: number[];
+  /** 풀어 본 문제 수와, 그중 아직 틀린 문제 (틀리거나 모르거나 헷갈린 뒤로 사이를 두고 두 번 맞히지 못한 것) */
+  marathon: { wrong: number; tried: number };
 }
 
 /** 모의고사에서 고른 답: 몇 번째 문제(0부터) → 선택지의 원래 번호. 보낼 때 null이면 고른 것을 지운다 */
@@ -171,7 +162,7 @@ export interface Session {
   orders: number[][];
   results: SessionResult[];
   /** 계획에서 연 묶음 */
-  step?: "review" | "chapter" | "mix" | "marathon" | null;
+  step?: "review" | "chapter" | "marathon" | null;
 }
 
 export type Scope = { kind: "all" } | { kind: "subject"; subject: number } | { kind: "chapter"; subject: number; chapter: number };

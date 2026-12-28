@@ -4,7 +4,7 @@ import { HttpError } from "../http";
 import { koreaDate, nextReview, shuffle } from "./review";
 import { nextStreak } from "./streak";
 
-/** 마지막 주: 모의고사와 어려운 문제 마라톤. 규칙은 docs/STUDY_PLAN.md '마지막 주' */
+/** 마지막 주의 무한 마라톤과, 따로 보는 모의고사. 규칙은 docs/STUDY_PLAN.md '마지막 주' */
 
 /* ───────── 모의고사 ───────── */
 
@@ -148,62 +148,36 @@ export async function finishMock(db: D1Database, who: string, { no, period, pick
   return loadMock(db, who, no, now);
 }
 
-/* ───────── 어려운 문제 마라톤 ───────── */
+/* ───────── 무한 마라톤 ───────── */
 
-/** 한 판의 칸 수와 한 번에 내는 문제 수 */
-const BOARD = 100;
-const LAP = 10;
-/** 지금 판의 번호 (?1 사람) */
-const NOW_BOARD = "(select max(board) from study_states where who = ?1)";
+/** 한 번에 내는 문제 수와 그중 틀린 문제 */
+const LAP = 20;
+const WRONG = 14;
+/** 이 안에 푼 문제는 묶음의 뒤쪽에 둔다 */
+const JUST_NOW_MS = 10 * 60_000;
+/** 틀리거나 모르거나 헷갈린 뒤로 사이를 두고 두 번 맞히지 못한 문제. 두 번 맞히면 맞힌 문제로 옮겨 가 드물게 나온다 */
+const STILL_WRONG = "coalesce(streak, case when last_ok = 0 then 0 else 2 end) < 2";
 
 /**
- * 하던 판을 다 칠했으면 다음 판을 만든다. 아직 못 끝낸 문제를 자주 나온 유형부터 담고, 자리가 남으면 이미 완료한 것도 담는다.
- * 판의 문제는 끝날 때까지 바뀌지 않는다. 새로 틀린 문제는 다음 판에 들어간다.
+ * 다음 스무 문제: 틀린 문제 열넷에 맞힌 문제 여섯을 섞는다. 한쪽이 모자라면 다른 쪽으로 채우므로 끝이 없다.
+ * 양쪽 모두 오래전에 푼 것부터라 푼 문제는 줄의 맨 뒤로 간다. 방금 푼 것이 섞여도 뒤쪽에 놓인다.
  */
-const nextBoard = (db: D1Database, who: string) =>
+export const marathonQuery = (db: D1Database, who: string, now: Date) =>
   db
     .prepare(
-      `update study_states set board = coalesce(${NOW_BOARD}, 0) + 1 where who = ?1
-       and not exists (select 1 from study_states where who = ?1 and board = ${NOW_BOARD} and streak < 2)
-       and exists (select 1 from study_states where who = ?1 and streak < 2)
-       and question_id in (select s.question_id from study_states s join study_questions q on q.id = s.question_id
-         where s.who = ?1 and s.streak is not null and (s.streak < 2 or s.board is null) order by s.streak < 2 desc, q.freq desc, s.question_id limit ${BOARD})`,
+      `with mine as (
+         select question_id, answer_at, answered_at, wrong, row_number() over (partition by wrong order by answered_at, random()) nth
+         from (select *, ${STILL_WRONG} wrong from study_states where who = ?1 and tries > 0)),
+       lap as (select * from mine order by nth <= case when wrong then ${WRONG} else ${LAP - WRONG} end desc, wrong desc, nth limit ${LAP}),
+       recent as (select *, answered_at >= ?2 fresh from lap)
+       select q.id, json_array_length(q.choices) size, q.answer, r.answer_at last
+       from recent r join study_questions q on q.id = r.question_id
+       order by coalesce(r.fresh, 0), case when r.fresh then r.answered_at end, random()`,
     )
-    .bind(who)
-    .run();
-
-/**
- * 다음 열 문제: 지금 판에서 못 끝낸 것을 오래전에 푼 것부터. 열 개가 안 되면 사이를 두려고 판의 완료한 칸, 그다음 다른 푼 문제로 채운다.
- * 틀린 문제는 방금 푼 것이 되어 저절로 줄의 맨 뒤로 간다.
- */
-export async function marathonQuery(db: D1Database, who: string) {
-  await nextBoard(db, who);
-  return db
-    .prepare(
-      `select id, size, answer, last from (
-         select q.id, json_array_length(q.choices) size, q.answer, s.answer_at last, s.answered_at
-         from study_states s join study_questions q on q.id = s.question_id
-         where s.who = ?1 and s.tries > 0 and exists (select 1 from study_states where who = ?1 and streak < 2)
-         order by s.board is ${NOW_BOARD} and s.streak < 2 desc, s.board is ${NOW_BOARD} desc, s.answered_at, random() limit ${LAP})
-       order by answered_at, random()`,
-    )
-    .bind(who);
-}
-
-/** 모두 완료한 뒤 한 바퀴 더: 모든 칸을 '한 번 맞힘'으로 */
-export async function marathonAgain(db: D1Database, who: string) {
-  const { meta } = await db.prepare("update study_states set streak = 1, board = null where who = ?1 and streak is not null and not exists (select 1 from study_states where who = ?1 and streak < 2)").bind(who).run();
-  if (!meta.changes) throw new HttpError(409, "아직 완료하지 않은 칸이 있어요");
-}
+    .bind(who, new Date(now.getTime() - JUST_NOW_MS).toISOString());
 
 /** 한눈에 보기에 함께 읽는 것 */
 export const weekQueries = (db: D1Database, who: string) => [
   db.prepare("select no, period, json_array_length(ids) size, correct, finished_at is not null finished from study_mocks where who = ? order by no, period").bind(who),
-  db
-    .prepare(
-      `select count(*) "all", coalesce(sum(s.streak = 2), 0) done, coalesce(${NOW_BOARD}, 0) board,
-         json_group_array(s.streak order by q.freq desc, q.id) filter (where s.board = ${NOW_BOARD}) cells
-       from study_states s join study_questions q on q.id = s.question_id where s.who = ?1 and s.streak is not null`,
-    )
-    .bind(who),
+  db.prepare(`select coalesce(sum(${STILL_WRONG}), 0) wrong, count(*) tried from study_states where who = ? and tries > 0`).bind(who),
 ];
