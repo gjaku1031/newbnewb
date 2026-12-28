@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "./browser";
 import type { Role } from "@/lib/role";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";

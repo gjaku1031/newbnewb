@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { devices, expect, test, type Page } from "@playwright/test";
-import { settled } from "./layers";
+import type { Overview } from "@/modules/study/types";
+import { alter, devices, expect, test, type Page } from "./browser";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 
@@ -110,10 +110,8 @@ for (const [name, device] of [["폰", phone], ["iPad", pad]] as const) {
           await page.keyboard.press("Escape");
           await expect(page.getByRole("dialog")).toHaveCount(0);
           // 뒤로 가기는 발췌만 닫고, 풀던 문제는 그대로다
-          await settled(page, false);
           await page.getByRole("button", { name: "각주 1, 과일의 색 발췌 보기" }).first().click();
           await expect(page.getByRole("dialog")).toBeVisible();
-          await settled(page, true);
           await page.goBack();
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await expect(page.getByText(`${i} / 5`)).toBeVisible();
@@ -286,11 +284,7 @@ test.describe("회독 계획", () => {
 
   /** 쉬는 날은 몫이 많으므로, 언제 돌려도 평일(1월 5일 화요일)에 보는 것으로 한다 */
   const onTuesday = (page: Page, startedOn: string) =>
-    page.route("**/api/study/overview", async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      await route.fulfill({ response, json: { ...body, today: "2027-01-05", plan: body.plan && { ...body.plan, startedOn } } });
-    });
+    alter<Overview>(page, "**/api/study/overview", (body) => ({ ...body, today: "2027-01-05", plan: body.plan && { ...body.plan, startedOn } }));
 
   /** 문제 n개를 모두 맞힌다 */
   const solveAll = async (page: Page, n: number) => {
@@ -372,10 +366,7 @@ test.describe("마지막 주", () => {
     // 안 푼 문제가 남은 채로 1월 10일이 되어도 마라톤이 열린다
     server.sql(`insert into study_plans (who, started_on) values ('study', '2026-12-29');
       insert into study_states (who, question_id, tries, last_ok, round, answer_at) select 'study', id, 1, 1, 1, 0 from study_questions where chapter = 1`);
-    await page.route("**/api/study/overview", async (r) => {
-      const response = await r.fetch();
-      await r.fulfill({ response, json: { ...(await response.json()), today: "2027-01-10" } });
-    });
+    await alter<Overview>(page, "**/api/study/overview", (body) => ({ ...body, today: "2027-01-10" }));
     await open(page, errors);
     await expect(page.getByRole("heading", { name: "틀리는 문제가 없어요" })).toBeVisible();
     await expect(page.getByRole("region", { name: "오늘 계획" })).toBeVisible();

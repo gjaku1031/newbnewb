@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "./browser";
 import { strFromU8, unzipSync } from "fflate";
 import type { WorkLogDay } from "@/lib/workLog";
 import { addVirtualAuthenticator } from "./passkey";

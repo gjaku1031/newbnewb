@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./browser";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 

@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./browser";
 import { addVirtualAuthenticator } from "./passkey";
 import { fakeClaude, MEMO_ANSWER } from "./fake";
 import { startServer, type Server } from "./server";

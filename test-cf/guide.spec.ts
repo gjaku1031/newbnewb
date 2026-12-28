@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./browser";
 import { readGuide } from "@/lib/guide";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { fakeChat } from "./fake/chatd";

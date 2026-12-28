@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { devices, expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Page } from "./browser";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 

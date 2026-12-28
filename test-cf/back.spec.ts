@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { alter, expect, test as base, type Page } from "./browser";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
 
@@ -9,10 +9,7 @@ const test = base.extend<{ app: Page }>({
   app: async ({ page }, run) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route("**/api/workspace", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, ...(response.ok() ? { json: { ...(await response.json()), now: "2026-10-30T09:41" } } : {}) });
-    });
+    await alter(page, "**/api/workspace", (body) => ({ ...body, now: "2026-10-30T09:41" }));
     await addVirtualAuthenticator(page);
     await page.goto(`${server.origin}/?invite=${server.invite()}`);
     await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();

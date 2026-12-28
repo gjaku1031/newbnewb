@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { alter, expect, test } from "./browser";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { addVirtualAuthenticator } from "./passkey";
 import { startServer, type Server } from "./server";
@@ -28,12 +28,9 @@ test("표를 그리고 줄에 주석을 단다", async ({ page }) => {
   await page.goto(`${server.origin}/?invite=${server.invite()}`);
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
   await expect(page.getByRole("link", { name: "설정" }).first()).toBeVisible();
-  await page.route("**/api/workspace", async (route) => {
-    const res = await route.fetch();
-    if (!res.ok()) return route.fulfill({ response: res });
-    const json = (await res.json()) as WorkspaceSnapshot;
+  await alter<WorkspaceSnapshot>(page, "**/api/workspace", (json) => {
     json.wiki.pages.find((p) => p.slug === "weekly-report")!.body = BODY;
-    await route.fulfill({ response: res, json });
+    return json;
   });
   await page.goto(`${server.origin}/wiki/weekly-report`);
 
@@ -69,12 +66,9 @@ test("홈: 별을 누른 글과 확인할 글이 모이고, 상자와 이어지�
   await page.goto(`${server.origin}/?invite=${server.invite()}`);
   await page.getByRole("button", { name: "이 기기에 Passkey 만들기" }).click();
   await expect(page.getByRole("link", { name: "설정" }).first()).toBeVisible();
-  await page.route("**/api/workspace", async (route) => {
-    const res = await route.fetch();
-    if (!res.ok()) return route.fulfill({ response: res });
-    const json = (await res.json()) as WorkspaceSnapshot;
+  await alter<WorkspaceSnapshot>(page, "**/api/workspace", (json) => {
     json.wiki.pages.find((p) => p.slug === "weekly-report")!.body = "## 1단계. 신청\n\n1. 신청서를 쓴다\n   - 두 장\n2. 제출한다\n\n> 🚨 마감을 넘기지 않는다\n\n3. 사본을 받는다\n\n> ⚠️ 원본과 헷갈리지 않는다\n\n## 확인할 것\n\n- **충돌**: 마감이 서로 다름\n- 누구에게 내나?";
-    await route.fulfill({ response: res, json });
+    return json;
   });
   await page.goto(`${server.origin}/wiki/weekly-report`);
   const body = page.locator(".prose-wiki");

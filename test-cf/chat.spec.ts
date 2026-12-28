@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { devices, expect, test, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "./browser";
 import type { Role } from "@/lib/role";
 import { addVirtualAuthenticator } from "./passkey";
 import { seedBooks } from "./fake/books";

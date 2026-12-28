@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "./browser";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
-import { settled } from "./layers";
 import { addVirtualAuthenticator } from "./passkey";
 import { bomb, cp949, docx, endless, hwp, hwpParagraphs, hwpx, pptx, xlsx } from "./files";
 import { startServer, type Server } from "./server";
@@ -57,7 +56,6 @@ test("형식마다 글자를 뽑아 저장하고, 새로고침 뒤에도 보이�
   await page.screenshot({ path: `${SHOTS}/14-문서-저장-뒤.png` });
   await dialog(page).getByRole("button", { name: "닫기" }).last().click();
 
-  await settled(page, false);
   await page.reload();
   const saved = (await workspace(page)).wiki.sources;
   for (const [name, [, text]] of Object.entries(files)) {

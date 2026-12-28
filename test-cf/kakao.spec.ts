@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "./browser";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { addVirtualAuthenticator } from "./passkey";
 import { fakeClaude } from "./fake";

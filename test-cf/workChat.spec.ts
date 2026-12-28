@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { devices, expect, test, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type Locator, type Page } from "./browser";
 import type { WorkspaceSnapshot } from "@/lib/workspace";
 import { addVirtualAuthenticator } from "./passkey";
 import { fakeChat } from "./fake/chatd";
