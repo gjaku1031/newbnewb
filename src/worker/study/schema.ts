@@ -136,7 +136,7 @@ export const studyStates = sqliteTable(
     stage: integer("stage"),
     /** 다시 낼 날 (한국 날짜) */
     due: text("due"),
-    /** 마지막에 정답이 놓였던 자리. 다음에는 다른 자리에 둔다 */
+    /** 마지막에 정답이 놓였던 자리. 다음에는 다른 자리에 둔다. 푼 적이 있는데 비어 있으면 풀지 않고 빼 둔 문제 */
     answerAt: integer("answer_at"),
     favoriteAt: text("favorite_at"),
     reportedAt: text("reported_at"),

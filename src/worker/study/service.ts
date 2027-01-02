@@ -48,7 +48,7 @@ export async function overview(db: D1Database, who: string, now = new Date()): P
            count(q.id) t0, coalesce(sum(q.freq >= 3), 0) t3, coalesce(sum(q.freq >= 4), 0) t4,
            coalesce(sum(s.last_ok = 0), 0) w0, coalesce(sum(s.last_ok = 0 and q.freq >= 3), 0) w3, coalesce(sum(s.last_ok = 0 and q.freq >= 4), 0) w4,
            coalesce(sum(s.tries > 0), 0) seen, coalesce(sum(s.last_ok = 1), 0) "right",
-           coalesce(sum(q.id is not null and coalesce(s.round, 0) < p.round), 0) "left", coalesce(p.before ->> ('$."' || c.subject || '-' || c.no || '"'), 0) before, t.note_on noteOn, t.quiz_on quizOn,
+           coalesce(sum(q.id is not null and coalesce(s.round, 0) < p.round), 0) "left", coalesce(p.before ->> ('$."' || c.subject || '-' || c.no || '"'), 0) before, coalesce(sum(s.tries > 0 and s.answer_at is null), 0) skipped, t.note_on noteOn, t.quiz_on quizOn,
            exists (select 1 from study_notes n where n.subject = c.subject and n.chapter = c.no) note
          from study_chapters c
          left join study_questions q on q.subject = c.subject and q.chapter = c.no

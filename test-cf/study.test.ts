@@ -230,7 +230,7 @@ describe("한눈에 보기", () => {
     await solveOne("24-01-03");
     await solveOne("24-01-03", { picked: 0 });
     const { chapters, due } = await study.overview(d1, ME, later(1));
-    expect(chapters[0]).toEqual({ subject: 1, no: 1, title: "첫 장", total: [4, 3, 2], wrong: [2, 2, 1], seen: 2, right: 0, hasNote: false, left: 0, before: 0, noteDone: false, quizDone: false });
+    expect(chapters[0]).toEqual({ subject: 1, no: 1, title: "첫 장", total: [4, 3, 2], wrong: [2, 2, 1], seen: 2, right: 0, hasNote: false, left: 0, before: 0, skipped: 0, noteDone: false, quizDone: false });
     expect(due).toBe(2);
     const owner = await study.overview(d1, "owner", later(1));
     expect(owner.due).toBe(0);
@@ -338,7 +338,7 @@ describe("내가 더한 설명", () => {
 });
 
 describe("화면의 계산", () => {
-  const chapter = (no: number, seen: number, right: number, total = 20, subject = 1) => ({ subject, no, title: `${no}장`, total: [total, 0, 0] as [number, number, number], wrong: [0, 0, 0] as [number, number, number], seen, right, hasNote: false, left: 0, before: 0, noteDone: false, quizDone: false });
+  const chapter = (no: number, seen: number, right: number, total = 20, subject = 1) => ({ subject, no, title: `${no}장`, total: [total, 0, 0] as [number, number, number], wrong: [0, 0, 0] as [number, number, number], seen, right, hasNote: false, left: 0, before: 0, skipped: 0, noteDone: false, quizDone: false });
 
   it("책의 ①~⑤를 섞인 자리로 바꾸고, 선택지 풀이는 그 순서로 늘어놓는다", () => {
     const order = [4, 2, 0, 1, 3]; // 화면 1번 = 책 ⑤

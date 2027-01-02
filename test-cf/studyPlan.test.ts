@@ -19,7 +19,7 @@ describe("날마다의 몫", () => {
   // 8과목 × 12단원, 단원마다 10~14문제
   const chapters: Chapter[] = Array.from({ length: 96 }, (_, i) => {
     const total = 10 + (i % 5);
-    return { subject: Math.floor(i / 12) + 1, no: (i % 12) + 1, title: "", total: [total, 0, 0], wrong: [0, 0, 0], seen: 0, right: 0, hasNote: true, left: total, before: 0, noteDone: false, quizDone: false };
+    return { subject: Math.floor(i / 12) + 1, no: (i % 12) + 1, title: "", total: [total, 0, 0], wrong: [0, 0, 0], seen: 0, right: 0, hasNote: true, left: total, before: 0, skipped: 0, noteDone: false, quizDone: false };
   });
   const all = chapters.reduce((n, c) => n + c.total[0], 0);
   const START = "2026-12-28";
@@ -157,6 +157,7 @@ describe("날마다의 몫", () => {
     expect(step({ noteDone: true, quizDone: true })).toEqual({ kind: "chapter", ...place });
     expect(step({ hasNote: false })).toEqual({ kind: "chapter", ...place });
     expect(step({ left: first.left - 1 })).toEqual({ kind: "chapter", ...place });
+    expect(step({ left: first.left - 1, skipped: 1 })).toEqual({ kind: "note", ...place });
     expect(at(START, 0, { review: 3 }).next).toEqual({ kind: "review" });
     expect([timeText(3), timeText(58), timeText(134)]).toEqual(["10분쯤", "1시간쯤", "2시간 10분쯤"]);
   });
@@ -271,6 +272,22 @@ describe("기록", () => {
     await d1.prepare("update study_sessions set results = ?, created_at = '2026-12-16 16:00:00.000' where id = ?").bind(JSON.stringify(Array(20).fill({})), s.id).run();
     expect((await at("2026-12-17")).plan!.review).toBe(0);
     expect((await at("2026-12-18")).plan!.review).toBe(1);
+  });
+
+  it("빼 둔 문제는 몫과 '다시 볼 문제'에 안 나오고, 마라톤에 틀린 문제로 나온다. 풀고 나면 여느 문제와 같다", async () => {
+    await study.startPlan(d1, ME, noon(DAY));
+    await d1
+      .prepare("insert into study_states (who, question_id, tries, last_ok, round, round_on, streak, answered_at) values (?, ?, 1, 0, 1, '2026-12-15', 0, ?)")
+      .bind(ME, IDS[0], noon(DAY).toISOString())
+      .run();
+    const later = await at("2026-12-20");
+    expect(later.chapters[0]).toMatchObject({ left: 3, skipped: 1 });
+    expect(later).toMatchObject({ due: 0, plan: { review: 0, doneToday: 0 }, marathon: { wrong: 1, tried: 1 } });
+    expect((await open(chapter(1), noon(DAY))).ids).not.toContain(IDS[0]);
+    const lap = await study.startSession(d1, ME, { from: "marathon" }, noon("2026-12-20"));
+    expect(lap.ids).toEqual([IDS[0]]);
+    await solve(lap, noon("2026-12-20"));
+    expect((await at("2026-12-20")).chapters[0]).toMatchObject({ left: 3, skipped: 0, right: 1 });
   });
 
   it("못 맞힌 뒤로 사이를 두고 맞힌 횟수를 센다 (마지막 주의 마라톤)", async () => {

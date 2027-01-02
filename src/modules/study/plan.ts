@@ -96,15 +96,18 @@ export interface Agenda {
   all: number;
 }
 
+/** 아직 한 문제도 안 푼 단원의 노트와 OX부터 하는가. 빼 둔 문제는 푼 것이 아니다 */
+export const fromNote = (c: Chapter) => c.hasNote && c.left + c.skipped === c.total[0];
+
 function stepOf(part: Part): PlanStep {
   const [c] = part.chapters;
   const place = { subject: c.subject, chapter: c.no };
   // 그 단원의 문제를 하나라도 풀었으면 노트와 OX는 지나간 것으로 본다
-  if (c.hasNote && c.left === c.total[0] && !c.quizDone) return { kind: c.noteDone ? "quiz" : "note", ...place };
+  if (fromNote(c) && !c.quizDone) return { kind: c.noteDone ? "quiz" : "note", ...place };
   return { kind: "chapter", ...place };
 }
 
-const minutesOf = (p: Part) => p.left * MINUTES + sum(p.chapters, (c) => (c.hasNote && c.left === c.total[0] ? (c.noteDone ? 0 : 5) + (c.quizDone ? 0 : 2) : 0));
+const minutesOf = (p: Part) => p.left * MINUTES + sum(p.chapters, (c) => (fromNote(c) ? (c.noteDone ? 0 : 5) + (c.quizDone ? 0 : 2) : 0));
 
 export function agenda({ plan, chapters, today }: Pick<Overview, "plan" | "chapters" | "today">): Agenda | null {
   if (!plan) return null;

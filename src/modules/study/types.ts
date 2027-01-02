@@ -28,6 +28,8 @@ export interface Chapter {
   left: number;
   /** 계획을 시작할 때 이미 푼 것으로 친 문제 수. 날마다의 몫에서 뺀다 */
   before: number;
+  /** 어려워서 풀지 않고 틀린 것으로 적어 둔 문제 수. 마라톤에서 처음 만난다 */
+  skipped: number;
   /** 회독 계획에서 노트를 다 읽었는지, OX 퀴즈를 끝까지 했는지 */
   noteDone: boolean;
   quizDone: boolean;

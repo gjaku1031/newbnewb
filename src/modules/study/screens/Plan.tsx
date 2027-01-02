@@ -1,7 +1,7 @@
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api, reason } from "../client";
-import { agenda, dateName, lateText, PLAN_ENDS, timeText, WEEK_STARTS, type Agenda, type Part } from "../plan";
+import { agenda, dateName, fromNote, lateText, PLAN_ENDS, timeText, WEEK_STARTS, type Agenda, type Part } from "../plan";
 import { EVE, EXAM } from "../lastday";
 import { jump, leave } from "../nav";
 import { MarathonCard } from "./Marathon";
@@ -133,7 +133,7 @@ function Today({ plan, more }: { plan: Agenda; more: PlanStep }) {
 
 function ChapterRow({ chapter: c, part }: { chapter: Chapter; part: Part }) {
   const { overview } = useStudy();
-  const whole = c.hasNote && c.left === c.total[0];
+  const whole = fromNote(c);
   const steps = [whole && `노트${c.noteDone ? " ✓" : ""}`, whole && `OX 퀴즈${c.quizDone ? " ✓" : ""}`, `문제 ${c.left}개`].filter(Boolean).join(" → ");
   const day = part.date < overview.today && `${dateName(part.date)} 것, `;
   return (
